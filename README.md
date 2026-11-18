@@ -14,6 +14,7 @@ too many edge-cases, etc.
 You can run the single commands individually or _pp-terminal_ can act as an [MCP server](#mcp-server) to give AI models like Claude Opus, Gemini or Qwen access to your 
 (anonymized) portfolio to help you answer questions like:
 - "Give me an overview of my portfolio"
+- "Show me the top 5 positions of my portfolio"
 - "What do you think about my portfolio allocation? Am I overweight anywhere?"
 - "Do I have enough cash to cover the upcoming Vorabpauschale taxes?"
 - "I need 1k EUR after tax. Which securities should I sell to minimize taxes?"
@@ -157,6 +158,8 @@ anonymization. Run `pp-terminal init` for the format.
 
 ## Installing
 
+### pipx (recommended)
+
 ```
 pipx install pp-terminal
 ```
@@ -167,6 +170,8 @@ Once installed, update to the latest with:
 pipx upgrade pp-terminal
 ```
 
+### uv
+
 Alternatively, run it without installing via uv:
 
 ```
@@ -175,7 +180,7 @@ uvx pp-terminal --file=depot.xml view accounts
 
 ### Docker
 
-You can build a Docker image from the PyPI release:
+As an alternative you can build a Docker image from the PyPI release:
 
 ```bash
 docker build -t pp-terminal - <<'EOF'

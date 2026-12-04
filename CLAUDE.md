@@ -9,6 +9,8 @@ It reads Portfolio Performance XML files and provides analytical commands for po
 
 The tool uses ppxml2db (included as git submodule in ppxml2db/) to convert Portfolio Performance XML to SQLite, then loads the data into pandas DataFrames for analysis.
 
+The name and look'n'feel is inspired by the legendary [Bloomberg Terminal](https://professional.bloomberg.com/products/bloomberg-terminal/).
+
 In this repo, after every code edit you make, run `make check` and at least any command like `pp-terminal --no-cache --output json --config config_kommer.toml view accounts` before proposing final changes.
 
 ## Important Implementation Rules

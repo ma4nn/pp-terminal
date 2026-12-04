@@ -156,7 +156,7 @@ def test_single_security_buy_only(   # pylint: disable=too-many-arguments,too-ma
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
     transactions = pd.DataFrame([
         [datetime(2023, 12, 6), TransactionType.BUY.value, float(value_begin), shares, '1234567890', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
-        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, float(payout), shares, '1234567890', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, float(payout), shares, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 0.0, 0.0],
     ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
 
     portfolio = Portfolio(sample_accounts, transactions, sample_securities, prices)
@@ -189,15 +189,11 @@ def test_kommer_2021(request: TopRequest) -> None:
 
     expected_df = DataFrame[VapResultSchema]([
         ['ETF013', 'Lyxor MSCI Pacific UCITS ETF', 'EUR', 2.064846],
-        ['A0MZWQ', 'iShares Core MSCI Europe UCITS ETF EUR (Dist)', 'EUR', 5.549975],
         ['A2DK6R', 'iShares Diversified Commodity Swap UCITS ETF', 'EUR', 4.821648],
-        ['A0HGWC', 'iShares MSCI EM UCITS ETF (Dist)', 'EUR', 9.614679],
-        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 8.346675]
+        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 2.375375]
     ], columns=['wkn', 'name', 'currency', 'Depot'], index=[
         'ff0a2b77-9749-45b0-8333-cb1d9787812c',
-        'c770a389-0a84-442c-ad85-2a58c3066924',
         '97000a3b-0a3d-4779-ad6c-1234bfea5e72',
-        '47094920-535c-4508-9a92-80c01933f567',
         'daab10fd-c3fb-4430-a368-0ce0cdf551c8'
     ])
     expected_df.index.name = 'securityId'
@@ -221,16 +217,10 @@ def test_kommer_2023(request: TopRequest) -> None:
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2023, 12, 31))
 
     expected_df = DataFrame[VapResultSchema]([
-        ['ETF013', 'Lyxor MSCI Pacific UCITS ETF', 'EUR', 1.42471],
-        ['A0RL83', 'iShares Core Euro Government Bond UCITS ETF (Dist)', 'EUR', 8.05472],
-        ['A0MZWQ', 'iShares Core MSCI Europe UCITS ETF EUR (Dist)', 'EUR', 4.24526],
-        ['A0HGWC', 'iShares MSCI EM UCITS ETF (Dist)', 'EUR', 5.75229],
-        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 6.83661]
+        ['A0RL83', 'iShares Core Euro Government Bond UCITS ETF (Dist)', 'EUR', 2.13617],
+        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 1.21847]
     ], columns=['wkn', 'name', 'currency', 'Depot'], index=[
-        'ff0a2b77-9749-45b0-8333-cb1d9787812c',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
-        'c770a389-0a84-442c-ad85-2a58c3066924',
-        '47094920-535c-4508-9a92-80c01933f567',
         'daab10fd-c3fb-4430-a368-0ce0cdf551c8'
     ])
     expected_df.index.name = 'securityId'
@@ -301,3 +291,67 @@ def test_apply_allowance_to_vap_zero_is_noop() -> None:
     relieved = apply_allowance_to_vap(_vap_table(), allowance=0.0, tax_rate=26.375)
 
     assert relieved['Depot'].sum() == pytest.approx(400.0)
+
+
+def _distribution_portfolio(sample_securities: pd.DataFrame, end_price: float, depot_shares: dict[str, float], payouts: list[tuple[datetime, str, str, float]]) -> Portfolio:
+    accounts = pd.DataFrame([
+        ['Depot A', AccountType.SECURITIES.value, 'EUR'],
+        ['Depot B', AccountType.SECURITIES.value, 'EUR'],
+        ['Konto K', AccountType.DEPOSIT.value, 'EUR'],
+        ['Konto L', AccountType.DEPOSIT.value, 'EUR'],
+    ], columns=['name', 'type', 'currency'], index=['A', 'B', 'K', 'L'])
+    accounts.index.name = 'accountId'
+    prices = pd.DataFrame([
+        [datetime(2023, 12, 5), '1234567890', 50.0],
+        [datetime(2024, 12, 31), '1234567890', end_price],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    # Portfolio Performance books a 0.25 per share gross distribution on the deposit account with the entitled shares;
+    # in a foreign currency the amount is the gross value, otherwise the net value next to the taxes
+    transactions = pd.DataFrame([
+        [datetime(2023, 12, 6), TransactionType.BUY.value, shares * 50.0, shares, '1234567890', depot, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]
+        for depot, shares in depot_shares.items()
+    ] + [
+        [date, TransactionType.DIVIDENDS.value, shares * (0.25 if currency != 'EUR' else 0.1875), shares, '1234567890', deposit, AccountType.DEPOSIT.value, currency, shares * 0.0625, 0.0]
+        for date, deposit, currency, shares in payouts
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+
+    return Portfolio(accounts, transactions, sample_securities, prices)
+
+
+def test_gross_distribution_on_deposit_account_reduces_vap(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)]))
+
+    # (2000 * 50 * 0.7 * 2.29% - 500 gross) * 70% * 26.375%
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(203.64, abs=0.01)
+
+
+def test_foreign_currency_distribution_is_not_grossed_up_twice(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [(datetime(2024, 6, 4), 'K', 'USD', 2000.0)]))
+
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(203.64, abs=0.01)
+
+
+def test_distribution_is_split_across_depots_by_share_count(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)]))
+
+    # 0.25 distribution per share: (0.8015 - 0.25) * 70% * 26.375% per share
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(152.73, abs=0.01)
+    assert result.loc['1234567890', 'Depot B'] == pytest.approx(50.91, abs=0.01)
+
+
+def test_same_payout_booked_per_depot_is_deducted_once(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [
+        (datetime(2024, 6, 4), 'K', 'EUR', 1500.0),
+        (datetime(2024, 6, 4, 10), 'K', 'EUR', 500.0),
+        (datetime(2024, 6, 5), 'L', 'EUR', 500.0),
+    ]))
+
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(152.73, abs=0.01)
+    assert result.loc['1234567890', 'Depot B'] == pytest.approx(50.91, abs=0.01)
+
+
+def test_base_yield_cap_includes_distributions(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 50.7, {'A': 2000.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)]))
+
+    # §18 (1) InvStG: min(0.8015, 0.70 increase + 0.25 distribution) - 0.25 = 0.5515 per share, not min(0.8015, 0.70) - 0.25
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(2000 * 0.5515 * 0.7 * TAX_RATE / 100, abs=0.01)

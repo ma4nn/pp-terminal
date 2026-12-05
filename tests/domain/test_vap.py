@@ -422,3 +422,9 @@ def test_weekly_payouts_booked_late_by_a_second_bank_are_all_deducted(sample_sec
     # (0.8015 - 2 * 0.25) * 70% * 26.375% per share
     assert result.loc['1234567890', 'Depot A'] == pytest.approx(1500 * 0.3015 * 0.7 * TAX_RATE / 100, abs=0.01)
     assert result.loc['1234567890', 'Depot B'] == pytest.approx(500 * 0.3015 * 0.7 * TAX_RATE / 100, abs=0.01)
+
+
+def test_distribution_on_december_31_with_time_of_day_is_deducted(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [(datetime(2024, 12, 31, 10), 'K', 'EUR', 2000.0)]))
+
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(203.64, abs=0.01)

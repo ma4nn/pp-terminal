@@ -17,7 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-from datetime import datetime
+from datetime import datetime, time
 
 import pandas as pd
 from pandera.typing import DataFrame
@@ -51,8 +51,13 @@ class PortfolioSnapshot:
         return self._portfolio
 
     @property
+    def _cutoff(self) -> datetime:
+        # a date without a time of day stands for the whole day
+        return self._per_date.replace(hour=23, minute=59, second=59, microsecond=999999) if self._per_date.time() == time.min else self._per_date
+
+    @property
     def prices(self) -> pd.DataFrame:
-        return self._portfolio.prices.pipe(filter_earlier_than, target_date=self._per_date).sort_index(level='date', ascending=False)
+        return self._portfolio.prices.pipe(filter_earlier_than, target_date=self._cutoff).sort_index(level='date', ascending=False)
 
     @property
     def latest_prices(self) -> pd.Series:
@@ -65,13 +70,13 @@ class PortfolioSnapshot:
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:
         transactions = self._portfolio.securities_account_transactions
 
-        return TransactionSchema.validate(transactions.pipe(filter_earlier_than, target_date=self._per_date))
+        return TransactionSchema.validate(transactions.pipe(filter_earlier_than, target_date=self._cutoff))
 
     @property
     def deposit_account_transactions(self) -> DataFrame[TransactionSchema]:
         transactions = self.portfolio.deposit_account_transactions
 
-        return TransactionSchema.validate(transactions.pipe(filter_earlier_than, target_date=self._per_date))
+        return TransactionSchema.validate(transactions.pipe(filter_earlier_than, target_date=self._cutoff))
 
     @property
     def share_balances(self) -> pd.Series:

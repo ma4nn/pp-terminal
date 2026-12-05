@@ -106,6 +106,10 @@ category's assignment counts, so you can cross-check them against your allocatio
 `simulate share-sell` reuses the global `taxonomy` as the default for `--preserve-allocation`, and
 `[commands.simulate.share-sell] min-amount` sets a per-order floor below which small holdings are consolidated or left unsold.
 
+`simulate vap` is based on the historical prices stored in Portfolio Performance. Banks calculate the Vorabpauschale from the
+redemption price of the fund company, so with stock exchange prices as quote source the result may slightly deviate
+from the bank statement. Distributions are only deducted if they are booked as dividends with the number of shares.
+
 ### Validate Data
 
 | Command    | Description                                      |

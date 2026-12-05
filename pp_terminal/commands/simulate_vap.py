@@ -110,5 +110,5 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     ))
 
     allowance_note = f'Applies your Sparerpauschbetrag of up to {allowance:.2f}. ' if allowance > 0 else ''
-    console.print(output.warning(f'{allowance_note}This simulation assumes that all amounts are in EUR.'))
+    console.print(output.warning(f'{allowance_note}This simulation assumes that all amounts are in EUR. Banks use the redemption price of the fund company, results based on stock exchange prices may slightly deviate.'))
     console.print(output.text(footer()), style="dim")

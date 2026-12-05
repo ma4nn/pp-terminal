@@ -24,8 +24,8 @@ import pytest
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.schemas import AccountType
-from pp_terminal.domain.vap import calculate_deemed_income_per_share
+from pp_terminal.domain.schemas import AccountType, TransactionType
+from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year
 
 
 @pytest.fixture(name='minimal_accounts')
@@ -164,3 +164,26 @@ def test_zero_base_rate(minimal_accounts: pd.DataFrame, minimal_securities: pd.D
     # base_yield = 100 * 0.7 * 0.0 / 100 = 0
     # min(10.0, 0) = 0
     assert result['sec-1'] == pytest.approx(0.0)
+
+
+def test_distributing_fund_matches_deemed_income_published_by_fund_company(minimal_securities: pd.DataFrame) -> None:
+    # DWS Vermögensbildungsfonds I LD (DE0008476524) in 2025: redemption prices of the fund company, a distribution of 0.59 per share
+    # and the deemed income per share DWS published in its "Tax Info" of February 2026
+    accounts = pd.DataFrame([['Konto', AccountType.DEPOSIT.value, 'EUR']], columns=['name', 'type', 'currency'], index=['acc-2'])
+    accounts.index.name = 'accountId'
+    prices = pd.DataFrame([
+        [datetime(2025, 1, 2), 'sec-1', 315.84],
+        [datetime(2025, 12, 30), 'sec-1', 343.03],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    transactions = pd.DataFrame([
+        [datetime(2025, 12, 5), TransactionType.DIVIDENDS.value, 48.11, 100.0, 'sec-1', 'acc-2', AccountType.DEPOSIT.value, 'EUR', 10.89, 0.0],
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+
+    portfolio = Portfolio(accounts, transactions, minimal_securities, prices)
+
+    result = calculate_deemed_income_per_share(
+        PortfolioSnapshot(portfolio, datetime(2025, 1, 2)),
+        PortfolioSnapshot(portfolio, datetime(2025, 12, 31)),
+        get_base_rate_for_year(2025))
+
+    assert result['sec-1'] == pytest.approx(5.0035264, abs=1e-7)

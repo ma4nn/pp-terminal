@@ -23,7 +23,8 @@ import logging
 import pandas as pd
 import pytest
 
-from pp_terminal.commands.simulate_pmt import amortization_factor, blended_return_from_allocation, prepare_pmt_result, split_return_scenario, _format_value, _next_step_hint, _resolve_return_scenarios
+from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, split_return_scenario, _format_value, _next_step_hint, resolve_return_scenarios
+from pp_terminal.domain.amortization import amortization_factor
 from pp_terminal.utils.config import empty_config
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, Money, Percent, TransactionType
@@ -325,7 +326,7 @@ def test_blended_return_excludes_retired_cash_without_warning(portfolio_with_pri
 def test_resolve_return_scenarios_mixes_fixed_and_blended(portfolio_with_prices: Portfolio) -> None:
     portfolio = _with_cash_and_taxonomy(portfolio_with_prices, 1000.0, [['AA', 'sec-1', 'security', 'Equity', 10000]])
 
-    scenarios = _resolve_return_scenarios(portfolio, 'AA', _DATE, [2.0, 6.0, {'Equity': 5.0}])
+    scenarios = resolve_return_scenarios(portfolio, 'AA', _DATE, [2.0, 6.0, {'Equity': 5.0}])
 
     assert scenarios[:2] == [2.0, 6.0]  # fixed rates kept in order
     assert scenarios[2] == pytest.approx(9000.0 * 5.0 / 10000.0)  # per-category entry blended into one rate
@@ -333,7 +334,7 @@ def test_resolve_return_scenarios_mixes_fixed_and_blended(portfolio_with_prices:
 
 def test_resolve_return_scenarios_per_category_entry_requires_taxonomy(portfolio_with_prices: Portfolio) -> None:
     with pytest.raises(InputError, match="taxonomy"):
-        _resolve_return_scenarios(portfolio_with_prices, None, _DATE, [{'Equity': 5.0}])
+        resolve_return_scenarios(portfolio_with_prices, None, _DATE, [{'Equity': 5.0}])
 
 
 def test_prepare_pmt_result_ignores_retired_cash(portfolio_with_prices: Portfolio) -> None:

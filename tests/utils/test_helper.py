@@ -38,3 +38,19 @@ from pp_terminal.domain.schemas import Money
 ])
 def test_format_money(expected: str, money: Money, currency: str, locale_value: str) -> None:
     assert format_money(money, currency, locale_value) == expected
+
+
+@pytest.mark.parametrize('expected, money, currency, locale_value', [
+    ('€1,235', 1234.6, 'EUR', 'en_US'),
+    ('1.235\xa0€', 1234.6, 'EUR', 'de_DE'),
+    ('1,234', 1234.4, '', 'en_US'),
+    ('0\xa0€', -0.4, 'EUR', 'de_DE'),
+    ('€0', -0.4, 'EUR', 'en_US'),
+    ('-€1', -0.5, 'EUR', 'en_US'),
+    ('€1', 0.5, 'EUR', 'en_US'),
+    ('€2', 1.5, 'EUR', 'en_US'),
+    ('€3', 2.5, 'EUR', 'en_US'),
+    ('', float('nan'), 'EUR', 'en_US'),
+])
+def test_format_money_as_whole_amount(expected: str, money: Money, currency: str, locale_value: str) -> None:
+    assert format_money(money, currency, locale_value, whole=True) == expected

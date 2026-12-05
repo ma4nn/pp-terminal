@@ -82,6 +82,11 @@ CONFIG_TEMPLATE = """\
 #returns = [2, 4, 6, { "*" = 4.0, "Eigenkapital" = 5.0, "Fremdkapital" = 1.9 }]
 # End date of the withdrawal horizon.
 #end-date = 2055-12-31
+# Market assumptions of "simulate pmt-outlook": expected annual real return and its
+# volatility in percent, and the net amount you need per year.
+#expected-return = 4.5
+#volatility = 17
+#minimum-net = 25000
 
 # --- Simulate: share-sell ---
 

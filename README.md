@@ -6,7 +6,7 @@ A powerful command-line interface (CLI) that allows programmatic access to [Port
 to offer a whole new level of insights into your assets.
 
 _pp-terminal_ is a lightweight tool for all the nice-to-have features that won't make it into the official Portfolio Performance app.
-This can be because of country-specific tax rules, complex Java implementation, highly individual requirements, 
+This can be because of (country-)specific tax rules, complex Java implementation, highly individual requirements, 
 too many edge-cases, etc.
 
 ## Use Cases
@@ -17,6 +17,7 @@ You can run the single commands individually or _pp-terminal_ can act as an [MCP
 - "What do you think about my portfolio allocation? Am I overweight anywhere?"
 - "Do I have enough cash to cover the upcoming Vorabpauschale taxes?"
 - "I need 1k EUR after tax. Which securities should I sell to minimize taxes?"
+- "How much money can I take from my portfolio using PMT simulation?"
 
 Thís application **supports specific tax concepts** like FIFO, [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
 [Grundfreibetrag](https://de.wikipedia.org/wiki/Grundfreibetrag_(Deutschland)), [Günstigerprüfung](https://de.wikipedia.org/wiki/G%C3%BCnstigerpr%C3%BCfung)
@@ -81,6 +82,7 @@ The displayed columns are configurable via `[commands.view.accounts]` / `[comman
 |-----------------------|----------------------------------------------------------------------------------------------------|
 | `simulate interest`   | Calculate how much interest you should have been earned per account and compare with actual values |
 | `simulate pmt`        | Calculate this year's net (after German tax) withdrawal so the portfolio lasts exactly N years at an assumed real return (amortization / annuity, recompute yearly) |
+| `simulate pmt-outlook`| Simulate how that yearly recomputed withdrawal holds up over random market paths: the range of net withdrawals to expect and how often they fall short of your need |
 | `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains)      |
 | `simulate vap`        | Run a simulation for the expected German preliminary tax ("Vorabpauschale") on the portfolio       |
 
@@ -101,6 +103,18 @@ returns = [2, 4, 6, { "*" = 4.0, "Eigenkapital" = 5.0, "Fremdkapital" = 1.9 }]
 ```
 Any such per-category returns are shown as a `Expected Return` column (one per scenario) in `view taxonomies`, next to the
 category's assignment counts, so you can cross-check them against your allocation.
+
+`simulate pmt-outlook` replays the same plan over random markets. It compares one row per assumed return against
+identical market paths and then asks which of them to show in detail, as the course over the years. With a single
+`--return` that course follows right away; `--per-year` prints nothing but the course, e.g. for `--output json`:
+```bash
+pp-terminal --file depot.xml simulate pmt-outlook --return 3 --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31
+pp-terminal --output json --file depot.xml simulate pmt-outlook --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31 --per-year
+```
+`--return` is the real return the plan assumes (it sets how much is withdrawn early versus late), while `--expected-return` and
+`--volatility` describe the market the plan is tested against; they default to `expected-return` and `volatility` in
+`[commands.simulate.pmt]`, as `--minimum-net` does to `minimum-net`. The outlook is a simplified model: one lognormal return
+distribution for the whole capital with independent years, a constant tax rate and allowance, and no cash buffer kept apart.
 
 `simulate share-sell` reuses the global `taxonomy` as the default for `--preserve-allocation`, and
 `[commands.simulate.share-sell] min-amount` sets a per-order floor below which small holdings are consolidated or left unsold.

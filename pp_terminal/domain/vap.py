@@ -26,7 +26,7 @@ from pandera.typing import DataFrame
 
 from pp_terminal.data.filters import filter_by_type, drop_empty_values
 from pp_terminal.data.tax import get_exempt_multiplier_per_security
-from pp_terminal.domain.cost_basis import _get_remaining_lots_after_fifo_matching
+from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import TransactionType, Percent, Money, VapResultSchema
@@ -47,6 +47,8 @@ _BASE_RATE_BY_YEAR: dict[int, Percent] = {
     2026: 3.2,
 }
 
+_MAX_TIME_BETWEEN_BOOKINGS_OF_A_PAYOUT = pd.Timedelta(days=3)
+
 
 def get_base_rate_for_year(year: int, fallback: Percent = 3.2) -> Percent:
     return _BASE_RATE_BY_YEAR.get(year, fallback)
@@ -58,18 +60,20 @@ def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Se
 
     without_shares = dividends['shares'] <= 0
     if without_shares.any():
-        log.warning('Ignoring %d distribution(s) without a share count for the Vorabpauschale', without_shares.sum())
+        security_ids = dividends[without_shares].index.get_level_values('securityId').unique()
+        log.warning('Ignoring distributions without a share count for the Vorabpauschale of %s', ', '.join(snapshot_end.portfolio.securities['name'].reindex(security_ids).dropna()))
     dividends = dividends[~without_shares]
 
-    dividends = dividends.reset_index()
-    dividends['date'] = dividends['date'].dt.normalize()
+    dividends = dividends.reset_index().sort_values(['securityId', 'date'])
     is_forex = dividends['currency'] != dividends['accountId'].map(snapshot_end.portfolio.deposit_accounts['currency'])
-    # a foreign currency payout's amount is already the gross value in the security currency
-    dividends['gross'] = dividends['amount'] + (dividends['taxes'] + dividends['fees']).where(~is_forex, 0.0)
-    per_payout = dividends.groupby(['securityId', 'accountId', 'date'])[['gross', 'shares']].sum()
+    # PpPortfolioBuilder deducts the fees from every amount; a foreign currency payout's amount is then already
+    # the gross value in the security currency, any other is the credited value after taxes and fees
+    dividends['gross'] = dividends['amount'] + dividends['fees'] + (dividends['taxes'] + dividends['fees']).where(~is_forex, 0.0)
+    # banks book the same payout on different days and deposit accounts
+    is_next_payout = dividends['date'].dt.normalize().diff() > _MAX_TIME_BETWEEN_BOOKINGS_OF_A_PAYOUT
+    per_payout = dividends.groupby(['securityId', is_next_payout.cumsum()])[['gross', 'shares']].sum()
 
-    # every holder receives the same payouts per share, a deposit account that held the fund only part of the year fewer of them
-    return (per_payout['gross'] / per_payout['shares']).groupby(['securityId', 'accountId']).sum().groupby('securityId').max()
+    return (per_payout['gross'] / per_payout['shares']).groupby('securityId').sum()
 
 
 def _calculate_effective_shares(
@@ -77,7 +81,7 @@ def _calculate_effective_shares(
         snapshot_period_end: PortfolioSnapshot
 ) -> pd.Series:
     # §18 (2) InvStG
-    lots = _get_remaining_lots_after_fifo_matching(snapshot_period_end.securities_account_transactions).reset_index()
+    lots = get_remaining_lots_after_fifo_matching(snapshot_period_end.securities_account_transactions).reset_index()
     purchase_dates = lots['date']
     months_held = (snapshot_period_end.date.month - purchase_dates.dt.month + 1) / 12
     lots['shares'] = lots['shares'] * months_held.where(purchase_dates > snapshot_period_begin.date, 1.0)
@@ -104,10 +108,10 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
     Reference:
         https://www.gesetze-im-internet.de/invstg_2018/__18.html
     """
-    base_yields_per_share = calculate_base_yield_per_share(snapshot_period_begin, snapshot_period_end, base_rate_percent)
-    effective_begin_shares = _calculate_effective_shares(snapshot_period_begin, snapshot_period_end)
-    base_yield = effective_begin_shares.mul(base_yields_per_share, level="securityId")
-    vap = base_yield.groupby(['accountId', 'securityId']).sum().fillna(0)
+    deemed_income_per_share = calculate_deemed_income_per_share(snapshot_period_begin, snapshot_period_end, base_rate_percent)
+    effective_shares = _calculate_effective_shares(snapshot_period_begin, snapshot_period_end)
+    deemed_income = effective_shares.mul(deemed_income_per_share, level="securityId")
+    vap = deemed_income.groupby(['accountId', 'securityId']).sum().fillna(0)
 
     vap = vap * tax_rate_percent / 100
 
@@ -197,7 +201,7 @@ def calculate_vap_by_security(
     return result
 
 
-def calculate_base_yield_per_share(
+def calculate_deemed_income_per_share(
         snapshot_period_begin: PortfolioSnapshot,
         snapshot_period_end: PortfolioSnapshot,
         base_rate_percent: Percent

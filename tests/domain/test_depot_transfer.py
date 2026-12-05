@@ -28,7 +28,9 @@ from _pytest.logging import LogCaptureFixture
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df
 from pp_terminal.domain.cost_basis import SellContext, calculate_total_cost_basis, enrich_fifo_lots
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema
+from pp_terminal.domain.vap import calculate_vap
 from pp_terminal.utils.config import empty_config
 
 TAX_RATE = 26.375
@@ -337,3 +339,25 @@ def test_share_sell_account_filter_ignores_missing_price_of_security_transferred
     # only sec2 (held & priced in depot1) is offered; sec1's missing price no longer raises InputError
     assert set(result['securityName']) == {'Held ETF'}
     assert result['shares'].sum() == pytest.approx(10.0)
+
+
+def test_transferred_lot_keeps_purchase_date_for_vap() -> None:
+    prices = pd.DataFrame([
+        [datetime(2023, 12, 29), 'sec1', 50.0],
+        [datetime(2024, 12, 31), 'sec1', 60.0],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = build_portfolio([
+        [datetime(2023, 6, 1), 'depot1', 'sec1', TransactionType.BUY.value, -50000.0, 1000.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 6, 3), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2024, 6, 3), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ], prices=prices)
+
+    result = calculate_vap(
+        PortfolioSnapshot(portfolio, datetime(2024, 1, 2)),
+        PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
+        base_rate_percent=2.29,
+        tax_rate_percent=TAX_RATE)
+
+    # per share: 50 * 0.7 * 2.29% * 26.375% = 0.2114, the transfer in June is not an acquisition (no pro rata)
+    assert result.loc['sec1', 'Depot 1'] == pytest.approx(600 * 0.2114, abs=0.01)
+    assert result.loc['sec1', 'Depot 2'] == pytest.approx(400 * 0.2114, abs=0.01)

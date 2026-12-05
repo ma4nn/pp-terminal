@@ -93,7 +93,7 @@ def _consume_lots_fifo(
     return shares_to_match, transferred_lots
 
 
-def _get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSchema]) -> DataFrame[TaxLotSchema]:
+def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSchema]) -> DataFrame[TaxLotSchema]:
     """
     Match all sell transactions to purchase lots using FIFO and return remaining lots.
 
@@ -181,7 +181,7 @@ def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema], tax_rate: Percent) ->
 
 def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContext) -> DataFrame[TaxLotSellSchema]:
     """Compute all sell metrics for remaining FIFO lots assuming full lot sale."""
-    df = _get_remaining_lots_after_fifo_matching(transactions)
+    df = get_remaining_lots_after_fifo_matching(transactions)
     if df.empty:
         return TaxLotSellSchema.empty()
 
@@ -222,7 +222,7 @@ def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Mo
     Calculate the cost basis of currently held shares for a security, i.e. what did I originally pay for the shares I currently hold?
     @link https://www.investopedia.com/terms/c/costbasis.asp
     """
-    df = _get_remaining_lots_after_fifo_matching(transactions)
+    df = get_remaining_lots_after_fifo_matching(transactions)
     df = _calculate_cost_basis(df)
 
     return Money(df['costBasis'].abs().sum())

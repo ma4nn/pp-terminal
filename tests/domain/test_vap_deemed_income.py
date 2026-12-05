@@ -25,7 +25,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType
-from pp_terminal.domain.vap import calculate_base_yield_per_share
+from pp_terminal.domain.vap import calculate_deemed_income_per_share
 
 
 @pytest.fixture(name='minimal_accounts')
@@ -62,7 +62,7 @@ def test_outcome_less_than_base_yield(minimal_accounts: pd.DataFrame, minimal_se
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 2.29)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 2.29)
 
     # outcome = 101 - 100 = 1.0
     # base_yield = 100 * 0.7 * 2.29 / 100 = 1.603
@@ -86,7 +86,7 @@ def test_outcome_greater_than_base_yield(minimal_accounts: pd.DataFrame, minimal
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 2.29)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 2.29)
 
     # outcome = 120 - 100 = 20.0
     # base_yield = 100 * 0.7 * 2.29 / 100 = 1.603
@@ -110,7 +110,7 @@ def test_negative_base_rate(minimal_accounts: pd.DataFrame, minimal_securities: 
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, -0.45)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, -0.45)
 
     # outcome = 105 - 100 = 5.0
     # base_yield = 100 * 0.7 * max(-0.45, 0) / 100 = 0
@@ -134,7 +134,7 @@ def test_price_decrease(minimal_accounts: pd.DataFrame, minimal_securities: pd.D
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 2.29)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 2.29)
 
     # outcome = max(90 - 100, 0) = 0
     # base_yield = 100 * 0.7 * 2.29 / 100 = 1.603
@@ -158,7 +158,7 @@ def test_zero_base_rate(minimal_accounts: pd.DataFrame, minimal_securities: pd.D
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 0.0)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 0.0)
 
     # outcome = 110 - 100 = 10.0
     # base_yield = 100 * 0.7 * 0.0 / 100 = 0

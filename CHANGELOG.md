@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
+- `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
+
+### Fixed
+
+- Vorabpauschale deducts the gross distributions booked on the deposit accounts, so distributing funds get a lower or no Vorabpauschale (results change)
+- Vorabpauschale for securities bought and sold within the year matches sells to the oldest lots first (FIFO)
+
 ## [0.12.2] - 2026-11-15
 
 ### Changed

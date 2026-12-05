@@ -166,17 +166,30 @@ def test_zero_base_rate(minimal_accounts: pd.DataFrame, minimal_securities: pd.D
     assert result['sec-1'] == pytest.approx(0.0)
 
 
-def test_distributing_fund_matches_deemed_income_published_by_fund_company(minimal_securities: pd.DataFrame) -> None:
-    # DWS Vermögensbildungsfonds I LD (DE0008476524) in 2025: redemption prices of the fund company, a distribution of 0.59 per share
-    # and the deemed income per share DWS published in its "Tax Info" of February 2026
+# redemption prices of the fund company, the gross distribution on 2025-12-05 (0.59 and 0.20 per share, booked for 100 shares
+# with an assumed split into credited amount and taxes) and the deemed income per share DWS published for 2025 in its "Tax Info" of February 2026
+# @see https://download.dws.com/download/asset/cd8184fb-37f1-49d9-87ab-87d324a6d8f6 (deemed income)
+# @see https://www.ariva.de/fonds/dws-vermoegensbildungsfonds-i-ld and https://www.ariva.de/dws_covered_bond_fund_ld-fonds (prices of trading venue "Fondsgesellschaft", distributions)
+@pytest.mark.parametrize('price_begin, price_end, credited, taxes, expected', [
+    pytest.param(315.84, 343.03, 48.11, 10.89, 5.0035264, id='DWS Vermögensbildungsfonds I LD (DE0008476524)'),
+    pytest.param(50.25, 50.78, 14.72, 5.28, 0.53, id='DWS Covered Bond Fund LD (DE0008476532), capped at price increase plus distribution'),
+])
+def test_distributing_fund_matches_deemed_income_published_by_fund_company(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        minimal_securities: pd.DataFrame,
+        price_begin: float,
+        price_end: float,
+        credited: float,
+        taxes: float,
+        expected: float
+) -> None:
     accounts = pd.DataFrame([['Konto', AccountType.DEPOSIT.value, 'EUR']], columns=['name', 'type', 'currency'], index=['acc-2'])
     accounts.index.name = 'accountId'
     prices = pd.DataFrame([
-        [datetime(2025, 1, 2), 'sec-1', 315.84],
-        [datetime(2025, 12, 30), 'sec-1', 343.03],
+        [datetime(2025, 1, 2), 'sec-1', price_begin],
+        [datetime(2025, 12, 30), 'sec-1', price_end],
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
     transactions = pd.DataFrame([
-        [datetime(2025, 12, 5), TransactionType.DIVIDENDS.value, 48.11, 100.0, 'sec-1', 'acc-2', AccountType.DEPOSIT.value, 'EUR', 10.89, 0.0],
+        [datetime(2025, 12, 5), TransactionType.DIVIDENDS.value, credited, 100.0, 'sec-1', 'acc-2', AccountType.DEPOSIT.value, 'EUR', taxes, 0.0],
     ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
 
     portfolio = Portfolio(accounts, transactions, minimal_securities, prices)
@@ -186,4 +199,4 @@ def test_distributing_fund_matches_deemed_income_published_by_fund_company(minim
         PortfolioSnapshot(portfolio, datetime(2025, 12, 31)),
         get_base_rate_for_year(2025))
 
-    assert result['sec-1'] == pytest.approx(5.0035264, abs=1e-7)
+    assert result['sec-1'] == pytest.approx(expected, abs=1e-7)

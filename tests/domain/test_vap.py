@@ -28,7 +28,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
-from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap
+from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from tests.conftest import TAX_RATE
 
@@ -183,43 +183,14 @@ def test_single_security_buy_only(   # pylint: disable=too-many-arguments,too-ma
         assert_frame_equal(expected_df, round(result, 2))
 
 
-def test_kommer_2021(request: TopRequest) -> None:
-    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
-    snapshot_begin = PortfolioSnapshot(portfolio, datetime(2021, 1, 2))
-    snapshot_end = PortfolioSnapshot(portfolio, datetime(2021, 12, 31))
-
-    expected_df = DataFrame[VapResultSchema]([
-        ['ETF013', 'Lyxor MSCI Pacific UCITS ETF', 'EUR', 2.064846],
-        ['A2DK6R', 'iShares Diversified Commodity Swap UCITS ETF', 'EUR', 4.821648],
-        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 2.375375]
-    ], columns=['wkn', 'name', 'currency', 'Depot'], index=[
-        'ff0a2b77-9749-45b0-8333-cb1d9787812c',
-        '97000a3b-0a3d-4779-ad6c-1234bfea5e72',
-        'daab10fd-c3fb-4430-a368-0ce0cdf551c8'
-    ])
-    expected_df.index.name = 'securityId'
-    expected_df['Depot'] *= 0.7  # respect exemption rate
-    expected_df = VapResultSchema.validate(expected_df)
-
-    result = calculate_vap(
-        snapshot_begin,
-        snapshot_end,
-        base_rate_percent=2.0,
-        tax_rate_percent=TAX_RATE,
-        exempt_rate_percent=30,
-        exempt_rate_attr_uuid="2baac2d0-459b-4b41-a0ef-d7dad0866892")
-
-    assert_frame_equal(expected_df, result)
-
-
 def test_kommer_2023(request: TopRequest) -> None:
     portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2023, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2023, 12, 31))
 
     expected_df = DataFrame[VapResultSchema]([
-        ['A0RL83', 'iShares Core Euro Government Bond UCITS ETF (Dist)', 'EUR', 2.13617],
-        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 1.21847]
+        ['A0RL83', 'iShares Core Euro Government Bond UCITS ETF (Dist)', 'EUR', 4.35121],
+        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 3.09854]
     ], columns=['wkn', 'name', 'currency', 'Depot'], index=[
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         'daab10fd-c3fb-4430-a368-0ce0cdf551c8'
@@ -227,9 +198,37 @@ def test_kommer_2023(request: TopRequest) -> None:
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, 2.0, TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
+    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2023), TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
 
     assert not result.empty
+    assert_frame_equal(expected_df, result.round(5))
+
+
+def test_kommer_2024(request: TopRequest) -> None:
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
+    snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
+    snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
+
+    expected_df = DataFrame[VapResultSchema]([
+        ['ETF013', 'Lyxor MSCI Pacific UCITS ETF', 'EUR', 1.72837],
+        ['A0RL83', 'iShares Core Euro Government Bond UCITS ETF (Dist)', 'EUR', 0.99539],  # capped at price increase plus distributions
+        ['A0MZWQ', 'iShares Core MSCI Europe UCITS ETF EUR (Dist)', 'EUR', 4.36265],
+        ['A2DK6R', 'iShares Diversified Commodity Swap UCITS ETF', 'EUR', 5.83454],
+        ['A0HGWC', 'iShares MSCI EM UCITS ETF (Dist)', 'EUR', 6.77787],
+        ['A0J201', 'iShares MSCI North America UCITS ETF', 'EUR', 9.26723]
+    ], columns=['wkn', 'name', 'currency', 'Depot'], index=[
+        'ff0a2b77-9749-45b0-8333-cb1d9787812c',
+        '99b9419f-8c70-422e-8e8e-05eadb4507ec',
+        'c770a389-0a84-442c-ad85-2a58c3066924',
+        '97000a3b-0a3d-4779-ad6c-1234bfea5e72',
+        '47094920-535c-4508-9a92-80c01933f567',
+        'daab10fd-c3fb-4430-a368-0ce0cdf551c8'
+    ])
+    expected_df.index.name = 'securityId'
+    expected_df = VapResultSchema.validate(expected_df)
+
+    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2024), TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
+
     assert_frame_equal(expected_df, result.round(5))
 
 

@@ -177,6 +177,11 @@ The Portfolio Performance XML stores amounts as cents and shares/prices scaled b
 ### DataFrame Filtering
 `data/filters.py` collects reusable DataFrame operations (date/type/security/account filters, currency unstacking, taxonomy pivots, …). Prefer extending this module over inlining ad-hoc filtering in commands.
 
+### Tax Terminology
+- **base yield** (`base_yield`): the Basisertrag of §18 InvStG, price at the beginning of the year × 0.7 × base rate
+- **deemed income** (`deemed_income`, `deemedIncome`): fictitious income that is taxed without being paid out, for Germany the Vorabpauschale (base yield less distributions, capped). Deliberately not called "vap", so that other tax regimes may fit as well
+- **vap** (`calculate_vap`, `VapResultSchema`, `simulate vap`, the `vap` column): the tax due on the Vorabpauschale, i.e. the amount the bank charges
+
 ### Testing
 `tests/conftest.py` patches the ppxml2db database to in-memory SQLite and exposes shared fixture DataFrames. Test against behavior, not implementation details, and reuse fixtures.
 

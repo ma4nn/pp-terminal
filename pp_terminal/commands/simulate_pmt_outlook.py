@@ -20,7 +20,7 @@
 from datetime import datetime
 import sys
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Callable, cast
 from typing_extensions import Annotated
 
 import numpy as np
@@ -162,6 +162,31 @@ def _select_scenario(assumed_returns: list[Percent]) -> Percent | None:
         typer.echo(f"Error: {answer} is none of {choices}")
 
 
+def _resolve_market(pmt: PmtConfig, expected_return: Percent | None, volatility: Percent | None) -> MarketAssumption:
+    if expected_return is None:
+        expected_return = pmt.expected_return
+    if expected_return is None:
+        expected_return = Percent(typer.prompt("Expected Annual Real Return of the Market (%)", type=MarketReturn))
+    if volatility is None:
+        volatility = pmt.volatility
+    if volatility is None:
+        volatility = Percent(typer.prompt("Annual Volatility (%)", type=Volatility))
+
+    return MarketAssumption(expected_return, volatility)
+
+
+def _print_comparison(output: OutputStrategy, comparison: pd.DataFrame, title: str, assumed_returns: list[Percent], course: Callable[[Percent], Any]) -> None:
+    console.print(*output.result_table(comparison, _table_options(title)))
+
+    selected = _select_scenario(assumed_returns) if isinstance(output, RichOutputStrategy) else None
+    if selected is not None:
+        console.print(*course(selected))
+    else:
+        console.print(output.hint(
+            'Run again with a single [cyan]--return[/cyan] to see how that plan develops over the years.'
+        ))
+
+
 @app.command(name="pmt-outlook")
 def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
@@ -190,21 +215,13 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     if per_year and len(assumed_returns or pmt.returns or []) > 1:
         raise InputError("--per-year shows a single withdrawal plan, select it with exactly one --return")
     date, assumed_returns, end_date = resolve_plan(portfolio, config, date, assumed_returns, end_date)
-    if expected_return is None:
-        expected_return = pmt.expected_return
-    if expected_return is None:
-        expected_return = Percent(typer.prompt("Expected Annual Real Return of the Market (%)", type=MarketReturn))
-    if volatility is None:
-        volatility = pmt.volatility
-    if volatility is None:
-        volatility = Percent(typer.prompt("Annual Volatility (%)", type=Volatility))
+    market = _resolve_market(pmt, expected_return, volatility)
     if minimum_net is None:
         minimum_net = pmt.minimum_net
 
     tax_csv_data = load_prepaid_tax_data([tax_csv] if tax_csv else config.tax.files, portfolio)
     base = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     years = horizon_years(date, end_date)
-    market = MarketAssumption(expected_return, volatility)
     tax = TaxAssumption(tax_rate, allowance, base.taxable_gain, Percent(config.tax.exemption_rate))
 
     if base.start_capital == 0:
@@ -217,7 +234,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         return output.result_table(result, _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_return:.2f}% Assumed Return"))
 
     console.print(output.introduction(
-        f'[bold]Assumptions:[/bold] {paths} random market paths with a real return of {expected_return:.2f}% ± {volatility:.2f}% p.a., '
+        f'[bold]Assumptions:[/bold] {paths} random market paths with a real return of {market.expected_return:.2f}% ± {market.volatility:.2f}% p.a., '
         f'starting from {format_money(base.start_capital, portfolio.base_currency, whole=True)} '
         f'and withdrawing until {end_date.strftime("%Y-%m-%d")}.\n'
         '[dim]The plan is recomputed every year from the capital then left, so a bad market lowers the withdrawals instead of '
@@ -231,15 +248,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     else:
         comparison = prepare_pmt_outlook_result(base, years, assumed_returns, market, tax, paths, seed, minimum_net)
         comparison.insert(1, 'currency', portfolio.base_currency)
-        console.print(*output.result_table(comparison, _table_options(f"Amortization Withdrawal Outlook on {date.strftime('%Y-%m-%d')}")))
-
-        selected = _select_scenario(assumed_returns) if isinstance(output, RichOutputStrategy) else None
-        if selected is not None:
-            console.print(*course(selected))
-        else:
-            console.print(output.hint(
-                'Run again with a single [cyan]--return[/cyan] to see how that plan develops over the years.'
-            ))
+        _print_comparison(output, comparison, f"Amortization Withdrawal Outlook on {date.strftime('%Y-%m-%d')}", assumed_returns, course)
     if minimum_net is None:
         console.print(output.hint(
             'Pass [cyan]--minimum-net[/cyan] with the net amount you need per year to see how often the withdrawals fall short of it.'

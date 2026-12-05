@@ -45,7 +45,8 @@ def test_outlook_compares_one_row_per_assumed_return() -> None:
     assert high['netFirstYear'] > low['netFirstYear']  # a higher assumed return front-loads the withdrawals
     assert high['netFinalYearP10'] < low['netFinalYearP10']  # ... at the expense of the late years in bad markets
     assert high['shortfallRate'] > low['shortfallRate']
-    assert (result['netP10'] < result['netMedian']).all() and (result['netMedian'] < result['netP90']).all()
+    assert (result['netP10'] < result['netMedian']).all()
+    assert (result['netMedian'] < result['netP90']).all()
 
 
 def test_outlook_omits_the_shortfall_rate_without_a_minimum() -> None:

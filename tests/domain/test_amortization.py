@@ -137,7 +137,8 @@ def test_summarize_paths_per_year_reports_quantiles_and_shortfall() -> None:
     summary = summarize_paths_per_year(simulation, minimum_net=5000.0)
 
     assert list(summary['year']) == list(range(1, 21))
-    assert np.all(summary['netP10'] <= summary['netMedian']) and np.all(summary['netMedian'] <= summary['netP90'])
+    assert np.all(summary['netP10'] <= summary['netMedian'])
+    assert np.all(summary['netMedian'] <= summary['netP90'])
     assert summary.loc[0, 'capitalMedian'] == pytest.approx(100000.0)
     assert summary.loc[0, 'shortfallRate'] == 0.0
     assert summary['shortfallRate'].iloc[-1] > 0

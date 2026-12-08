@@ -109,6 +109,8 @@ category's assignment counts, so you can cross-check them against your allocatio
 `simulate vap` is based on the historical prices stored in Portfolio Performance. Banks calculate the Vorabpauschale from the
 redemption price of the fund company, so with stock exchange prices as quote source the result may slightly deviate
 from the bank statement. Distributions are only deducted if they are booked as dividends with the number of shares.
+Bookings of a security within 3 days count as one payout: the same payout booked further apart is deducted twice, two payouts
+within 3 days or a correction repeating the number of shares are deducted too little.
 
 ### Validate Data
 

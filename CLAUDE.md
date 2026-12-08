@@ -24,6 +24,7 @@ In this repo, after every code edit you make, run `make check` and at least any 
 - Attention to properly use the correct financial terms for naming variables/methods/classes/files 
 - Do NOT care about backwards compatibility unless explicitly stated (just leave a notice)
 - AVOID unnecessary comments (including method descriptions) at best
+- Do NOT build workarounds for probable data errors in Portfolio Performance (e.g. shares transferred in without a purchase): no guessing or repairing of missing data, only emit a warning or an error that tells the user what to fix in Portfolio Performance
 
 ### DataFrame Handling
 

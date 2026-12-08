@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Vorabpauschale deducts the gross distributions booked on the deposit accounts, so distributing funds get a lower or no Vorabpauschale (results change)
+- Vorabpauschale deducts the gross distributions booked on the deposit accounts, so distributing funds get a lower or no Vorabpauschale
 - Vorabpauschale for securities bought and sold within the year matches sells to the oldest lots first (FIFO)
 - Transactions and prices with a time of day are included when they are dated on the reporting day itself,
   e.g. a distribution on 31 December at 10:00 in `simulate vap` or a booking on the day passed to `--by` without a time

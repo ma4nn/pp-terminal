@@ -120,9 +120,6 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
     lots['fees'] = lots['fees'].fillna(0)
     lots = lots.rename(columns={'amount': 'costBasis'})
 
-    if lots.empty:
-        return TaxLotSchema.validate(lots)
-
     outgoing = transactions.pipe(
         filter_by_type, transaction_types=[TransactionType.SELL, TransactionType.DELIVERY_OUTBOUND, TransactionType.TRANSFER_OUT]
     ).sort_index(level='date')
@@ -151,7 +148,7 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
             remaining_lots.sort(key=lambda lot: lot['date'])
 
         if unmatched > 0.0001:  # Allow small floating point errors
-            log.warning('Sale/transfer of %.8f shares for security %s could not be fully matched to purchase lots', unmatched, security_id)
+            log.warning('Sale/transfer of %.8f shares for security %s could not be fully matched to purchase lots — add the missing purchase or inbound delivery in Portfolio Performance', unmatched, security_id)
 
     remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0.0001]
     if not remaining_lots:

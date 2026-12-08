@@ -361,3 +361,49 @@ def test_transferred_lot_keeps_purchase_date_for_vap() -> None:
     # per share: 50 * 0.7 * 2.29% * 26.375% = 0.2114, the transfer in June is not an acquisition (no pro rata)
     assert result.loc['sec1', 'Depot 1'] == pytest.approx(600 * 0.2114, abs=0.01)
     assert result.loc['sec1', 'Depot 2'] == pytest.approx(400 * 0.2114, abs=0.01)
+
+
+def _vap_2024_of_transfer(transaction_rows: list[list[object]]) -> pd.DataFrame:
+    prices = pd.DataFrame([
+        [datetime(2023, 12, 29), 'sec1', 50.0],
+        [datetime(2024, 12, 31), 'sec1', 60.0],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+
+    portfolio = build_portfolio(transaction_rows, prices=prices)
+
+    return calculate_vap(
+        PortfolioSnapshot(portfolio, datetime(2024, 1, 2)),
+        PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
+        base_rate_percent=2.29,
+        tax_rate_percent=TAX_RATE)
+
+
+def test_transfer_in_without_purchase_is_ignored_with_a_warning_in_vap(caplog: LogCaptureFixture) -> None:
+    result = _vap_2024_of_transfer([
+        [datetime(2023, 6, 1), 'depot1', 'sec1', TransactionType.BUY.value, -5000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 6, 3), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2024, 6, 3), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert result.loc['sec1', 'Depot 2'] == pytest.approx(100 * 0.2114, abs=0.01)
+    assert 'add the missing purchase or inbound delivery' in caplog.text
+
+
+def test_transfer_of_security_without_any_purchase_warns_in_vap(caplog: LogCaptureFixture) -> None:
+    result = _vap_2024_of_transfer([
+        [datetime(2024, 6, 3), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2024, 6, 3), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert result.empty
+    assert 'add the missing purchase or inbound delivery' in caplog.text
+
+
+def test_transfer_without_cross_entry_link_is_not_counted_twice_in_vap() -> None:
+    result = _vap_2024_of_transfer([
+        [datetime(2023, 6, 1), 'depot1', 'sec1', TransactionType.BUY.value, -50000.0, 1000.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 6, 3), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 6, 3), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 400.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert result.drop(columns=['wkn', 'name', 'currency']).sum().sum() == pytest.approx(1000 * 0.2114, abs=0.01)

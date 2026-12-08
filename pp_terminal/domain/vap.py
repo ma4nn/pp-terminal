@@ -65,6 +65,7 @@ def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Se
     dividends = dividends[~without_shares]
 
     dividends = dividends.reset_index().sort_values(['securityId', 'date'])
+    # Portfolio Performance cannot create a deposit account without a currency
     is_forex = dividends['currency'] != dividends['accountId'].map(snapshot_end.portfolio.deposit_accounts['currency'])
     # PpPortfolioBuilder deducts the fees from every amount; a foreign currency payout's amount is then already
     # the gross value in the security currency, any other is the credited value after taxes and fees

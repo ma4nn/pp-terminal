@@ -379,6 +379,21 @@ def test_distribution_before_purchase_is_deducted_for_later_buyer(sample_securit
     assert result.loc['1234567890', 'Depot B'] == pytest.approx(50.91 * 4 / 12, abs=0.01)
 
 
+@pytest.mark.parametrize('depot_shares, payouts, buy_dates, is_warned', [
+    ({'A': 2000.0}, [(datetime(2024, 9, 4), 'K', 'EUR', 2000.0)], {'A': datetime(2024, 7, 10)}, True),
+    ({'A': 2000.0}, [(datetime(2025, 3, 4), 'K', 'EUR', 2000.0)], {'A': datetime(2024, 7, 10)}, True),  # first payout booked later
+    ({'A': 2000.0}, [], {'A': datetime(2024, 7, 10)}, False),  # no distribution known, e.g. an accumulating fund
+    ({'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 1500.0)], {'B': datetime(2024, 9, 10)}, False),  # held all year in depot A
+])
+def test_distributions_before_first_purchase_in_the_year_are_warned_about(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        sample_securities: pd.DataFrame, depot_shares: dict[str, float], payouts: list[tuple[datetime, str, str, float]], buy_dates: dict[str, datetime], is_warned: bool,
+        caplog: pytest.LogCaptureFixture
+) -> None:
+    _vap_2024(_distribution_portfolio(sample_securities, 62.5, depot_shares, payouts, buy_dates))
+
+    assert ('Distributions of Some Share before the first purchase in 2024, if any, are not booked' in caplog.text) == is_warned
+
+
 def test_distribution_without_share_count_is_ignored(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture) -> None:
     result = _vap_2024(_single_buy_portfolio(sample_accounts, sample_securities, datetime(2023, 12, 6), [
         [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, 375.0, 0.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 125.0, 0.0],

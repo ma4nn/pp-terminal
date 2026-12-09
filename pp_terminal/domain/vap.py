@@ -102,6 +102,17 @@ def _calculate_effective_shares(
     months_held = (snapshot_period_end.date.month - purchase_dates.dt.month + 1) / 12
     lots['shares'] = lots['shares'] * months_held.where(purchase_dates > snapshot_period_begin.date, 1.0)
 
+    # §18 (1) InvStG deducts all distributions of the year, but only those the holder received are booked
+    portfolio = snapshot_period_end.portfolio
+    held_at_begin = snapshot_period_begin.shares.index.get_level_values('securityId')
+    distributing = portfolio.deposit_account_transactions.pipe(filter_by_type, transaction_types=TransactionType.DIVIDENDS).index.get_level_values('securityId')
+    without_earlier_distributions = pd.Index(lots['securityId'].unique()).difference(held_at_begin).intersection(distributing)
+    if not without_earlier_distributions.empty:
+        log.warning(
+            'Distributions of %s before the first purchase in %d, if any, are not booked in Portfolio Performance and cannot be deducted — the Vorabpauschale may be too high',
+            ', '.join(portfolio.securities['name'].reindex(without_earlier_distributions).dropna()), snapshot_period_end.date.year
+        )
+
     return lots.groupby(['accountId', 'securityId'])['shares'].sum()
 
 

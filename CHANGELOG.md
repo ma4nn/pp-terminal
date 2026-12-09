@@ -12,9 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
 
+### Changed
+
+- An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
+- `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
+
 ### Fixed
 
 - Prompts for a missing return or end date in `simulate pmt` crashing with an `AssertionError`
+- Vorabpauschale deducts the gross distributions booked on the deposit accounts, so distributing funds get a lower or no Vorabpauschale
+- Sales and depot transfers no longer consume lots purchased on a later day
+- Vorabpauschale for securities bought and sold within the year matches sells to the oldest lots first (FIFO)
+- Transactions and prices with a time of day are included when they are dated on the reporting day itself,
+  e.g. a distribution on 31 December at 10:00 in `simulate vap` or a booking on the day passed to `--by` without a time
+
+## [0.12.2] - 2026-11-15
+
+### Changed
+
+- Updated dependencies
 
 ## [0.12.1] - 2026-08-26
 

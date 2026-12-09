@@ -9,6 +9,8 @@ It reads Portfolio Performance XML files and provides analytical commands for po
 
 The tool uses ppxml2db (included as git submodule in ppxml2db/) to convert Portfolio Performance XML to SQLite, then loads the data into pandas DataFrames for analysis.
 
+The name and look'n'feel is inspired by the legendary [Bloomberg Terminal](https://professional.bloomberg.com/products/bloomberg-terminal/).
+
 In this repo, after every code edit you make, run `make check` and at least any command like `pp-terminal --no-cache --output json --config config_kommer.toml view accounts` before proposing final changes.
 
 ## Important Implementation Rules
@@ -22,6 +24,8 @@ In this repo, after every code edit you make, run `make check` and at least any 
 - Attention to properly use the correct financial terms for naming variables/methods/classes/files 
 - Do NOT care about backwards compatibility unless explicitly stated (just leave a notice)
 - AVOID unnecessary comments (including method descriptions) at best
+- Do NOT build workarounds for probable data errors in Portfolio Performance (e.g. shares transferred in without a purchase): no guessing or repairing of missing data, only emit a warning or an error that tells the user what to fix in Portfolio Performance
+- Only fix (and report in reviews) cases that realistically occur in data created with Portfolio Performance, not constructed ones (e.g. chained depot transfers at the identical timestamp)
 
 ### DataFrame Handling
 
@@ -174,6 +178,11 @@ The Portfolio Performance XML stores amounts as cents and shares/prices scaled b
 
 ### DataFrame Filtering
 `data/filters.py` collects reusable DataFrame operations (date/type/security/account filters, currency unstacking, taxonomy pivots, …). Prefer extending this module over inlining ad-hoc filtering in commands.
+
+### Tax Terminology
+- **base yield** (`base_yield`): the Basisertrag of §18 InvStG, price at the beginning of the year × 0.7 × base rate
+- **deemed income** (`deemed_income`, `deemedIncome`): fictitious income that is taxed without being paid out, for Germany the Vorabpauschale (base yield less distributions, capped). Deliberately not called "vap", so that other tax regimes may fit as well
+- **vap** (`calculate_vap`, `VapResultSchema`, `simulate vap`, the `vap` column): the tax due on the Vorabpauschale, i.e. the amount the bank charges
 
 ### Testing
 `tests/conftest.py` patches the ppxml2db database to in-memory SQLite and exposes shared fixture DataFrames. Test against behavior, not implementation details, and reuse fixtures.

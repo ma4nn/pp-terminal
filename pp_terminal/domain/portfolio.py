@@ -17,8 +17,6 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-import logging
-
 import pandas as pd
 import pandera.pandas as pa
 from pandera.errors import SchemaError
@@ -27,8 +25,6 @@ from pandera.typing import DataFrame
 from .schemas import AccountType, TransactionSchema, AccountSchema, SecuritySchema, SecurityPriceSchema, \
     Security, Attribute, Taxonomy
 from ..exceptions import InputError
-
-log = logging.getLogger(__name__)
 
 
 class Portfolio:  # pylint: disable=too-many-instance-attributes
@@ -55,25 +51,25 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
             try:
                 self._accounts = AccountSchema.validate(accounts)
             except SchemaError as e:
-                log.error('accounts schema invalid: %s', e)
+                raise InputError(f'accounts schema invalid: {e}') from e
 
         if securities is not None:
             try:
                 self._securities = SecuritySchema.validate(securities)
             except SchemaError as e:
-                log.error('securities schema invalid: %s', e)
+                raise InputError(f'securities schema invalid: {e}') from e
 
         if transactions is not None:
             try:
                 self._transactions = TransactionSchema.validate(transactions)
             except SchemaError as e:
-                log.error('transactions schema invalid: %s', e)
+                raise InputError(f'transactions schema invalid: {e}') from e
 
         if prices is not None:
             try:
                 self._prices = SecurityPriceSchema.validate(prices)
             except SchemaError as e:
-                log.error('security prices schema invalid: %s', e)
+                raise InputError(f'security prices schema invalid: {e}') from e
 
         self._attributes = attributes if attributes is not None else {}
         self._taxonomies = taxonomies if taxonomies is not None else {}

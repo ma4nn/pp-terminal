@@ -26,7 +26,8 @@ from pandera.typing import DataFrame
 
 from pp_terminal.data.filters import filter_by_type, drop_empty_values
 from pp_terminal.data.tax import get_exempt_multiplier_per_security
-from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot, _NEGATIVE_SECURITIES_ACCOUNT_TRANSACTION_TYPES
+from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import TransactionType, Percent, Money, VapResultSchema
 
@@ -46,105 +47,73 @@ _BASE_RATE_BY_YEAR: dict[int, Percent] = {
     2026: 3.2,
 }
 
+_SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS = pd.Timedelta(days=3)
+
 
 def get_base_rate_for_year(year: int, fallback: Percent = 3.2) -> Percent:
     return _BASE_RATE_BY_YEAR.get(year, fallback)
 
 
-def _calculate_payouts(snapshot_end: PortfolioSnapshot) -> pd.Series:
-    """Calculate dividend payouts for the tax year."""
-    transactions = snapshot_end.securities_account_transactions
-    transactions = transactions[transactions.index.get_level_values('date').year == snapshot_end.date.year] if not transactions.index.get_level_values('date').empty else transactions
+def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Series:
+    securities = snapshot_end.portfolio.securities
+    dividends = snapshot_end.deposit_account_transactions.pipe(filter_by_type, transaction_types=TransactionType.DIVIDENDS)
+    dividends = dividends[dividends.index.get_level_values('date').year == snapshot_end.date.year]
+    dividends = dividends.reset_index()
 
-    payouts = transactions.pipe(filter_by_type, transaction_types=TransactionType.DIVIDENDS).groupby(['accountId', 'securityId'])['amount'].sum()
-    payouts.name = 'Payouts'
+    def names_of(security_ids: pd.Series) -> str:
+        return ', '.join(securities['name'].reindex(security_ids.unique()).dropna())
 
-    return payouts
+    without_shares = dividends['shares'] <= 0
+    # the amount is then in the account currency and cannot be deducted from a base yield in the security currency
+    without_exchange_rate = dividends['currency'] != dividends['securityId'].map(securities['currency'])
+    for missing, without in (('a share count', without_shares), ('an exchange rate', without_exchange_rate)):
+        if without.any():
+            log.warning(
+                'Ignoring distributions without %s for the Vorabpauschale %d of %s — add it to the dividend in Portfolio Performance',
+                missing, snapshot_end.date.year, names_of(dividends.loc[without, 'securityId'])
+            )
+    dividends = dividends[~(without_shares | without_exchange_rate)]
 
+    # Portfolio Performance cannot create a deposit account without a currency
+    is_forex = dividends['currency'] != dividends['accountId'].map(snapshot_end.portfolio.deposit_accounts['currency'])
+    # PpPortfolioBuilder deducts the fees from every amount; a foreign currency payout's amount is then already
+    # the gross value in the security currency, any other is the credited value after taxes and fees
+    dividends['gross'] = dividends['amount'] + dividends['fees'] + (dividends['taxes'] + dividends['fees']).where(~is_forex, 0.0)
+    # every depot gets its own booking of a payout
+    per_payout = dividends.groupby(['securityId', dividends['date'].dt.normalize()])[['gross', 'shares']].sum().reset_index()
 
-def _calculate_min_shares(snapshot_begin: PortfolioSnapshot, snapshot_end: PortfolioSnapshot) -> pd.Series | None:  # pylint: disable=too-many-locals
-    """
-    Calculate the minimum share position during the tax year for each security.
-    This detects if a position went to zero (complete sell) and was then rebought.
-    Returns minimum shares held at any point during the year.
-    """
-    transactions = snapshot_end.securities_account_transactions
-
-    begin_shares = snapshot_begin.shares
-    if begin_shares.empty:
-        return None
-
-    # Get only in-year transactions
-    transactions_inyear = transactions[
-        transactions.index.get_level_values('date').year == snapshot_end.date.year
-    ] if not transactions.index.get_level_values('date').empty else pd.DataFrame()
-
-    if transactions_inyear.empty:
-        # No transactions during year, minimum = begin shares
-        return begin_shares
-
-    # Calculate cumulative changes during the year
-    def sign_shares(row: pd.Series) -> float:
-        return float(-row['shares'] if row['type'] in [t.value for t in _NEGATIVE_SECURITIES_ACCOUNT_TRANSACTION_TYPES] else row['shares'])
-
-    # Group by account/security and calculate minimum cumulative position
-    result_dict = {}
-
-    for (account_id, security_id, currency), begin_count in begin_shares.items():
-        # Get transactions for this specific account/security
-        mask = (
-            (transactions_inyear.index.get_level_values('accountId') == account_id) &
-            (transactions_inyear.index.get_level_values('securityId') == security_id)
+    is_shortly_after_previous = per_payout.groupby('securityId')['date'].diff() <= _SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS
+    if is_shortly_after_previous.any():
+        log.warning(
+            'Distributions of %s within %d days count as separate payouts for the Vorabpauschale %d — give them the same date in Portfolio Performance if they are the same payout',
+            names_of(per_payout.loc[is_shortly_after_previous, 'securityId']), _SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS.days, snapshot_end.date.year
         )
-        security_txns = transactions_inyear[mask].copy() if mask.any() else pd.DataFrame()
 
-        if security_txns.empty:
-            # No transactions, min = begin
-            result_dict[(account_id, security_id, currency)] = begin_count
-        else:
-            # Calculate cumulative position starting from begin_count
-            security_txns = security_txns.reset_index().sort_values('date')
-            security_txns['signed_shares'] = security_txns.apply(sign_shares, axis=1)
-            cumulative = begin_count + security_txns['signed_shares'].cumsum()
-            min_position = min(begin_count, cumulative.min())
-            result_dict[(account_id, security_id, currency)] = max(0, min_position)
-
-    index = pd.MultiIndex.from_tuples(result_dict.keys(), names=['accountId', 'securityId', 'currency'])
-    return pd.Series(list(result_dict.values()), index=index, name='MinShares')
-
-
-def _calculate_prorata_shares_for_inyear_buys(snapshot_begin: PortfolioSnapshot, snapshot_end: PortfolioSnapshot) -> pd.Series | None:
-    """Calculate pro-rata shares for securities bought during the tax year."""
-    transactions = snapshot_end.securities_account_transactions
-
-    transactions_inyear = transactions[transactions.index.get_level_values('date').year == snapshot_end.date.year] if not transactions.index.get_level_values('date').empty else None
-    if transactions_inyear is None:
-        return pd.Series([], name='Amount', index=pd.MultiIndex.from_tuples([], names=['accountId', 'securityId']), dtype='float64')
-
-    # buys up to the begin snapshot date are already fully counted in the begin shares
-    transactions_inyear = transactions_inyear[transactions_inyear.index.get_level_values('date') > snapshot_begin.date]
-
-    transactions_inyear = transactions_inyear.pipe(filter_by_type, transaction_types=[TransactionType.BUY, TransactionType.DELIVERY_INBOUND])
-    transactions_inyear['months_held'] = snapshot_end.date.month - transactions_inyear.index.get_level_values('date').month + 1
-    transactions_inyear['shares'] = transactions_inyear['shares'] * transactions_inyear['months_held']/12
-
-    return transactions_inyear.groupby(['accountId', 'securityId'])['shares'].sum().abs()
+    return (per_payout['gross'] / per_payout['shares']).groupby(per_payout['securityId']).sum()
 
 
 def _calculate_effective_shares(
         snapshot_period_begin: PortfolioSnapshot,
         snapshot_period_end: PortfolioSnapshot
 ) -> pd.Series:
-    # respect in-year buys
-    effective_begin_shares = _calculate_min_shares(snapshot_period_begin, snapshot_period_end)
-    if effective_begin_shares is None or effective_begin_shares.empty:
-        effective_begin_shares = snapshot_period_begin.shares.copy()
+    # §18 (2) InvStG
+    lots = get_remaining_lots_after_fifo_matching(snapshot_period_end.securities_account_transactions).reset_index()
+    purchase_dates = lots['date']
+    months_held = (snapshot_period_end.date.month - purchase_dates.dt.month + 1) / 12
+    lots['shares'] = lots['shares'] * months_held.where(purchase_dates > snapshot_period_begin.date, 1.0)
 
-    pro_rata_shares = _calculate_prorata_shares_for_inyear_buys(snapshot_period_begin, snapshot_period_end)
-    if pro_rata_shares is not None:
-        effective_begin_shares = effective_begin_shares.add(pro_rata_shares, fill_value=0)
+    # §18 (1) InvStG deducts all distributions of the year, but only those the holder received are booked
+    portfolio = snapshot_period_end.portfolio
+    held_at_begin = snapshot_period_begin.shares.index.get_level_values('securityId')
+    distributing = portfolio.deposit_account_transactions.pipe(filter_by_type, transaction_types=TransactionType.DIVIDENDS).index.get_level_values('securityId')
+    without_earlier_distributions = pd.Index(lots['securityId'].unique()).difference(held_at_begin).intersection(distributing)
+    if not without_earlier_distributions.empty:
+        log.warning(
+            'Distributions of %s before the first purchase in %d, if any, are not booked in Portfolio Performance and cannot be deducted — the Vorabpauschale may be too high',
+            ', '.join(portfolio.securities['name'].reindex(without_earlier_distributions).dropna()), snapshot_period_end.date.year
+        )
 
-    return effective_begin_shares
+    return lots.groupby(['accountId', 'securityId'])['shares'].sum()
 
 
 # @see https://www.gesetze-im-internet.de/invstg_2018/__18.html
@@ -166,14 +135,10 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
     Reference:
         https://www.gesetze-im-internet.de/invstg_2018/__18.html
     """
-    base_yields_per_share = calculate_base_yield_per_share(snapshot_period_begin, snapshot_period_end, base_rate_percent)
-    effective_begin_shares = _calculate_effective_shares(snapshot_period_begin, snapshot_period_end)
-    base_yield = effective_begin_shares.mul(base_yields_per_share, level="securityId")
-    base_yield = base_yield.groupby(['accountId', 'securityId']).sum()
-
-    payouts = _calculate_payouts(snapshot_period_end)
-    vap = base_yield.subtract(payouts, fill_value=0) if payouts is not None else base_yield
-    vap = vap.clip(lower=0).fillna(0)  # replace negative values with zero
+    deemed_income_per_share = calculate_deemed_income_per_share(snapshot_period_begin, snapshot_period_end, base_rate_percent)
+    effective_shares = _calculate_effective_shares(snapshot_period_begin, snapshot_period_end)
+    deemed_income = effective_shares.mul(deemed_income_per_share, level="securityId")
+    vap = deemed_income.groupby(['accountId', 'securityId']).sum().fillna(0)
 
     vap = vap * tax_rate_percent / 100
 
@@ -263,15 +228,17 @@ def calculate_vap_by_security(
     return result
 
 
-def calculate_base_yield_per_share(
+def calculate_deemed_income_per_share(
         snapshot_period_begin: PortfolioSnapshot,
         snapshot_period_end: PortfolioSnapshot,
         base_rate_percent: Percent
 ) -> pd.Series:
     outcome = snapshot_period_end.latest_prices.subtract(snapshot_period_begin.latest_prices, fill_value=0).clip(lower=0).fillna(0)
     base_yield = snapshot_period_begin.latest_prices * 0.7 * max(base_rate_percent, 0) / 100
+    distributions = _calculate_distributions_per_share(snapshot_period_end)
 
-    return outcome.combine(base_yield, np.minimum)
+    # §18 (1) InvStG: the base yield is capped at the price increase plus distributions, which are then deducted
+    return outcome.combine(base_yield.subtract(distributions, fill_value=0), np.minimum).clip(lower=0)
 
 
 def calculate_vap_by_account(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals

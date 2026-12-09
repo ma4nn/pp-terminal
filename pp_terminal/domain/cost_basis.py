@@ -93,7 +93,7 @@ def _consume_lots_fifo(
     return shares_to_match, transferred_lots
 
 
-def _get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSchema]) -> DataFrame[TaxLotSchema]:
+def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSchema]) -> DataFrame[TaxLotSchema]:
     """
     Match all sell transactions to purchase lots using FIFO and return remaining lots.
 
@@ -120,9 +120,6 @@ def _get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionS
     lots['fees'] = lots['fees'].fillna(0)
     lots = lots.rename(columns={'amount': 'costBasis'})
 
-    if lots.empty:
-        return TaxLotSchema.validate(lots)
-
     outgoing = transactions.pipe(
         filter_by_type, transaction_types=[TransactionType.SELL, TransactionType.DELIVERY_OUTBOUND, TransactionType.TRANSFER_OUT]
     ).sort_index(level='date')
@@ -143,7 +140,10 @@ def _get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionS
                 log.warning('TRANSFER_OUT of %.4f shares of %s on %s has no linked destination account — keeping lots in the source account', shares_to_sell, security_id, txn_date)
                 continue
 
-        unmatched, transferred_lots = _consume_lots_fifo(remaining_lots, account_id, security_id, shares_to_sell, target_account)
+        # compared by day, as the time of day is often missing on one of the bookings
+        next_day = txn_date.normalize() + pd.Timedelta(days=1)
+        purchased_lots = [lot for lot in remaining_lots if lot['date'] < next_day]
+        unmatched, transferred_lots = _consume_lots_fifo(purchased_lots, account_id, security_id, shares_to_sell, target_account)
         if transferred_lots:
             remaining_lots.extend(transferred_lots)
             # transferred lots keep their original purchase date, so restore acquisition-date
@@ -151,7 +151,12 @@ def _get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionS
             remaining_lots.sort(key=lambda lot: lot['date'])
 
         if unmatched > 0.0001:  # Allow small floating point errors
-            log.warning('Sale/transfer of %.8f shares for security %s could not be fully matched to purchase lots', unmatched, security_id)
+            log.warning(
+                'Sale/transfer of %.8f shares for security %s on %s in account %s could not be fully matched to earlier purchase lots,'
+                ' results for this security may be off by up to that many shares'
+                ' — add the missing purchase or inbound delivery, or correct its date, in Portfolio Performance',
+                unmatched, security_id, txn_date.date(), account_id
+            )
 
     remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0.0001]
     if not remaining_lots:
@@ -181,7 +186,7 @@ def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema], tax_rate: Percent) ->
 
 def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContext) -> DataFrame[TaxLotSellSchema]:
     """Compute all sell metrics for remaining FIFO lots assuming full lot sale."""
-    df = _get_remaining_lots_after_fifo_matching(transactions)
+    df = get_remaining_lots_after_fifo_matching(transactions)
     if df.empty:
         return TaxLotSellSchema.empty()
 
@@ -222,7 +227,7 @@ def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Mo
     Calculate the cost basis of currently held shares for a security, i.e. what did I originally pay for the shares I currently hold?
     @link https://www.investopedia.com/terms/c/costbasis.asp
     """
-    df = _get_remaining_lots_after_fifo_matching(transactions)
+    df = get_remaining_lots_after_fifo_matching(transactions)
     df = _calculate_cost_basis(df)
 
     return Money(df['costBasis'].abs().sum())

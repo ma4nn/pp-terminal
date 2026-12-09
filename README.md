@@ -14,6 +14,7 @@ too many edge-cases, etc.
 You can run the single commands individually or _pp-terminal_ can act as an [MCP server](#mcp-server) to give AI models like Claude Opus, Gemini or Qwen access to your 
 (anonymized) portfolio to help you answer questions like:
 - "Give me an overview of my portfolio"
+- "Show me the top 5 positions of my portfolio"
 - "What do you think about my portfolio allocation? Am I overweight anywhere?"
 - "Do I have enough cash to cover the upcoming Vorabpauschale taxes?"
 - "I need 1k EUR after tax. Which securities should I sell to minimize taxes?"
@@ -119,6 +120,13 @@ distribution for the whole capital with independent years, a constant tax rate a
 `simulate share-sell` reuses the global `taxonomy` as the default for `--preserve-allocation`, and
 `[commands.simulate.share-sell] min-amount` sets a per-order floor below which small holdings are consolidated or left unsold.
 
+`simulate vap` is based on the historical prices stored in Portfolio Performance. Banks calculate the Vorabpauschale from the
+redemption price of the fund company, so with stock exchange prices as quote source the result may slightly deviate
+from the bank statement. Distributions are only deducted if booked as dividends with the number of shares and,
+where the deposit account's currency differs from the security's, the exchange rate.
+All bookings of a security on one day count as one payout, so the same payout booked on different days is deducted twice
+(a warning is shown within 3 days) and two payouts on the same day too little.
+
 ### Validate Data
 
 | Command    | Description                                      |
@@ -171,6 +179,8 @@ anonymization. Run `pp-terminal init` for the format.
 
 ## Installing
 
+### pipx (recommended)
+
 ```
 pipx install pp-terminal
 ```
@@ -181,6 +191,8 @@ Once installed, update to the latest with:
 pipx upgrade pp-terminal
 ```
 
+### uv
+
 Alternatively, run it without installing via uv:
 
 ```
@@ -189,7 +201,7 @@ uvx pp-terminal --file=depot.xml view accounts
 
 ### Docker
 
-You can build a Docker image from the PyPI release:
+As an alternative you can build a Docker image from the PyPI release:
 
 ```bash
 docker build -t pp-terminal - <<'EOF'

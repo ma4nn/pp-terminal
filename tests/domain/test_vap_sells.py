@@ -296,3 +296,39 @@ def test_partial_sell_only_affects_own_account(sell_test_securities: pd.DataFram
     # per share: min(60-50, 50*0.7*2.29/100) * 26.375% = 0.2114
     assert result.loc['sec1', 'Depot A'] == pytest.approx(211.40, abs=0.01)  # 1000 shares remaining after the sell
     assert result.loc['sec1', 'Depot B'] == pytest.approx(211.40, abs=0.01)  # 1000 shares, untouched by Depot A's sell
+
+
+def test_buy_then_sell_during_year_sells_oldest_lot_first(sell_test_accounts: pd.DataFrame, sell_test_securities: pd.DataFrame, sell_test_prices: pd.DataFrame) -> None:
+    transactions = pd.DataFrame([
+        [datetime(2023, 6, 1), TransactionType.BUY.value, 100000.0, 2000.0, 'sec1', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2024, 3, 1), TransactionType.BUY.value, 55000.0, 1000.0, 'sec1', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2024, 6, 1), TransactionType.SELL.value, 58000.0, 1000.0, 'sec1', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+
+    portfolio = Portfolio(sell_test_accounts, transactions, sell_test_securities, sell_test_prices)
+
+    result = calculate_vap(
+        PortfolioSnapshot(portfolio, datetime(2024, 1, 2)),
+        PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
+        base_rate_percent=2.29,
+        tax_rate_percent=TAX_RATE)
+
+    # FIFO sells 1000 of the old lot: 1000 old shares count fully, the 1000 March shares 10/12 -> 0.2114 per share
+    assert result.loc['sec1', 'Depot'] == pytest.approx((1000 + 1000 * 10 / 12) * 0.2114, abs=0.05)
+
+
+def test_buy_and_full_sell_during_year_has_no_vap(sell_test_accounts: pd.DataFrame, sell_test_securities: pd.DataFrame, sell_test_prices: pd.DataFrame) -> None:
+    transactions = pd.DataFrame([
+        [datetime(2024, 3, 1), TransactionType.BUY.value, 55000.0, 1000.0, 'sec1', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2024, 10, 1), TransactionType.SELL.value, 58000.0, 1000.0, 'sec1', '1', AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+
+    portfolio = Portfolio(sell_test_accounts, transactions, sell_test_securities, sell_test_prices)
+
+    result = calculate_vap(
+        PortfolioSnapshot(portfolio, datetime(2024, 1, 2)),
+        PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
+        base_rate_percent=2.29,
+        tax_rate_percent=TAX_RATE)
+
+    assert result.empty

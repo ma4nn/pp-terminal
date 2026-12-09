@@ -236,6 +236,7 @@ def _sell_introduction(  # pylint: disable=too-many-arguments,too-many-positiona
         target_gross: Money | None,
         taxonomy: str | None,
         min_amount: Money | None,
+        tax_rate: Percent,
 ) -> str:
     """Explain which shares get sold and why, adapting to the active selection strategy."""
     price_clause = f'the given price of {price:.2f}' if price is not None else 'the latest price'
@@ -267,8 +268,8 @@ def _sell_introduction(  # pylint: disable=too-many-arguments,too-many-positiona
         selection = f'Sells [bold]every share you hold[/bold]{scope} at {price_clause}, realizing all FIFO lots in full.'
 
     return (
-        f'{selection} Each lot is taxed on its gain over the [bold]FIFO cost basis[/bold] '
-        '(Abgeltungssteuer + Soli), crediting any Vorabpauschale already paid; the Sparerpauschbetrag is '
+        f'{selection} Each lot is taxed at {tax_rate:g}% on its taxable gain over the [bold]FIFO cost basis[/bold], '
+        'crediting any Vorabpauschale already paid; the Sparerpauschbetrag is '
         '[bold]not[/bold] applied, so gains are shown fully taxed. [bold]Net Proceeds[/bold] is what reaches '
         'your account after fees and tax.'
     )
@@ -291,7 +292,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
 ) -> None:
     """
-    Simulate selling shares: calculate fees, taxes (Abgeltungssteuer + Soli), and net proceeds.
+    Simulate selling shares: calculate fees, taxes and net proceeds.
     Uses FIFO cost basis and accounts for taxes already paid.
     """
     portfolio = cast(Portfolio, ctx.obj.portfolio)
@@ -324,7 +325,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         return
 
     console.print(output.introduction(_sell_introduction(
-        _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount
+        _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount, tax_rate
     )))
 
     if summary:

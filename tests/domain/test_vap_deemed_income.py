@@ -24,8 +24,8 @@ import pytest
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.schemas import AccountType
-from pp_terminal.domain.vap import calculate_base_yield_per_share
+from pp_terminal.domain.schemas import AccountType, TransactionType
+from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year
 
 
 @pytest.fixture(name='minimal_accounts')
@@ -62,7 +62,7 @@ def test_outcome_less_than_base_yield(minimal_accounts: pd.DataFrame, minimal_se
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 2.29)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 2.29)
 
     # outcome = 101 - 100 = 1.0
     # base_yield = 100 * 0.7 * 2.29 / 100 = 1.603
@@ -86,7 +86,7 @@ def test_outcome_greater_than_base_yield(minimal_accounts: pd.DataFrame, minimal
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 2.29)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 2.29)
 
     # outcome = 120 - 100 = 20.0
     # base_yield = 100 * 0.7 * 2.29 / 100 = 1.603
@@ -110,7 +110,7 @@ def test_negative_base_rate(minimal_accounts: pd.DataFrame, minimal_securities: 
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, -0.45)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, -0.45)
 
     # outcome = 105 - 100 = 5.0
     # base_yield = 100 * 0.7 * max(-0.45, 0) / 100 = 0
@@ -134,7 +134,7 @@ def test_price_decrease(minimal_accounts: pd.DataFrame, minimal_securities: pd.D
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 2.29)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 2.29)
 
     # outcome = max(90 - 100, 0) = 0
     # base_yield = 100 * 0.7 * 2.29 / 100 = 1.603
@@ -158,9 +158,50 @@ def test_zero_base_rate(minimal_accounts: pd.DataFrame, minimal_securities: pd.D
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2024, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2024, 12, 31))
 
-    result = calculate_base_yield_per_share(snapshot_begin, snapshot_end, 0.0)
+    result = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, 0.0)
 
     # outcome = 110 - 100 = 10.0
     # base_yield = 100 * 0.7 * 0.0 / 100 = 0
     # min(10.0, 0) = 0
     assert result['sec-1'] == pytest.approx(0.0)
+
+
+# redemption prices of the fund company, the gross distributions per share (0.59, 0.20 and 1.0627 + 1.1485, booked for 100 shares
+# with an assumed split into credited amount and taxes) and the deemed income per share DWS published for 2025 in its "Tax Info" of February 2026
+# @see https://download.dws.com/download/asset/cd8184fb-37f1-49d9-87ab-87d324a6d8f6 (deemed income)
+# @see https://www.ariva.de/fonds/dws-vermoegensbildungsfonds-i-ld, https://www.ariva.de/dws_covered_bond_fund_ld-fonds
+# and https://www.ariva.de/etf/xtrackers-ii-eurozone-government-bond-1-3-ucits-etf-1d/kurse/historische-kurse (prices of trading venue "Fondsgesellschaft", distributions)
+@pytest.mark.parametrize('price_begin, price_end, distributions, expected', [
+    pytest.param(315.84, 343.03, [(datetime(2025, 12, 5), 48.11, 10.89)], 5.0035264, id='DWS Vermögensbildungsfonds I LD (DE0008476524)'),
+    pytest.param(50.25, 50.78, [(datetime(2025, 12, 5), 14.72, 5.28)], 0.53, id='DWS Covered Bond Fund LD (DE0008476532), capped at price increase plus distribution'),
+    pytest.param(
+        158.3372, 159.5457, [(datetime(2025, 3, 6), 78.24, 28.03), (datetime(2025, 9, 4), 84.56, 30.29)], 0.5929518,
+        id='Xtrackers II Eurozone Government Bond 1-3 1D (LU0614173549), two distributions'
+    ),
+])
+def test_distributing_fund_matches_deemed_income_published_by_fund_company(
+        minimal_securities: pd.DataFrame,
+        price_begin: float,
+        price_end: float,
+        distributions: list[tuple[datetime, float, float]],
+        expected: float
+) -> None:
+    accounts = pd.DataFrame([['Konto', AccountType.DEPOSIT.value, 'EUR']], columns=['name', 'type', 'currency'], index=['acc-2'])
+    accounts.index.name = 'accountId'
+    prices = pd.DataFrame([
+        [datetime(2025, 1, 2), 'sec-1', price_begin],
+        [datetime(2025, 12, 30), 'sec-1', price_end],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    transactions = pd.DataFrame([
+        [date, TransactionType.DIVIDENDS.value, credited, 100.0, 'sec-1', 'acc-2', AccountType.DEPOSIT.value, 'EUR', taxes, 0.0]
+        for date, credited, taxes in distributions
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+
+    portfolio = Portfolio(accounts, transactions, minimal_securities, prices)
+
+    result = calculate_deemed_income_per_share(
+        PortfolioSnapshot(portfolio, datetime(2025, 1, 2)),
+        PortfolioSnapshot(portfolio, datetime(2025, 12, 31)),
+        get_base_rate_for_year(2025))
+
+    assert result['sec-1'] == pytest.approx(expected, abs=1e-7)

@@ -27,7 +27,7 @@ from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TaxPaidSchema, Percent
-from pp_terminal.domain.vap import calculate_base_yield_per_share, get_base_rate_for_year
+from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year
 from pp_terminal.utils.config import Config
 from pp_terminal.validation.base import ValidationRule
 
@@ -44,7 +44,7 @@ def _get_diff_percent(val1: float, val2: float) -> Percent:
 
 
 class PaidTaxValidationRule(ValidationRule):
-    """Validates calculated VAP base yield against paid tax data from CSV files."""
+    """Validates calculated VAP deemed income against paid tax data from CSV files."""
 
     @classmethod
     def provide_context(cls, portfolio: Portfolio, snapshot: PortfolioSnapshot, config: Config) -> dict[str, Any]:
@@ -52,14 +52,14 @@ class PaidTaxValidationRule(ValidationRule):
         tax_csv_data: DataFrame[TaxPaidSchema] | None = load_prepaid_tax_data(tax_files, portfolio) if tax_files else None
 
         return {
-            'base_yield_by_year': cls._calculate_base_yield_since(portfolio),
+            'deemed_income_by_year': cls._calculate_deemed_income_since(portfolio),
             'tax_csv_data': tax_csv_data,
             'exempt_rate_attr_uuid': config.tax.exemption_rate_attribute,
         }
 
     @staticmethod
-    def _calculate_base_yield_since(portfolio: Portfolio) -> dict[int, pd.Series]:
-        base_yield_by_year: dict[int, pd.Series] = {}
+    def _calculate_deemed_income_since(portfolio: Portfolio) -> dict[int, pd.Series]:
+        deemed_income_by_year: dict[int, pd.Series] = {}
         current_year = datetime.now().year
 
         for year in range(_START_YEAR, current_year + 1):
@@ -67,11 +67,11 @@ class PaidTaxValidationRule(ValidationRule):
             snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
             base_rate = get_base_rate_for_year(year)
 
-            base_yield_by_security = calculate_base_yield_per_share(snapshot_begin, snapshot_end, base_rate)
-            if not base_yield_by_security.empty:
-                base_yield_by_year[year] = base_yield_by_security
+            deemed_income_by_security = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, base_rate)
+            if not deemed_income_by_security.empty:
+                deemed_income_by_year[year] = deemed_income_by_security
 
-        return base_yield_by_year
+        return deemed_income_by_year
 
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=too-many-locals,too-many-branches
         is_error, message = super().validate(entity, entity_id, context)
@@ -79,7 +79,7 @@ class PaidTaxValidationRule(ValidationRule):
             return is_error, message
 
         tax_csv_data: DataFrame[TaxPaidSchema] | None = context.get('tax_csv_data')
-        base_yield_by_year: dict[int, dict[str, Any]] | None = context.get('base_yield_by_year')
+        deemed_income_by_year: dict[int, dict[str, Any]] | None = context.get('deemed_income_by_year')
         portfolio = cast(Portfolio, context.get('portfolio'))
         exempt_rate_attr_uuid: str | None = context.get('exempt_rate_attr_uuid')
 
@@ -93,15 +93,15 @@ class PaidTaxValidationRule(ValidationRule):
             log.debug('Paid tax validation skipped for security %s: no tax CSV data', entity_id)
             return False, None
 
-        if base_yield_by_year is None:
-            log.debug('Paid tax validation skipped for security %s: no pre-calculated base yield data', entity_id)
+        if deemed_income_by_year is None:
+            log.debug('Paid tax validation skipped for security %s: no pre-calculated deemed income data', entity_id)
             return False, None
 
         mismatches = []
         current_year = datetime.now().year
 
         for year in range(_START_YEAR, current_year):  # exclude current year
-            calculated_value = base_yield_by_year.get(year, {}).get(entity_id, 0.0)
+            calculated_value = deemed_income_by_year.get(year, {}).get(entity_id, 0.0)
             snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
             shares = snapshot_end.shares.groupby(level='securityId').sum().to_dict()
 

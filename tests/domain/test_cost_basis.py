@@ -122,6 +122,42 @@ def test_sell_exceeds_purchases(portfolio_with_purchases: Portfolio, caplog: Log
     assert 'could not be fully matched' in caplog.text
 
 
+def test_sell_before_first_purchase_does_not_consume_later_lots(portfolio_with_purchases: Portfolio, caplog: LogCaptureFixture) -> None:
+    transactions = portfolio_with_purchases.securities_account_transactions.copy()
+
+    sales = pd.DataFrame([
+        [datetime(2019, 6, 1), 'acc-1', 'sec-1', TransactionType.SELL.value, 500.0, 5.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+    ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
+    sales = sales.set_index(['date', 'accountId', 'securityId'])
+
+    transactions = pd.concat([transactions, sales])
+
+    with caplog.at_level(logging.WARNING):
+        cost_basis = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-1'))
+
+    assert cost_basis == pytest.approx(4500.0, abs=0.01)
+    assert 'for security sec-1 on 2019-06-01 in account acc-1 could not be fully matched' in caplog.text
+    assert 'may be off by up to that many shares' in caplog.text
+
+
+def test_sell_without_time_of_day_matches_purchase_later_on_the_same_day(portfolio_with_purchases: Portfolio, caplog: LogCaptureFixture) -> None:
+    transactions = portfolio_with_purchases.securities_account_transactions.copy()
+
+    sec2_transactions = pd.DataFrame([
+        [datetime(2020, 1, 1, 10), 'acc-1', 'sec-2', TransactionType.BUY.value, -3000.0, 30.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2020, 1, 1), 'acc-1', 'sec-2', TransactionType.SELL.value, 1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+    ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
+    sec2_transactions = sec2_transactions.set_index(['date', 'accountId', 'securityId'])
+
+    transactions = pd.concat([transactions, sec2_transactions])
+
+    with caplog.at_level(logging.WARNING):
+        cost_basis = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-2'))
+
+    assert cost_basis == pytest.approx(2000.0, abs=0.01)
+    assert 'could not be fully matched' not in caplog.text
+
+
 def test_multiple_securities(portfolio_with_purchases: Portfolio) -> None:
     """Test cost basis correctly filters by security_id."""
     transactions = portfolio_with_purchases.securities_account_transactions.copy()

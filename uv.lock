@@ -1749,14 +1749,14 @@ wheels = [
 
 [[package]]
 name = "typer-config"
-version = "1.5.1"
+version = "1.5.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/21/83/816a6556bb8f4acaa10e908f609557be00f3df2cae98c4216e4b75235c45/typer_config-1.5.1.tar.gz", hash = "sha256:78be341f6894f44d6f2dc6b01f6eef83b9381d16c11341b12d6b8a245a3fb451", size = 10500, upload-time = "2026-03-01T04:44:18.676Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/90/3304058e053841ca0abc356ffd090dfb13d02de4b2213cdab81a523768c2/typer_config-1.5.2.tar.gz", hash = "sha256:416b1416bc2d072e38f2c691087084a7a96be8d0cea3334a60dc1c30955426f1", size = 10601, upload-time = "2026-11-29T17:07:29.239Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/e1/e51631c3454838faecf73c95dcfbc337654bdef8ac68671973e2ca823265/typer_config-1.5.1-py3-none-any.whl", hash = "sha256:a13bb7d0043231c58e0ec28195a4f54a08116a48b0d61ca49af13f83ef3a846e", size = 13491, upload-time = "2026-03-01T04:44:17.441Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/17/d4713f15f6574e06a16bdee8d2575c3bd1aac8bd23970c5ce85c989b609c/typer_config-1.5.2-py3-none-any.whl", hash = "sha256:7f8b7c8e252b07b3aa03a24df6a200304dbab0e79b31f3ae9ee81bbfff3b5c52", size = 13631, upload-time = "2026-11-29T17:07:28.504Z" },
 ]
 
 [[package]]

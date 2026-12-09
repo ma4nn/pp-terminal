@@ -47,7 +47,7 @@ _BASE_RATE_BY_YEAR: dict[int, Percent] = {
     2026: 3.2,
 }
 
-_MAX_TIME_BETWEEN_BOOKINGS_OF_A_PAYOUT = pd.Timedelta(days=3)
+_SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS = pd.Timedelta(days=3)
 
 
 def get_base_rate_for_year(year: int, fallback: Percent = 3.2) -> Percent:
@@ -55,26 +55,41 @@ def get_base_rate_for_year(year: int, fallback: Percent = 3.2) -> Percent:
 
 
 def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Series:
+    securities = snapshot_end.portfolio.securities
     dividends = snapshot_end.deposit_account_transactions.pipe(filter_by_type, transaction_types=TransactionType.DIVIDENDS)
     dividends = dividends[dividends.index.get_level_values('date').year == snapshot_end.date.year]
+    dividends = dividends.reset_index()
+
+    def names_of(security_ids: pd.Series) -> str:
+        return ', '.join(securities['name'].reindex(security_ids.unique()).dropna())
 
     without_shares = dividends['shares'] <= 0
-    if without_shares.any():
-        security_ids = dividends[without_shares].index.get_level_values('securityId').unique()
-        log.warning('Ignoring distributions without a share count for the Vorabpauschale of %s', ', '.join(snapshot_end.portfolio.securities['name'].reindex(security_ids).dropna()))
-    dividends = dividends[~without_shares]
+    # the amount is then in the account currency and cannot be deducted from a base yield in the security currency
+    without_exchange_rate = dividends['currency'] != dividends['securityId'].map(securities['currency'])
+    for missing, without in (('a share count', without_shares), ('an exchange rate', without_exchange_rate)):
+        if without.any():
+            log.warning(
+                'Ignoring distributions without %s for the Vorabpauschale %d of %s — add it to the dividend in Portfolio Performance',
+                missing, snapshot_end.date.year, names_of(dividends.loc[without, 'securityId'])
+            )
+    dividends = dividends[~(without_shares | without_exchange_rate)]
 
-    dividends = dividends.reset_index().sort_values(['securityId', 'date'])
     # Portfolio Performance cannot create a deposit account without a currency
     is_forex = dividends['currency'] != dividends['accountId'].map(snapshot_end.portfolio.deposit_accounts['currency'])
     # PpPortfolioBuilder deducts the fees from every amount; a foreign currency payout's amount is then already
     # the gross value in the security currency, any other is the credited value after taxes and fees
     dividends['gross'] = dividends['amount'] + dividends['fees'] + (dividends['taxes'] + dividends['fees']).where(~is_forex, 0.0)
-    # banks book the same payout on different days and deposit accounts
-    is_next_payout = dividends['date'].dt.normalize().diff() > _MAX_TIME_BETWEEN_BOOKINGS_OF_A_PAYOUT
-    per_payout = dividends.groupby(['securityId', is_next_payout.cumsum()])[['gross', 'shares']].sum()
+    # every depot gets its own booking of a payout
+    per_payout = dividends.groupby(['securityId', dividends['date'].dt.normalize()])[['gross', 'shares']].sum().reset_index()
 
-    return (per_payout['gross'] / per_payout['shares']).groupby('securityId').sum()
+    is_shortly_after_previous = per_payout.groupby('securityId')['date'].diff() <= _SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS
+    if is_shortly_after_previous.any():
+        log.warning(
+            'Distributions of %s within %d days count as separate payouts for the Vorabpauschale %d — give them the same date in Portfolio Performance if they are the same payout',
+            names_of(per_payout.loc[is_shortly_after_previous, 'securityId']), _SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS.days, snapshot_end.date.year
+        )
+
+    return (per_payout['gross'] / per_payout['shares']).groupby(per_payout['securityId']).sum()
 
 
 def _calculate_effective_shares(

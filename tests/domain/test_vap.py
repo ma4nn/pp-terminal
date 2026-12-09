@@ -326,9 +326,16 @@ def test_gross_distribution_on_deposit_account_reduces_vap(sample_securities: pd
 
 
 def test_foreign_currency_distribution_is_not_grossed_up_twice(sample_securities: pd.DataFrame) -> None:
-    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [(datetime(2024, 6, 4), 'K', 'USD', 2000.0)]))
+    result = _vap_2024(_distribution_portfolio(sample_securities.assign(currency='USD'), 62.5, {'A': 2000.0}, [(datetime(2024, 6, 4), 'K', 'USD', 2000.0)]))
 
     assert result.loc['1234567890', 'Depot A'] == pytest.approx(203.64, abs=0.01)
+
+
+def test_distribution_without_exchange_rate_is_ignored(sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities.assign(currency='USD'), 62.5, {'A': 2000.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)]))
+
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(295.95, abs=0.01)
+    assert 'without an exchange rate for the Vorabpauschale 2024 of Some Share' in caplog.text
 
 
 def test_distribution_is_split_across_depots_by_share_count(sample_securities: pd.DataFrame) -> None:
@@ -343,7 +350,7 @@ def test_same_payout_booked_per_depot_is_deducted_once(sample_securities: pd.Dat
     result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [
         (datetime(2024, 6, 4), 'K', 'EUR', 1500.0),
         (datetime(2024, 6, 4, 10), 'K', 'EUR', 500.0),
-        (datetime(2024, 6, 5), 'L', 'EUR', 500.0),
+        (datetime(2024, 6, 4), 'L', 'EUR', 500.0),
     ]))
 
     assert result.loc['1234567890', 'Depot A'] == pytest.approx(152.73, abs=0.01)
@@ -378,7 +385,7 @@ def test_distribution_without_share_count_is_ignored(sample_accounts: pd.DataFra
     ]))
 
     assert result.loc['1234567890', 'Testdepot'] == pytest.approx(295.95, abs=0.01)
-    assert 'without a share count for the Vorabpauschale of Some Share' in caplog.text
+    assert 'without a share count for the Vorabpauschale 2024 of Some Share' in caplog.text
 
 
 def test_distribution_fees_are_part_of_the_gross_distribution(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
@@ -390,14 +397,28 @@ def test_distribution_fees_are_part_of_the_gross_distribution(sample_accounts: p
     assert result.loc['1234567890', 'Testdepot'] == pytest.approx(203.64, abs=0.01)
 
 
-def test_same_payout_booked_on_different_days_is_deducted_once(sample_securities: pd.DataFrame) -> None:
+def test_same_payout_booked_on_different_days_is_deducted_twice_with_a_warning(sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture) -> None:
     result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [
         (datetime(2024, 6, 4), 'K', 'EUR', 1500.0),
         (datetime(2024, 6, 5), 'K', 'EUR', 500.0),
     ]))
 
-    assert result.loc['1234567890', 'Depot A'] == pytest.approx(152.73, abs=0.01)
-    assert result.loc['1234567890', 'Depot B'] == pytest.approx(50.91, abs=0.01)
+    # (0.8015 - 2 * 0.25) * 70% * 26.375% per share
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(1500 * 0.3015 * 0.7 * TAX_RATE / 100, abs=0.01)
+    assert result.loc['1234567890', 'Depot B'] == pytest.approx(500 * 0.3015 * 0.7 * TAX_RATE / 100, abs=0.01)
+    assert 'Distributions of Some Share within 3 days count as separate payouts for the Vorabpauschale 2024' in caplog.text
+
+
+@pytest.mark.parametrize('days_apart, is_warned', [(3, True), (4, False)])
+def test_payouts_on_different_days_are_only_warned_about_within_3_days(
+        sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture, days_apart: int, is_warned: bool
+) -> None:
+    _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [
+        (datetime(2024, 6, 4, 10), 'K', 'EUR', 2000.0),
+        (datetime(2024, 6, 4 + days_apart), 'K', 'EUR', 2000.0),
+    ]))
+
+    assert ('count as separate payouts' in caplog.text) == is_warned
 
 
 def test_payouts_spread_over_deposit_accounts_are_all_deducted(sample_securities: pd.DataFrame) -> None:
@@ -411,17 +432,14 @@ def test_payouts_spread_over_deposit_accounts_are_all_deducted(sample_securities
     assert result.loc['1234567890', 'Depot A'] == pytest.approx(2000 * 0.0515 * 0.7 * TAX_RATE / 100, abs=0.01)
 
 
-def test_weekly_payouts_booked_late_by_a_second_bank_are_all_deducted(sample_securities: pd.DataFrame) -> None:
-    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [
-        (datetime(2024, 6, 7), 'K', 'EUR', 1500.0),
-        (datetime(2024, 6, 10, 10), 'L', 'EUR', 500.0),
-        (datetime(2024, 6, 14), 'K', 'EUR', 1500.0),
-        (datetime(2024, 6, 17, 10), 'L', 'EUR', 500.0),
+def test_special_distribution_shortly_after_a_regular_one_is_deducted_too(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
+    # 0.25 and 0.10 gross per share
+    result = _vap_2024(_single_buy_portfolio(sample_accounts, sample_securities, datetime(2023, 12, 6), [
+        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, 375.0, 2000.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 125.0, 0.0],
+        [datetime(2024, 6, 6), TransactionType.DIVIDENDS.value, 150.0, 2000.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 50.0, 0.0],
     ]))
 
-    # (0.8015 - 2 * 0.25) * 70% * 26.375% per share
-    assert result.loc['1234567890', 'Depot A'] == pytest.approx(1500 * 0.3015 * 0.7 * TAX_RATE / 100, abs=0.01)
-    assert result.loc['1234567890', 'Depot B'] == pytest.approx(500 * 0.3015 * 0.7 * TAX_RATE / 100, abs=0.01)
+    assert result.loc['1234567890', 'Testdepot'] == pytest.approx(2000 * 0.4515 * 0.7 * TAX_RATE / 100, abs=0.01)
 
 
 def test_distribution_on_december_31_with_time_of_day_is_deducted(sample_securities: pd.DataFrame) -> None:

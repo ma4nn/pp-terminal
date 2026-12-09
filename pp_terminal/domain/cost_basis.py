@@ -140,7 +140,10 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
                 log.warning('TRANSFER_OUT of %.4f shares of %s on %s has no linked destination account — keeping lots in the source account', shares_to_sell, security_id, txn_date)
                 continue
 
-        unmatched, transferred_lots = _consume_lots_fifo(remaining_lots, account_id, security_id, shares_to_sell, target_account)
+        # compared by day, as the time of day is often missing on one of the bookings
+        next_day = txn_date.normalize() + pd.Timedelta(days=1)
+        purchased_lots = [lot for lot in remaining_lots if lot['date'] < next_day]
+        unmatched, transferred_lots = _consume_lots_fifo(purchased_lots, account_id, security_id, shares_to_sell, target_account)
         if transferred_lots:
             remaining_lots.extend(transferred_lots)
             # transferred lots keep their original purchase date, so restore acquisition-date
@@ -148,7 +151,11 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
             remaining_lots.sort(key=lambda lot: lot['date'])
 
         if unmatched > 0.0001:  # Allow small floating point errors
-            log.warning('Sale/transfer of %.8f shares for security %s could not be fully matched to purchase lots — add the missing purchase or inbound delivery in Portfolio Performance', unmatched, security_id)
+            log.warning(
+                'Sale/transfer of %.8f shares for security %s on %s in account %s could not be fully matched to earlier purchase lots'
+                ' — add the missing purchase or inbound delivery, or correct its date, in Portfolio Performance',
+                unmatched, security_id, txn_date.date(), account_id
+            )
 
     remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0.0001]
     if not remaining_lots:

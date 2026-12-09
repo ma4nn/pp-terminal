@@ -152,7 +152,8 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
 
         if unmatched > 0.0001:  # Allow small floating point errors
             log.warning(
-                'Sale/transfer of %.8f shares for security %s on %s in account %s could not be fully matched to earlier purchase lots'
+                'Sale/transfer of %.8f shares for security %s on %s in account %s could not be fully matched to earlier purchase lots,'
+                ' results for this security may be off by up to that many shares'
                 ' — add the missing purchase or inbound delivery, or correct its date, in Portfolio Performance',
                 unmatched, security_id, txn_date.date(), account_id
             )

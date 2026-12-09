@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from pandera.errors import SchemaError
 from pandera.typing import DataFrame
 
 from pp_terminal.domain.portfolio import Portfolio
@@ -61,18 +62,21 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         account_attrs = self._get_attributes(_ATTRIBUTE_TYPE_ACCOUNT)
         taxonomies, taxonomy_assignments = self._parse_taxonomies()
 
-        portfolio = Portfolio(
-            accounts = self._parse_accounts(account_attrs),
-            transactions = self._parse_transactions(),
-            securities = self._parse_securities(securities_attrs),
-            prices = self._parse_prices(),
-            attributes = {
-                'accounts': account_attrs,
-                'securities': securities_attrs
-            },
-            taxonomies = taxonomies,
-            taxonomy_assignments = taxonomy_assignments
-        )
+        try:
+            portfolio = Portfolio(
+                accounts = self._parse_accounts(account_attrs),
+                transactions = self._parse_transactions(),
+                securities = self._parse_securities(securities_attrs),
+                prices = self._parse_prices(),
+                attributes = {
+                    'accounts': account_attrs,
+                    'securities': securities_attrs
+                },
+                taxonomies = taxonomies,
+                taxonomy_assignments = taxonomy_assignments
+            )
+        except SchemaError as e:
+            raise InputError(f'invalid data in the Portfolio Performance xml file "{file.name}": {e}') from e
 
         base_currency = self._get_property('baseCurrency')
 

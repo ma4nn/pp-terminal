@@ -62,6 +62,15 @@ def test_import_invalid_xml(request: TopRequest, xml_file: str) -> None:
         PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / xml_file)
 
 
+def test_import_xml_violating_schema(request: TopRequest, tmp_path: Path) -> None:
+    xml = (request.path.parent.parent / 'fixtures' / 'partial_sell.ids.xml').read_text(encoding='utf-8')
+    file = tmp_path / 'security_without_name.ids.xml'
+    file.write_text(xml.replace('<name>Test World ETF</name>', ''), encoding='utf-8')
+
+    with pytest.raises(InputError, match="'name' contains null values"):
+        PpPortfolioBuilder().construct(file)
+
+
 def test_import_xml_without_ids(request: TopRequest) -> None:
     """The default xml flavor uses relative path references instead of id attributes."""
     portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.xml')

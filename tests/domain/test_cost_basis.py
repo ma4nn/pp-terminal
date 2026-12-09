@@ -137,6 +137,7 @@ def test_sell_before_first_purchase_does_not_consume_later_lots(portfolio_with_p
 
     assert cost_basis == pytest.approx(4500.0, abs=0.01)
     assert 'for security sec-1 on 2019-06-01 in account acc-1 could not be fully matched' in caplog.text
+    assert 'may be off by up to that many shares' in caplog.text
 
 
 def test_sell_without_time_of_day_matches_purchase_later_on_the_same_day(portfolio_with_purchases: Portfolio, caplog: LogCaptureFixture) -> None:

@@ -183,7 +183,7 @@ def _print_comparison(output: OutputStrategy, comparison: pd.DataFrame, title: s
         console.print(*course(selected))
     else:
         console.print(output.hint(
-            'Run again with a single [cyan]--return[/cyan] to see how that plan develops over the years.'
+            'Run again with a single [command]--return[/command] to see how that plan develops over the years.'
         ))
 
 
@@ -251,6 +251,6 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         _print_comparison(output, comparison, f"Amortization Withdrawal Outlook on {date.strftime('%Y-%m-%d')}", assumed_returns, course)
     if minimum_net is None:
         console.print(output.hint(
-            'Pass [cyan]--minimum-net[/cyan] with the net amount you need per year to see how often the withdrawals fall short of it.'
+            'Pass [command]--minimum-net[/command] with the net amount you need per year to see how often the withdrawals fall short of it.'
         ))
     console.print(output.text(footer()), style="dim")

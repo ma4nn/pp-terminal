@@ -94,6 +94,17 @@ def test_footer_skips_price_column_total() -> None:
     assert '900' not in total_line
 
 
+def test_footer_skips_price_column_total_without_a_text_column() -> None:
+    df = pd.DataFrame({'purchasePrice': [400.0, 500.0], 'balance': [111.0, 222.0], 'currency': ['EUR', 'EUR']}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table.add_df(df)
+
+    total_line = _render(table).splitlines()[-1]
+
+    assert re.search(r'333[.,]00', total_line)
+    assert '900' not in total_line
+
+
 def test_footer_skips_non_summable_columns() -> None:
     df = pd.DataFrame({
         'name': ['Alpha', 'Beta'],
@@ -271,6 +282,17 @@ def test_title_wider_than_the_columns_stays_on_one_line() -> None:
     table.add_df(df)
 
     assert 'Simulated Interest on Accounts' in _render(table)
+
+
+def test_total_label_skips_a_leading_numeric_column() -> None:
+    df = pd.DataFrame({'latestPrice': [5.0], 'balance': [1.0], 'name': ['Alpha'], 'currency': ['EUR']}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table.add_df(df)
+
+    total_line = _line_with(_render(table), 'TOTAL')
+
+    assert total_line.index('1.00') < total_line.index('TOTAL')
+    assert total_line.count('TOTAL') == 1  # the blank price total gets no label of its own
 
 
 def test_total_is_separated_by_a_rule() -> None:

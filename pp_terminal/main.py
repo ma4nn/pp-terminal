@@ -25,7 +25,6 @@ import logging
 import zlib
 from typing import Any, Optional
 
-import click
 from rich import print # pylint: disable=redefined-builtin
 from rich.console import Console as RichConsole
 from rich.highlighter import NullHighlighter
@@ -154,7 +153,7 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
         log.debug('Loaded config from file "%s"', config_path)
 
     if file is None:
-        raise click.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
+        raise typer.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
 
     log.debug('Using Portfolio Performance file "%s"', file)
 

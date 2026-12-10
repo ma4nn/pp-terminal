@@ -26,7 +26,7 @@ from openpyxl.styles import Font, PatternFill, numbers
 from openpyxl.utils import get_column_letter
 
 from .strategy import OutputStrategy
-from .table_decorator import TableOptions, camel_case_to_title
+from .table_decorator import TOTAL_LABEL, TableOptions, camel_case_to_title, total_row
 from ..domain.schemas import Money
 
 _HEADER_BG_COLOR = 'D3D3D3'
@@ -78,16 +78,8 @@ class ExcelOutputStrategy(OutputStrategy):
         formatted_df = df.copy()
 
         if options.show_total:
-            summary_row = df.select_dtypes(include='number').sum()
-            if 'currency' in df.columns:
-                summary_row['currency'] = df['currency'].mode()[0] if not df['currency'].mode().empty else ''
-
-            # Add 'Total' label to first non-currency column
-            first_col = next((col for col in df.columns if col != 'currency'), None)
-            if first_col:
-                summary_row[first_col] = 'Total'
-
-            formatted_df = pd.concat([formatted_df, summary_row.to_frame().T], ignore_index=True)
+            summed_rows = len(df) - options.footer_lines
+            formatted_df = pd.concat([df.iloc[:summed_rows], total_row(df, options).to_frame(TOTAL_LABEL).T, df.iloc[summed_rows:]]).rename_axis(df.index.name)
 
         if 'currency' in formatted_df.columns:
             formatted_df = formatted_df.drop(columns=['currency'])
@@ -113,7 +105,7 @@ class ExcelOutputStrategy(OutputStrategy):
         worksheet.freeze_panes = 'A2'
 
         # Auto-adjust column widths and apply number formats
-        for idx, column in enumerate(formatted_df.columns, start=1):
+        for idx, column in enumerate(formatted_df.columns, start=2 if options.show_index else 1):
             column_letter = get_column_letter(idx)
             max_length = max(
                 len(str(column)),
@@ -132,7 +124,7 @@ class ExcelOutputStrategy(OutputStrategy):
 
         # Bold totals row if present
         if options.show_total and len(formatted_df) > 0:
-            total_row_idx = len(formatted_df) + 1
+            total_row_idx = len(formatted_df) + 1 - options.footer_lines
             for cell in worksheet[total_row_idx]:
                 cell.font = Font(bold=True)
 

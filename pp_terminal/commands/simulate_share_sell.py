@@ -43,7 +43,7 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.schemas import Percent, Money, TaxPaidSchema
-from pp_terminal.output.table_decorator import TOTAL_LABEL, TableOptions, format_value
+from pp_terminal.output.table_decorator import TableOptions, format_value
 
 app = typer.Typer()
 console = Console()
@@ -94,8 +94,6 @@ def get_today() -> datetime:
 
 def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name == 'classShare':
-        if row.isin([TOTAL_LABEL]).any():
-            return format_percent(1.0)  # all asset classes together are the whole sale
         return format_percent(value) if isinstance(value, float) else ''
     return format_value(value, column_name, row)
 
@@ -338,7 +336,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     console.print(*output.result_table(
         result,
         TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True,
-                     value_formatter=_format_share_sell_value)
+                     value_formatter=_format_share_sell_value, non_summable_columns=('classShare',))
     ))
 
     console.print(output.warning('Multi-currency totals are not meaningful.'))

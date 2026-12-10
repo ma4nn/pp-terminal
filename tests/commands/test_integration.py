@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 from typer.testing import CliRunner
 from _pytest.fixtures import TopRequest
@@ -727,3 +728,77 @@ def test_simulate_interest_json_output_is_parseable(request: TopRequest) -> None
         'simulatedInterest': 4.2063464864,
         'actualInterest': None,
     }]
+
+
+def test_missing_file_is_reported_as_a_usage_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))  # no config that could provide the file
+
+    result = CliRunner().invoke(app, ['view', 'accounts'])
+
+    assert result.exit_code == 2
+    assert 'no Portfolio Performance file given' in ' '.join(result.output.split())
+
+
+def test_accounts_without_the_id_field_have_no_id_column(request: TopRequest) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'csv', 'view', 'accounts', '--fields', 'name,balance'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert result.output.splitlines()[0].startswith('name,')
+
+
+def test_excel_total_label_skips_a_leading_numeric_column(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts', '--fields', 'balance,name'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    total_row = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
+    assert total_row['Name'] == 'TOTAL'
+    assert total_row['EUR'] > 0
+
+
+def test_excel_keeps_the_account_ids(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    account_ids = pd.read_excel(next(tmp_path.glob('*.xlsx')))['accountId']
+    assert '57ede399-7ef8-4696-a874-1f425e25d1f5' in account_ids.to_list()
+    assert account_ids.iloc[-1] == 'TOTAL'
+
+
+def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, [
+        '--file', str(xml_file), '--no-cache', '--output', 'excel',
+        'simulate', 'vap', '--year', '2025', '--base-rate', '2.53', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    sheet = pd.read_excel(next(tmp_path.glob('*.xlsx')))
+    total, account_balance = sheet.iloc[-2], sheet.iloc[-1]
+    assert total['WKN'] == 'TOTAL'
+    assert account_balance['Name'] == 'Related Account Balance'
+    assert total['Depot'] == pytest.approx(sheet['Depot'].iloc[:-2].sum())
+
+
+def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', '--output', 'excel',
+        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375', '--summary'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    total = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
+    assert total['Asset Class'] == 'TOTAL'
+    assert pd.isna(total['Class Share'])

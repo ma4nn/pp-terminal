@@ -72,10 +72,6 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
     if column_name.lower() == 'shares' and isinstance(value, float):
         return format_shares(value)
 
-    # Skip Purchase Price total (summing prices is meaningless)
-    if column_name.lower().endswith('price') and row.isin([TOTAL_LABEL]).any():
-        return ''
-
     if attribute_types and column_name in attribute_types:
         converter = attribute_types[column_name]
         if 'Percent' in converter and isinstance(value, float):
@@ -117,6 +113,21 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     dimmed_rows: set[Any] = field(default_factory=set)
 
 
+def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
+    summed_rows = df.iloc[:-options.footer_lines] if options.footer_lines > 0 else df
+    numeric = summed_rows.select_dtypes(include='number')
+    prices = [col for col in numeric.columns if str(col).lower().endswith('price')]  # summing prices is meaningless
+    row = numeric.sum().drop([*options.non_summable_columns, *prices], errors='ignore').astype(object)
+    if 'currency' in df.columns and not (currency_mode := df['currency'].mode()).empty:
+        row['currency'] = currency_mode[0]
+    if not options.show_index:
+        first_col = next((col for col in df.columns if col != 'currency' and col not in numeric.columns), None)
+        if first_col:
+            row[first_col] = TOTAL_LABEL
+
+    return row
+
+
 class TableDecorator(Table):
     _options: TableOptions
 
@@ -154,16 +165,8 @@ class TableDecorator(Table):
         if df.empty:
             return self
 
-        summary_row = (df.iloc[:-self._options.footer_lines] if self._options.footer_lines > 0 else df).select_dtypes(include='number').sum()  # only sum up numeric values
-        if 'currency' in df.columns and not (currency_mode := df['currency'].mode()).empty:
-            summary_row['currency'] = currency_mode[0]
-        if not self._options.show_index:
-            # Find first non-currency column to put 'Total' label
-            first_col = next((col for col in df.columns if col != 'currency'), None)
-            if first_col:
-                summary_row = pd.concat([summary_row, pd.Series([TOTAL_LABEL], index=[first_col])])
-
-        summable_row = summary_row.drop(list(self._options.non_summable_columns), errors='ignore')
+        summable_row = total_row(df, self._options)
+        right_justified = df.select_dtypes(include='number').columns if (df.dtypes == float).any() else ()  # all-integer tables stay left-justified
 
         # in case we have multiple footer lines, insert the total value into the right position in the dataframe
         footer_rows = None
@@ -178,15 +181,12 @@ class TableDecorator(Table):
             self.add_column('ID', footer=footer_value if self.show_default_footer else '', justify='left')
 
         # add DataFrame columns to the table
-        for i, column in enumerate(df.columns):
+        for column in df.columns:
             if str(column) == 'currency':
                 continue
 
             footer_value = self._options.value_formatter(summable_row[column], str(column), summable_row) if self._options.show_total and column in summable_row.index else ''
-            justify = 'right' if column in summary_row.index and isinstance(summary_row[column], float) else 'left'  # type: Literal["right", "left"]
-
-            if not self._options.show_index and footer_value == '' and i == 0:  # column is non-numeric
-                footer_value = TOTAL_LABEL
+            justify = 'right' if column in right_justified else 'left'  # type: Literal["right", "left"]
 
             column_title = camel_case_to_title(str(column)).upper()
 

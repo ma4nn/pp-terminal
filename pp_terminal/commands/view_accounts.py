@@ -198,7 +198,7 @@ def print_accounts(  # pylint: disable=too-many-locals
             title=f"Balances on {'All ' if inactive else 'Active '}Accounts",
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
-            show_index=True,
+            show_index=df.index.name == 'accountId',
             table_hidden_columns=() if requested_by_user else ('accountId',),
             value_formatter=attribute_value_formatter(portfolio.account_attributes),
             non_summable_columns=percent_attribute_columns(portfolio.account_attributes),

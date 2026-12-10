@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
+  with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
+
 ### Changed
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
@@ -14,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Prompts for a missing return or end date in `simulate pmt` crashing with an `AssertionError`
 - Vorabpauschale deducts the gross distributions booked on the deposit accounts, so distributing funds get a lower or no Vorabpauschale
 - Sales and depot transfers no longer consume lots purchased on a later day
 - Vorabpauschale for securities bought and sold within the year matches sells to the oldest lots first (FIFO)

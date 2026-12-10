@@ -18,6 +18,7 @@
 """
 
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Any
 
 import babel.numbers
@@ -39,17 +40,22 @@ def currency_exists(currency_code: str, locale: str | None = None) -> bool:
     return currency_code in Locale(str(locale)).currencies
 
 
-def format_money(value: Money, currency: str | None = None, locale: str | None = babel.numbers.LC_NUMERIC) -> str:
+def format_money(value: Money, currency: str | None = None, locale: str | None = babel.numbers.LC_NUMERIC, whole: bool = False) -> str:
     if pd.isna(value) or not isinstance(value, Money):
         return ''
 
     try:
         currency = currency if not currency is None and not pd.isna(currency) and currency_exists(currency, locale) else ''
 
+        if whole:
+            value = float(Decimal(str(value)).quantize(Decimal(1), ROUND_HALF_UP)) + 0.0  # + 0.0 turns -0.0 into 0.0
+            pattern = Locale.parse(locale).currency_formats['standard'].pattern.replace('.00', '')
+            return format_currency(value, currency, format=pattern, locale=locale, currency_digits=False)
+
         return format_currency(value, currency, locale=locale)
     except Exception:  # pylint: disable=broad-exception-caught
         # fallback e.g. if system locale is None/not set, or currency does not exist
-        return f"{value:.2f}"
+        return f"{value:.0f}" if whole else f"{value:.2f}"
 
 
 def format_shares(value: float) -> str:

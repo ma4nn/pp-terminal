@@ -19,19 +19,19 @@
 
 from datetime import datetime, date as DateType
 import logging
-import math
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, NamedTuple, TypeVar, cast
 from typing_extensions import Annotated
 
 import pandas as pd
 import typer
 from pandera.typing import DataFrame
-from pydantic import BeforeValidator, Field
+from pydantic import Field
 
 from pp_terminal.data.filters import retired_row_labels
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.allocation import build_category_map
+from pp_terminal.domain.amortization import amortization_factor
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
@@ -50,9 +50,22 @@ log = logging.getLogger(__name__)
 _AccountIndexed = TypeVar('_AccountIndexed', pd.Series, pd.DataFrame)
 
 
+AssumedReturn = Annotated[float, Field(ge=0, le=100)]
+MarketReturn = Annotated[float, Field(ge=-99, le=100)]
+Volatility = Annotated[float, Field(ge=0, le=100)]
+
+
 class PmtConfig(ConfigModel):
-    returns: list[Annotated[float, Field(ge=0, le=100)] | dict[str, Annotated[float, Field(ge=0, le=100)]]] | None = None
+    returns: list[AssumedReturn | dict[str, AssumedReturn]] | None = None
     end_date: DateType | None = None
+    expected_return: MarketReturn | None = None
+    volatility: Volatility | None = None
+    minimum_net: Annotated[float, Field(ge=0)] | None = None
+
+
+class WithdrawalBase(NamedTuple):
+    start_capital: Money
+    taxable_gain: Money
 
 _RESULT_COLUMNS = ['assumedReturn', 'startCapital', 'currency', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate']
 
@@ -69,16 +82,7 @@ def split_return_scenario(scenario: dict[str, float]) -> tuple[float | None, dic
     return scenario.get(DEFAULT_RETURN_KEY), overrides
 
 
-def amortization_factor(rate: float, years: float) -> float:
-    """Annuity-due factor: the capital fraction to withdraw at the start of each year so it hits zero after `years` years at return `rate`."""
-    if years <= 1:  # less than one withdrawal period left: take out everything
-        return 1.0
-    if rate == 0:
-        return 1 / years
-    return rate / (1 - math.pow(1 + rate, -years)) / (1 + rate)
-
-
-def _horizon_years(date: datetime, end_date: datetime) -> float:
+def horizon_years(date: datetime, end_date: datetime) -> float:
     years = (end_date - date).days / 365.25
     if years <= 0:
         raise InputError("The end date must be after the snapshot date")
@@ -177,7 +181,7 @@ def blended_return_from_allocation(portfolio: Portfolio, date: datetime, taxonom
     return Percent(float((category_values * category_returns.fillna(0.0)).sum() / total))
 
 
-def _resolve_return_scenarios(
+def resolve_return_scenarios(
         portfolio: Portfolio, taxonomy: str | None, date: datetime, scenarios: list[float | dict[str, float]]
 ) -> list[Percent]:
     """One assumed return per configured scenario: a fixed rate is taken as is, a per-category
@@ -218,6 +222,24 @@ def _taxable_position(
     return Money(lots['grossProceeds'].sum()), Money(lots['taxableGain'].sum())
 
 
+def withdrawal_base(
+        portfolio: Portfolio,
+        config: Config,
+        date: datetime,
+        tax_rate: Percent,
+        tax_csv_data: DataFrame[TaxPaidSchema] | None = None,
+) -> WithdrawalBase:
+    snapshot = PortfolioSnapshot(portfolio, date)
+    market_value, taxable_gain = _taxable_position(snapshot, tax_rate, Percent(config.tax.exemption_rate), tax_csv_data)
+    cash = Money(_active_account_balances(snapshot).sum())
+
+    start_capital = market_value + cash
+    if start_capital < 0 or (start_capital == 0 and market_value != 0):
+        raise InputError("Negative cash balances cancel out the securities value, nothing left to withdraw")
+
+    return WithdrawalBase(Money(start_capital), taxable_gain)
+
+
 def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         portfolio: Portfolio,
         config: Config,
@@ -231,19 +253,12 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     if not assumed_returns:
         return pd.DataFrame()
 
-    years = _horizon_years(date, end_date)
+    years = horizon_years(date, end_date)
     effective_allowance = allowance if allowance is not None else config.tax.allowance
 
-    snapshot = PortfolioSnapshot(portfolio, date)
-    market_value, taxable_gain = _taxable_position(snapshot, tax_rate, Percent(config.tax.exemption_rate), tax_csv_data)
-    cash = Money(_active_account_balances(snapshot).sum())
-
-    if market_value == 0 and cash == 0:
+    start_capital, taxable_gain = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
+    if start_capital == 0:
         return pd.DataFrame()
-
-    start_capital = market_value + cash
-    if start_capital <= 0:
-        raise InputError("Negative cash balances cancel out the securities value, nothing left to withdraw")
 
     gain_per_euro = taxable_gain / start_capital
 
@@ -266,9 +281,15 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     return pd.DataFrame(rows)[_RESULT_COLUMNS]
 
 
+def format_rate(value: Any, column_name: str, row: pd.Series) -> str:
+    if pd.isna(value):
+        value = 0.0  # the table blanks out zeros, but a 0% plan or a shortfall rate of zero is worth showing
+    return format_value(value, column_name, row.drop('currency', errors='ignore'))
+
+
 def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name in _PERCENT_COLUMNS:
-        return format_value(value, column_name, row.drop('currency', errors='ignore'))
+        return format_rate(value, column_name, row)
     return format_value(value, column_name, row)
 
 
@@ -298,6 +319,37 @@ def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None
     )
 
 
+def _parse_end_date(value: str) -> datetime:
+    try:
+        return datetime.strptime(value.strip(), "%Y-%m-%d")
+    except ValueError as error:
+        raise typer.BadParameter(f"{value} is not a date in the format YYYY-MM-DD") from error
+
+
+def resolve_plan(
+        portfolio: Portfolio,
+        config: Config,
+        date: datetime | None,
+        assumed_returns: list[Percent] | None,
+        end_date: datetime | None,
+) -> tuple[datetime, list[Percent], datetime]:
+    pmt = command_config(config, PmtConfig)
+
+    if date is None:
+        date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    if not assumed_returns:
+        assumed_returns = resolve_return_scenarios(portfolio, config.taxonomy, date, pmt.returns or [])
+    if not assumed_returns:
+        assumed_returns = [Percent(typer.prompt("Expected Annual Real Return (%)", type=AssumedReturn))]
+    if end_date is None and pmt.end_date is not None:
+        end_date = datetime.combine(pmt.end_date, datetime.min.time())
+    if end_date is None:
+        end_date = typer.prompt("End Date (YYYY-MM-DD)", value_proc=_parse_end_date)
+
+    return date, assumed_returns, cast(datetime, end_date)
+
+
 @app.command(name="pmt")
 def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
@@ -315,19 +367,8 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
     config = cast(Config, ctx.obj.config)
-    pmt = command_config(config, PmtConfig)
 
-    if date is None:
-        date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-
-    if not assumed_returns:
-        assumed_returns = _resolve_return_scenarios(portfolio, config.taxonomy, date, pmt.returns or [])
-    if not assumed_returns:
-        assumed_returns = [Percent(typer.prompt("Expected Annual Real Return (%)", type=Annotated[float, Field(ge=0, le=100)]))]
-    if end_date is None and pmt.end_date is not None:
-        end_date = datetime.combine(pmt.end_date, datetime.min.time())
-    if end_date is None:
-        end_date = typer.prompt("End Date", type=Annotated[datetime, BeforeValidator(lambda value: datetime.strptime(value, "%Y-%m-%d"))])
+    date, assumed_returns, end_date = resolve_plan(portfolio, config, date, assumed_returns, end_date)
 
     tax_files = [tax_csv] if tax_csv else config.tax.files
     tax_csv_data = load_prepaid_tax_data(tax_files, portfolio)
@@ -342,7 +383,7 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
                    if len(assumed_returns) == 1 else 'the constant real return assumed per row.')
     console.print(output.introduction(
         f'Withdrawing the [bold]gross[/bold] amount at the start of each year runs the portfolio down to zero '
-        f'by {end_date.strftime("%Y-%m-%d")} ({round(_horizon_years(date, end_date) * 12)} months left) at {rate_clause} '
+        f'by {end_date.strftime("%Y-%m-%d")} ({round(horizon_years(date, end_date) * 12)} months left) at {rate_clause} '
         f'The [bold]net[/bold] amount is what is left to spend after an [bold]estimated[/bold] German tax on the drawn gain '
         f'(up to {allowance:.2f} Sparerpauschbetrag applied). All amounts are in today\'s purchasing power.\n'
         '[dim]Restrictions: the tax (and hence net) is approximate — run [command]simulate share-sell[/command] for the exact per-security figure, matching this row\'s gross '
@@ -352,7 +393,7 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
     console.print(*output.result_table(
         result,
         TableOptions(title=f"Amortization Withdrawal on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=False,
-                     value_formatter=_format_value)
+                     value_formatter=_format_value, keep_columns=('assumedReturn',))
     ))
 
     cash = Money(_active_account_balances(PortfolioSnapshot(portfolio, date)).sum())
@@ -363,5 +404,8 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
     console.print(output.hint(
         'Recompute yearly with the actual balance and the remaining horizon — '
         'lower realized returns shrink the next amount instead of causing ruin.'
+    ))
+    console.print(output.hint(
+        'Run [command]simulate pmt-outlook[/command] to see how this plan holds up over random market paths.'
     ))
     console.print(output.text(footer()), style="dim")

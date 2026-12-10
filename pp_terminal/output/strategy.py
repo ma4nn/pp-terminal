@@ -18,12 +18,14 @@
 """
 
 from abc import abstractmethod, ABC
+from dataclasses import replace
 from enum import Enum
 from typing import Any
 
 import pandas as pd
 import rich
 from rich.console import NewLine
+from rich.theme import Theme
 
 from .table_decorator import TableDecorator, TableOptions, colorize
 
@@ -35,11 +37,43 @@ class OutputFormat(str, Enum):
     EXCEL = 'excel'
 
 
+AMBER = '#fb8b1e'
+BOLD_AMBER = f'bold {AMBER}'
+RED = 'red'
+YELLOW = 'yellow'
+
+THEME = Theme({
+    'table.title': f'bold black on {AMBER}',
+    'table.header': BOLD_AMBER,
+    'table.footer': BOLD_AMBER,
+    'negative': RED,
+    'positive': 'green',
+    'tag.hint': 'bold black on #5f87ff',
+    'tag.warning': f'bold black on {YELLOW}',
+    'tag.error': f'bold black on {RED}',
+    'message.warning': YELLOW,
+    'message.error': RED,
+    'command': AMBER,
+    'logging.level.warning': YELLOW,
+    'logging.level.error': f'bold {RED}',
+    'logging.level.critical': f'bold reverse {RED}',
+})
+
+
 class Console(rich.console.Console):
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault('theme', THEME)
+        kwargs.setdefault('highlight', False)
+        super().__init__(**kwargs)
+
     def print(self, *objects: Any, **kwargs: Any) -> None:
         kwargs['end'] = ''  # no newline at the end by default
         kwargs.setdefault('soft_wrap', True)
         super().print(*objects, **kwargs)
+
+
+def _tag(label: str, style: str) -> str:
+    return colorize(f' {label} ', style)
 
 
 class OutputStrategy(ABC):
@@ -71,22 +105,24 @@ class RichOutputStrategy(OutputStrategy):
         if df is None or df.empty:
             return self.empty_result(), NewLine()
 
+        df = df.drop(columns=list(options.table_hidden_columns), errors='ignore')
+        options = replace(options, show_index=options.show_index and df.index.name not in options.table_hidden_columns)
         table = TableDecorator(options)
         table.add_df(df)
 
         return NewLine(), table, NewLine()
 
     def hint(self, message: str) -> str:
-        return ':bulb: [bold]Hint:[/bold] ' + self.text(message)
+        return _tag('HINT', 'tag.hint') + ' ' + self.text(message)
 
     def warning(self, message: str) -> str:
-        return ':backhand_index_pointing_right: [bold]Warning:[/bold] ' + self.text(message)
+        return _tag('WARN', 'tag.warning') + ' ' + self.text(message)
 
     def render_messages(self, messages: list[str], is_error: bool) -> str:
         if not messages:
             return ''
-        icon, color = ('❌', 'red') if is_error else ('⚠️', 'yellow')
-        return colorize(f'{icon} {"; ".join(messages)}', color)
+        tag, color = (_tag('ERR', 'tag.error'), 'message.error') if is_error else (_tag('WARN', 'tag.warning'), 'message.warning')
+        return f'{tag} {colorize("; ".join(messages), color)}'
 
     def text(self, message: str) -> str:
         return message + "\n"
@@ -95,7 +131,7 @@ class RichOutputStrategy(OutputStrategy):
         return "\n" + self.text(message)
 
     def empty_result(self) -> str:
-        return 'Nothing here..:sleeping: '
+        return 'No data. '
 
 
 class CsvOutputStrategy(OutputStrategy):

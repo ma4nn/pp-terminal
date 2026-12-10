@@ -97,8 +97,8 @@ def _row(actual_interest: float) -> pd.Series:
 
 def test_actual_interest_is_colored_against_the_simulated_one() -> None:
     """The comparison keys off the column names, so a rename must not silently drop the coloring."""
-    assert _format_value_wrapper(5.0, 'actualInterest', _row(5.0)).startswith('[red]')
-    assert _format_value_wrapper(25.0, 'actualInterest', _row(25.0)).startswith('[green]')
+    assert _format_value_wrapper(5.0, 'actualInterest', _row(5.0)).startswith('[negative]')
+    assert _format_value_wrapper(25.0, 'actualInterest', _row(25.0)).startswith('[positive]')
 
 
 def test_other_columns_are_not_colored() -> None:

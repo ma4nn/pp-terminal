@@ -292,14 +292,14 @@ def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
 
 def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None) -> str:
     if gross is None:
-        hint = ('Pick a row and run [cyan]simulate share-sell --target-gross <grossPerYear> --summary[/cyan] '
+        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear> --summary[/command] '
                 'to turn that row\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
         if cash > 0:
-            hint += ' You may fund part of it from cash, lowering [cyan]--target-gross[/cyan] by that amount.'
+            hint += ' You may fund part of it from cash, lowering [command]--target-gross[/command] by that amount.'
         return hint
 
     if cash <= 0:
-        return (f'Run [cyan]simulate share-sell --target-gross {gross:.2f} --summary[/cyan] '
+        return (f'Run [command]simulate share-sell --target-gross {gross:.2f} --summary[/command] '
                 'to turn this year\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
 
     # proportional (plan-consistent) split: draw this year's withdrawal rate from cash too, the rest from securities
@@ -311,7 +311,7 @@ def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None
 
     return (
         f'Plan-consistent split: spend {cash_draw:.2f} from your cash balance of {cash:.2f}, then run '
-        f'[cyan]simulate share-sell --target-gross {from_securities:.2f} --summary[/cyan] to raise the rest by selling securities. '
+        f'[command]simulate share-sell --target-gross {from_securities:.2f} --summary[/command] to raise the rest by selling securities. '
         'Drawing more from cash than this is your bad-year buffer — refill it in good years.'
     )
 
@@ -383,8 +383,8 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
         f'by {end_date.strftime("%Y-%m-%d")} ({round(horizon_years(date, end_date) * 12)} months left) at {rate_clause} '
         f'The [bold]net[/bold] amount is what is left to spend after an [bold]estimated[/bold] German tax on the drawn gain '
         f'(up to {allowance:.2f} Sparerpauschbetrag applied). All amounts are in today\'s purchasing power.\n'
-        '[dim]Restrictions: the tax (and hence net) is approximate — run [cyan]simulate share-sell[/cyan] for the exact per-security figure, matching this row\'s gross '
-        'with [cyan]--target-gross[/cyan] (or its net with [cyan]--target-net[/cyan]). Cash is included at par; future '
+        '[dim]Restrictions: the tax (and hence net) is approximate — run [command]simulate share-sell[/command] for the exact per-security figure, matching this row\'s gross '
+        'with [command]--target-gross[/command] (or its net with [command]--target-net[/command]). Cash is included at par; future '
         'Vorabpauschale and the nominal taxation of real gains are not modeled.[/dim]'
     ))
     console.print(*output.result_table(
@@ -403,6 +403,6 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
         'lower realized returns shrink the next amount instead of causing ruin.'
     ))
     console.print(output.hint(
-        'Run [cyan]simulate pmt-outlook[/cyan] to see how this plan holds up over random market paths.'
+        'Run [command]simulate pmt-outlook[/command] to see how this plan holds up over random market paths.'
     ))
     console.print(output.text(footer()), style="dim")

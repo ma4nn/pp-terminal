@@ -138,8 +138,8 @@ def test_print_taxonomies(portfolio_with_taxonomies: Portfolio, capsys: pytest.C
     assert 'Equities' in captured.out
     assert 'Bonds' in captured.out
     assert 'Cash' in captured.out
-    assert 'Return' not in captured.out  # no returns configured -> no extra column
-    assert 'Hint' not in captured.out  # ...and no configuration hint
+    assert 'RETURN' not in captured.out  # no returns configured -> no extra column
+    assert 'HINT' not in captured.out  # ...and no configuration hint
     # counts (incl. the Total footer of 2 securities) render as integers, not decimals
     assert '1.00' not in captured.out
     assert '2.00' not in captured.out
@@ -159,4 +159,4 @@ def test_print_taxonomies_renders_configured_returns(portfolio_with_taxonomies: 
     assert '5.00%' in captured.out
     assert '1.90%' in captured.out
     assert '6.90%' not in captured.out  # returns are not summed in the Total footer
-    assert 'Hint' in captured.out and 'pmt' in captured.out  # hint points at the pmt configuration origin
+    assert 'HINT' in captured.out and 'pmt' in captured.out  # hint points at the pmt configuration origin

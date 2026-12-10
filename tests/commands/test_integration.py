@@ -26,6 +26,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 from typer.testing import CliRunner
 from _pytest.fixtures import TopRequest
@@ -517,13 +518,29 @@ def test_pmt_outlook_labels_a_plan_without_return(request: TopRequest) -> None:
     result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '0', '4') + ['--expected-return', '4', '--volatility', '17'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert re.search(r'^│\s+0\.00\s+│', result.output, re.MULTILINE)
+    assert re.search(r'^\s+0\.00\s', result.output, re.MULTILINE)
 
 
 def test_pmt_outlook_limits_the_number_of_paths(request: TopRequest) -> None:
     arguments = _pmt_outlook_arguments(request, '4') + ['--expected-return', '4', '--volatility', '17', '--paths', '100000000']
 
     assert CliRunner().invoke(app, arguments).exit_code == 2
+
+
+def test_pmt_prompts_for_missing_return_and_end_date(request: TopRequest) -> None:
+    runner = CliRunner()
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = runner.invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'),
+        '--output', 'json',
+        '--no-cache',
+        'simulate', 'pmt',
+        '--tax-rate', '26.375',
+    ], input='300\n3\n2056\n2056-01-01\n')  # the out-of-range return and the malformed date are asked for again
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert '"assumedReturn":3.0' in result.output
 
 
 def test_pmt_multiple_return_rates(request: TopRequest) -> None:
@@ -728,7 +745,7 @@ def test_requested_column_is_kept_even_when_it_has_no_values(request: TopRequest
     result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts', '--fields', 'name,Fiktiv'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert 'Fiktiv' in result.output
+    assert 'FIKTIV' in result.output
 
 
 def test_columns_from_the_config_file_are_kept_even_when_empty(request: TopRequest, tmp_path: Path) -> None:
@@ -740,7 +757,7 @@ def test_columns_from_the_config_file_are_kept_even_when_empty(request: TopReque
     result = runner.invoke(app, ['--config', str(config_file), '--no-cache', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert 'Fiktiv' in result.output
+    assert 'FIKTIV' in result.output
 
 
 def test_empty_columns_are_still_pruned_from_the_default_view(request: TopRequest) -> None:
@@ -751,7 +768,7 @@ def test_empty_columns_are_still_pruned_from_the_default_view(request: TopReques
     result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert 'Fiktiv' not in result.output
+    assert 'FIKTIV' not in result.output
 
 
 def test_view_accounts_currency_column_order_is_stable(request: TopRequest) -> None:
@@ -833,3 +850,77 @@ def test_simulate_interest_json_output_is_parseable(request: TopRequest) -> None
         'simulatedInterest': 4.2063464864,
         'actualInterest': None,
     }]
+
+
+def test_missing_file_is_reported_as_a_usage_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))  # no config that could provide the file
+
+    result = CliRunner().invoke(app, ['view', 'accounts'])
+
+    assert result.exit_code == 2
+    assert 'no Portfolio Performance file given' in ' '.join(result.output.split())
+
+
+def test_accounts_without_the_id_field_have_no_id_column(request: TopRequest) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'csv', 'view', 'accounts', '--fields', 'name,balance'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert result.output.splitlines()[0].startswith('name,')
+
+
+def test_excel_total_label_skips_a_leading_numeric_column(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts', '--fields', 'balance,name'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    total_row = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
+    assert total_row['Name'] == 'TOTAL'
+    assert total_row['EUR'] > 0
+
+
+def test_excel_keeps_the_account_ids(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    account_ids = pd.read_excel(next(tmp_path.glob('*.xlsx')))['accountId']
+    assert '57ede399-7ef8-4696-a874-1f425e25d1f5' in account_ids.to_list()
+    assert account_ids.iloc[-1] == 'TOTAL'
+
+
+def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, [
+        '--file', str(xml_file), '--no-cache', '--output', 'excel',
+        'simulate', 'vap', '--year', '2025', '--base-rate', '2.53', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    sheet = pd.read_excel(next(tmp_path.glob('*.xlsx')))
+    total, account_balance = sheet.iloc[-2], sheet.iloc[-1]
+    assert total['WKN'] == 'TOTAL'
+    assert account_balance['Name'] == 'Related Account Balance'
+    assert total['Depot'] == pytest.approx(sheet['Depot'].iloc[:-2].sum())
+
+
+def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', '--output', 'excel',
+        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375', '--summary'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    total = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
+    assert total['Asset Class'] == 'TOTAL'
+    assert pd.isna(total['Class Share'])

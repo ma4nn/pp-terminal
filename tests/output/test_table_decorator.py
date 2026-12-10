@@ -22,13 +22,15 @@ import re
 import pandas as pd
 from rich.console import Console
 
+from pp_terminal.output.strategy import THEME
 from pp_terminal.output.table_decorator import TableDecorator, TableOptions
 
 DIM = '\x1b[2m'
+ESCAPE = '\x1b['
 
 
 def _render(table: TableDecorator) -> str:
-    console = Console(force_terminal=True, width=200)
+    console = Console(force_terminal=True, width=200, theme=THEME)
     with console.capture() as capture:
         console.print(table)
     return capture.get()
@@ -72,7 +74,7 @@ def test_footer_shows_correct_total_for_money_column() -> None:
 
     assert re.search(r'111[.,]00', out)
     assert re.search(r'222[.,]00', out)
-    total_line = _line_with(out, 'Total')
+    total_line = _line_with(out, 'TOTAL')
     assert re.search(r'333[.,]00', total_line)
 
 
@@ -86,7 +88,18 @@ def test_footer_skips_price_column_total() -> None:
     table = TableDecorator(TableOptions(show_index=False, show_total=True))
     table.add_df(df)
 
-    total_line = _line_with(_render(table), 'Total')
+    total_line = _line_with(_render(table), 'TOTAL')
+
+    assert re.search(r'333[.,]00', total_line)
+    assert '900' not in total_line
+
+
+def test_footer_skips_price_column_total_without_a_text_column() -> None:
+    df = pd.DataFrame({'purchasePrice': [400.0, 500.0], 'balance': [111.0, 222.0], 'currency': ['EUR', 'EUR']}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table.add_df(df)
+
+    total_line = _render(table).splitlines()[-1]
 
     assert re.search(r'333[.,]00', total_line)
     assert '900' not in total_line
@@ -103,7 +116,7 @@ def test_footer_skips_non_summable_columns() -> None:
     table.add_df(df)
 
     out = _render(table)
-    total_line = _line_with(out, 'Total')
+    total_line = _line_with(out, 'TOTAL')
 
     assert re.search(r'333[.,]00', total_line)
     assert '0.3' not in total_line
@@ -118,7 +131,7 @@ def test_non_summable_columns_stay_right_justified() -> None:
 
     value_line = _line_with(re.sub(r'\x1b\[[0-9;]*m', '', _render(table)), '0.10')
 
-    assert value_line.endswith('0.10 │')
+    assert value_line.endswith('0.10 ')
 
 
 def test_total_excludes_footer_lines_and_precedes_them() -> None:
@@ -132,10 +145,10 @@ def test_total_excludes_footer_lines_and_precedes_them() -> None:
 
     out = _render(table)
 
-    total_line = _line_with(out, 'Total')
+    total_line = _line_with(out, 'TOTAL')
     assert re.search(r'333[.,]00', total_line)
     assert '332' not in out  # 111 + 222 + 999 = 1332 would include the footer line
-    assert out.find('Total') < out.find('Later')
+    assert out.find('TOTAL') < out.find('Later')
 
 
 def test_show_index_renders_id_column() -> None:
@@ -161,15 +174,15 @@ def test_hidden_index_is_not_rendered() -> None:
     assert 'Alpha' in out
 
 
-def test_camel_case_headers_are_title_cased() -> None:
+def test_camel_case_headers_are_upper_cased_words() -> None:
     df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z']})
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
     table.add_df(df)
 
     out = _render(table)
 
-    assert 'Mean Balance' in out
-    assert 'Account ID' in out
+    assert 'MEAN BALANCE' in out
+    assert 'ACCOUNT ID' in out
     assert 'WKN' in out
     assert 'meanBalance' not in out
     assert 'accountId' not in out
@@ -210,8 +223,8 @@ def test_all_zero_column_is_dropped() -> None:
     out = _render(table)
 
     assert 'Alpha' in out
-    assert 'Name' in out
-    assert 'Zero Balance' not in out
+    assert 'NAME' in out
+    assert 'ZERO BALANCE' not in out
 
 
 def test_dataframe_with_only_empty_values_renders_nothing() -> None:
@@ -227,4 +240,66 @@ def test_all_empty_kept_currency_column_still_renders_total() -> None:
     table = TableDecorator(TableOptions(show_index=False, keep_columns=tuple(df.columns)))
     table.add_df(df)
 
-    assert 'Total' in _line_with(_render(table), '3.0000')
+    assert 'TOTAL' in _line_with(_render(table), '3.0000')
+
+
+def test_negative_money_value_is_highlighted() -> None:
+    df = pd.DataFrame({'name': ['Debit', 'Credit', 'Residue'], 'balance': [-5.0, 5.0, -1e-12], 'currency': ['EUR'] * 3}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert ESCAPE in _line_with(out, 'Debit')
+    assert ESCAPE not in _line_with(out, 'Credit')
+    assert ESCAPE not in _line_with(out, 'Residue')  # float residue of a zero balance
+
+
+def test_caption_moves_into_the_title_bar_when_it_fits() -> None:
+    df = pd.DataFrame({'name': ['A sufficiently long security name']}, index=['a'])
+    table = TableDecorator(TableOptions(title='Sum', caption='1 entry', show_index=False, show_total=False))
+    table.add_df(df)
+
+    title_line = _line_with(_render(table), 'Sum')
+
+    assert '1 entry' in title_line
+
+
+def test_caption_stays_below_a_table_too_narrow_for_it() -> None:
+    df = pd.DataFrame({'name': ['Alpha']}, index=['a'])
+    table = TableDecorator(TableOptions(title='Sum', caption='a caption wider than the table', show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = re.sub(r'\x1b\[[0-9;]*m', '', _render(table))
+
+    assert out.find('Alpha') < out.find('a caption wider than the table')
+    assert len(_line_with(out, 'Sum')) == len(_line_with(out, 'Alpha'))  # the bar still spans the table
+
+
+def test_title_wider_than_the_columns_stays_on_one_line() -> None:
+    df = pd.DataFrame({'name': ['Alpha']}, index=['a'])
+    table = TableDecorator(TableOptions(title='Simulated Interest on Accounts', show_index=False, show_total=False))
+    table.add_df(df)
+
+    assert 'Simulated Interest on Accounts' in _render(table)
+
+
+def test_total_label_skips_a_leading_numeric_column() -> None:
+    df = pd.DataFrame({'latestPrice': [5.0], 'balance': [1.0], 'name': ['Alpha'], 'currency': ['EUR']}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table.add_df(df)
+
+    total_line = _line_with(_render(table), 'TOTAL')
+
+    assert total_line.index('1.00') < total_line.index('TOTAL')
+    assert total_line.count('TOTAL') == 1  # the blank price total gets no label of its own
+
+
+def test_total_is_separated_by_a_rule() -> None:
+    df = pd.DataFrame({'name': ['Alpha'], 'balance': [1.0], 'currency': ['EUR']}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table.add_df(df)
+
+    lines = _render(table).splitlines()
+
+    assert '─' in lines[next(i for i, line in enumerate(lines) if 'TOTAL' in line) - 1]

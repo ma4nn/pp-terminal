@@ -94,8 +94,6 @@ def get_today() -> datetime:
 
 def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name == 'classShare':
-        if row.isin(['Total']).any():
-            return format_percent(1.0)  # all asset classes together are the whole sale
         return format_percent(value) if isinstance(value, float) else ''
     return format_value(value, column_name, row)
 
@@ -338,7 +336,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     console.print(*output.result_table(
         result,
         TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True,
-                     value_formatter=_format_share_sell_value)
+                     value_formatter=_format_share_sell_value, non_summable_columns=('classShare',))
     ))
 
     console.print(output.warning('Multi-currency totals are not meaningful.'))

@@ -25,11 +25,12 @@ import logging
 import zlib
 from typing import Any, Optional
 
-import click
 from rich import print # pylint: disable=redefined-builtin
 from rich.console import Console as RichConsole
+from rich.highlighter import NullHighlighter
 from rich.logging import RichHandler
 import typer
+from typer import rich_utils
 from typer.core import TyperGroup
 from typing_extensions import Annotated
 from typer_config import use_config
@@ -38,7 +39,7 @@ from pp_terminal.output.strategy_factory import create_strategy
 from pp_terminal.utils.config import validated_config_callback, get_config, get_config_path
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.helper import set_precision
-from pp_terminal.output.strategy import OutputFormat
+from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
@@ -63,13 +64,20 @@ class ErrorHandlingGroup(TyperGroup):
             raise typer.Abort() from e
 
 
+rich_utils.STYLE_OPTION = rich_utils.STYLE_SWITCH = rich_utils.STYLE_NEGATIVE_OPTION = rich_utils.STYLE_NEGATIVE_SWITCH = BOLD_AMBER
+rich_utils.STYLE_COMMANDS_TABLE_FIRST_COLUMN = BOLD_AMBER
+rich_utils.STYLE_USAGE = AMBER
+
+
 app = typer.Typer(no_args_is_help=True, rich_markup_mode="rich", cls=ErrorHandlingGroup)
 app.add_typer(typer.Typer(no_args_is_help=True), name="simulate", help="Run simulations on the portfolio data, like share sells or German Vorabpauschale.")
 app.add_typer(typer.Typer(no_args_is_help=True), name="view", help="View details about portfolio entities like accounts or securities.")
 
+LOG_CONSOLE = RichConsole(stderr=True, theme=THEME)
+
 # init default logging (this is e.g. import for errors during command plugin load)
 logging.basicConfig(level=logging.WARN, format="%(message)s", datefmt="[%X]",
-                    handlers=[RichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=RichConsole(stderr=True))])
+                    handlers=[RichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 log = logging.getLogger(__name__)
 
 locale.setlocale(category=locale.LC_ALL, locale='')
@@ -139,13 +147,13 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
 
     if verbose:
         logging.basicConfig(force=True, level=logging.DEBUG, format="%(message)s", datefmt="[%X]",
-                            handlers=[RichHandler(rich_tracebacks=True, show_time=False, console=RichConsole(stderr=True))])
+                            handlers=[RichHandler(rich_tracebacks=True, show_time=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 
     if config_path := get_config_path():
         log.debug('Loaded config from file "%s"', config_path)
 
     if file is None:
-        raise click.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
+        raise typer.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
 
     log.debug('Using Portfolio Performance file "%s"', file)
 

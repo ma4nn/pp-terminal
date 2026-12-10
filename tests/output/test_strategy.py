@@ -17,19 +17,23 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import pandas as pd
+from rich.console import Console
+
 from pp_terminal.output.strategy import RichOutputStrategy, CsvOutputStrategy, JsonOutputStrategy
+from pp_terminal.output.table_decorator import TableOptions
 
 
-def test_rich_renders_error_with_red_icon() -> None:
+def test_rich_renders_error_with_red_tag() -> None:
     result = RichOutputStrategy().render_messages(['too high', 'no price'], is_error=True)
 
-    assert result == '[red]❌ too high; no price[/red]'
+    assert result == '[tag.error] ERR [/tag.error] [message.error]too high; no price[/message.error]'
 
 
-def test_rich_renders_warning_with_yellow_icon() -> None:
+def test_rich_renders_warning_with_yellow_tag() -> None:
     result = RichOutputStrategy().render_messages(['negative balance'], is_error=False)
 
-    assert result == '[yellow]⚠️ negative balance[/yellow]'
+    assert result == '[tag.warning] WARN [/tag.warning] [message.warning]negative balance[/message.warning]'
 
 
 def test_rich_renders_empty_for_no_messages() -> None:
@@ -45,3 +49,18 @@ def test_json_carries_structured_severity() -> None:
     assert JsonOutputStrategy().render_messages(['too high', 'no price'], is_error=True) == {'severity': 'error', 'text': 'too high; no price'}
     assert JsonOutputStrategy().render_messages(['stale'], is_error=False) == {'severity': 'warning', 'text': 'stale'}
     assert JsonOutputStrategy().render_messages([], is_error=True) is None
+
+
+def test_table_hidden_columns_are_left_out_of_the_table_only() -> None:
+    df = pd.DataFrame({'securityId': ['sec-1'], 'name': ['Alpha']}, index=pd.Index(['acc-1'], name='accountId'))
+    options = TableOptions(show_total=False, table_hidden_columns=('accountId', 'securityId'))
+
+    console = Console(width=200)
+    with console.capture() as capture:
+        console.print(*RichOutputStrategy().result_table(df, options))
+    table = capture.get()
+    csv = CsvOutputStrategy().result_table(df, options)[0]
+
+    assert 'Alpha' in table
+    assert 'acc-1' not in table and 'sec-1' not in table
+    assert 'acc-1' in csv and 'sec-1' in csv

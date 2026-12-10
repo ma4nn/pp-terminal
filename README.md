@@ -268,7 +268,7 @@ To hook into a sub-command, e.g. `view`, you have to prefix the entry point name
 The most basic _pp-terminal_ command looks like this:
 
 ```python
-from pp_terminal.output import Console
+from pp_terminal.output.strategy import Console
 import typer
 
 app = typer.Typer()

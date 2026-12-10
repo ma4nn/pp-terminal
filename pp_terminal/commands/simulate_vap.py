@@ -95,7 +95,7 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
 
     def format_value_with_balance_check(value: Any, index: str, row: pd.Series) -> str:
         if 'name' in row.index and row['name'] == 'Related Account Balance' and isinstance(value, Money) and index in vap_totals:
-            color = 'red' if value < vap_totals[index] else 'green'
+            color = 'negative' if value < vap_totals[index] else 'positive'
             return colorize(format_value(value, index, row), color)
         return format_value(value, index, row)
 

@@ -106,7 +106,7 @@ def print_securities(  # pylint: disable=too-many-locals
     in_stock: bool = False,
     fields: str | None = None
 ) -> None:
-    """Show a detailed table with all securities and their IDs."""
+    """Show a detailed table with all securities."""
 
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
@@ -138,6 +138,7 @@ def print_securities(  # pylint: disable=too-many-locals
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
             show_index=False,
+            table_hidden_columns=() if requested_by_user else ('securityId',),
             value_formatter=attribute_value_formatter(portfolio.security_attributes),
             non_summable_columns=percent_attribute_columns(portfolio.security_attributes),
             dimmed_rows=retired_ids

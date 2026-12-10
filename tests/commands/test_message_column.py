@@ -43,8 +43,8 @@ def test_renders_error_and_warning_severity_via_output() -> None:
     }
     render = messages_renderer(results, RichOutputStrategy())
 
-    assert render('sec-err') == '[red]❌ too high[/red]'
-    assert render('sec-warn') == '[yellow]⚠️ stale price[/yellow]'
+    assert render('sec-err') == '[tag.error] ERR [/tag.error] [message.error]too high[/message.error]'
+    assert render('sec-warn') == '[tag.warning] WARN [/tag.warning] [message.warning]stale price[/message.warning]'
 
 
 def test_missing_entity_renders_empty() -> None:

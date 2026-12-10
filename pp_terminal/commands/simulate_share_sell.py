@@ -43,7 +43,7 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.schemas import Percent, Money, TaxPaidSchema
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import TOTAL_LABEL, TableOptions, format_value
 
 app = typer.Typer()
 console = Console()
@@ -94,7 +94,7 @@ def get_today() -> datetime:
 
 def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name == 'classShare':
-        if row.isin(['Total']).any():
+        if row.isin([TOTAL_LABEL]).any():
             return format_percent(1.0)  # all asset classes together are the whole sale
         return format_percent(value) if isinstance(value, float) else ''
     return format_value(value, column_name, row)

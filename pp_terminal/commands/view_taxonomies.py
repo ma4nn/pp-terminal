@@ -25,7 +25,7 @@ import typer
 from pp_terminal.commands.simulate_pmt import PmtConfig, split_return_scenario
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import TOTAL_LABEL, TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer
 
@@ -80,7 +80,7 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
         return '' if pd.isna(value) else str(int(value))
 
     if column_name.startswith('Expected Return'):
-        if pd.isna(value) or row.isin(['Total']).any():  # a summed return is meaningless
+        if pd.isna(value) or row.isin([TOTAL_LABEL]).any():  # a summed return is meaningless
             return ''
         return f"{float(value):.2f}%"
 
@@ -103,8 +103,8 @@ def print_taxonomies(ctx: typer.Context) -> None:
 
     if any(col.startswith('Expected Return') and df[col].notna().any() for col in df.columns):
         console.print(output.hint(
-            f"Expected Return values are the per-category [cyan]returns[/cyan] configured for "
-            f"[cyan]simulate pmt[/cyan] on the '{config.taxonomy}' taxonomy; blank cells have no rate configured."
+            f"Expected Return values are the per-category [command]returns[/command] configured for "
+            f"[command]simulate pmt[/command] on the '{config.taxonomy}' taxonomy; blank cells have no rate configured."
         ))
 
     console.print(output.text(footer()), style="dim")

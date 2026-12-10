@@ -404,6 +404,22 @@ def test_pmt_json_output(request: TopRequest) -> None:
     assert 0 < row['netRate'] <= row['grossRate']
 
 
+def test_pmt_prompts_for_missing_return_and_end_date(request: TopRequest) -> None:
+    runner = CliRunner()
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = runner.invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'),
+        '--output', 'json',
+        '--no-cache',
+        'simulate', 'pmt',
+        '--tax-rate', '26.375',
+    ], input='300\n3\n2056\n2056-01-01\n')  # the out-of-range return and the malformed date are asked for again
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert '"assumedReturn":3.0' in result.output
+
+
 def test_pmt_multiple_return_rates(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
@@ -606,7 +622,7 @@ def test_requested_column_is_kept_even_when_it_has_no_values(request: TopRequest
     result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts', '--fields', 'name,Fiktiv'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert 'Fiktiv' in result.output
+    assert 'FIKTIV' in result.output
 
 
 def test_columns_from_the_config_file_are_kept_even_when_empty(request: TopRequest, tmp_path: Path) -> None:
@@ -618,7 +634,7 @@ def test_columns_from_the_config_file_are_kept_even_when_empty(request: TopReque
     result = runner.invoke(app, ['--config', str(config_file), '--no-cache', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert 'Fiktiv' in result.output
+    assert 'FIKTIV' in result.output
 
 
 def test_empty_columns_are_still_pruned_from_the_default_view(request: TopRequest) -> None:
@@ -629,7 +645,7 @@ def test_empty_columns_are_still_pruned_from_the_default_view(request: TopReques
     result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert 'Fiktiv' not in result.output
+    assert 'FIKTIV' not in result.output
 
 
 def test_view_accounts_currency_column_order_is_stable(request: TopRequest) -> None:

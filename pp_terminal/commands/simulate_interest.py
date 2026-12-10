@@ -88,7 +88,7 @@ def calculate_interest(snapshot_begin: PortfolioSnapshot, snapshot_end: Portfoli
 
 def _format_value_wrapper(value: Any, index: str, row: pd.Series) -> str:
     if index == 'actualInterest' and isinstance(value, Money):
-        color = 'red' if value < row['simulatedInterest'] else 'green'
+        color = 'negative' if value < row['simulatedInterest'] else 'positive'
         return colorize(format_value(value, index, row), color)
 
     return format_value(value, index, row)

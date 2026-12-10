@@ -241,7 +241,7 @@ def test_retired_securities_listed_without_is_retired_column_when_inactive_inclu
 
     assert 'MSCI World ETF' in output
     assert 'Legacy' in output
-    assert 'Retired' not in output
+    assert 'RETIRED' not in output
 
 
 def test_is_retired_column_shown_when_requested(retired_securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
@@ -249,7 +249,7 @@ def test_is_retired_column_shown_when_requested(retired_securities_portfolio: Po
 
     output = capsys.readouterr().out
 
-    assert 'Retired' in output
+    assert 'RETIRED' in output
     assert 'True' in output
     assert 'False' in output
 
@@ -260,4 +260,4 @@ def test_is_retired_column_dropped_when_requested_with_different_casing(retired_
     output = capsys.readouterr().out
 
     assert 'Legacy' in output
-    assert 'Retired' not in output
+    assert 'RETIRED' not in output

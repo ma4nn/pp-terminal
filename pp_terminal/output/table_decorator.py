@@ -22,12 +22,17 @@ from dataclasses import dataclass, field
 from typing import Literal, Callable, Any
 
 import pandas as pd
+from rich import box
+from rich.cells import cell_len
+from rich.console import Console, ConsoleOptions, RenderResult
 from rich.table import Table
 from rich.text import Text
 
 from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.utils.helper import format_money, format_shares, format_percent
 from pp_terminal.domain.schemas import Attribute, Money
+
+TOTAL_LABEL = 'TOTAL'
 
 
 def camel_case_to_title(column_name: str) -> str:
@@ -68,7 +73,7 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
         return format_shares(value)
 
     # Skip Purchase Price total (summing prices is meaningless)
-    if column_name.lower().endswith('price') and row.isin(['Total']).any():
+    if column_name.lower().endswith('price') and row.isin([TOTAL_LABEL]).any():
         return ''
 
     if attribute_types and column_name in attribute_types:
@@ -77,7 +82,8 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
             return format_percent(value)
 
     if isinstance(value, Money):
-        return format_money(float(value), row['currency'] if 'currency' in row else column_name)
+        formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
+        return colorize(formatted, 'negative') if round(value, 2) < 0 else formatted
 
     return str(value)
 
@@ -103,6 +109,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     caption: str = ''
     keep_columns: tuple[str, ...] = ()  # columns the user asked for explicitly, kept even when empty
     show_index: bool = True
+    table_hidden_columns: tuple[str, ...] = ()  # a listed index name hides the index as well
     show_total: bool = True
     non_summable_columns: tuple[str, ...] = ()  # numeric columns whose sum is meaningless, e.g. percentages
     footer_lines: int = 0
@@ -116,7 +123,27 @@ class TableDecorator(Table):
     def __init__(self, options: TableOptions) -> None:
         self._options = options
 
-        super().__init__(show_footer=self.show_default_footer, title=options.title, caption=options.caption)
+        super().__init__(show_footer=self.show_default_footer, box=box.HORIZONTALS, show_edge=False, padding=(0, 1, 0, 0), min_width=cell_len(options.title) + 2)
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        if not self.columns:
+            return
+
+        title, caption = self._options.title, self._options.caption
+        width = console.measure(self, options=options).maximum
+        caption_fits = cell_len(title) + cell_len(caption) + 3 <= width
+
+        if title:
+            title_bar = Table.grid(expand=True)
+            title_bar.add_column(ratio=1)
+            title_bar.add_column(justify='right')
+            title_bar.add_row(f' {title}', f'{caption} ' if caption_fits else ' ', style='table.title')
+            yield from console.render(title_bar, options.update_width(width))
+
+        yield from super().__rich_console__(console, options)
+
+        if caption and not (title and caption_fits):
+            yield Text(caption, style='table.caption')
 
     @property
     def show_default_footer(self) -> bool:
@@ -134,7 +161,7 @@ class TableDecorator(Table):
             # Find first non-currency column to put 'Total' label
             first_col = next((col for col in df.columns if col != 'currency'), None)
             if first_col:
-                summary_row = pd.concat([summary_row, pd.Series(['Total'], index=[first_col])])
+                summary_row = pd.concat([summary_row, pd.Series([TOTAL_LABEL], index=[first_col])])
 
         summable_row = summary_row.drop(list(self._options.non_summable_columns), errors='ignore')
 
@@ -147,7 +174,7 @@ class TableDecorator(Table):
 
         # add index column if show_index is enabled
         if self._options.show_index:
-            footer_value = 'Total' if self._options.show_total else ''
+            footer_value = TOTAL_LABEL if self._options.show_total else ''
             self.add_column('ID', footer=footer_value if self.show_default_footer else '', justify='left')
 
         # add DataFrame columns to the table
@@ -159,9 +186,9 @@ class TableDecorator(Table):
             justify = 'right' if column in summary_row.index and isinstance(summary_row[column], float) else 'left'  # type: Literal["right", "left"]
 
             if not self._options.show_index and footer_value == '' and i == 0:  # column is non-numeric
-                footer_value = 'Total'
+                footer_value = TOTAL_LABEL
 
-            column_title = camel_case_to_title(str(column))
+            column_title = camel_case_to_title(str(column)).upper()
 
             self.add_column(column_title, footer=footer_value if self.show_default_footer else '', justify=justify)
 
@@ -178,10 +205,8 @@ class TableDecorator(Table):
     def _print_footer(self, df: pd.DataFrame) -> None:
         self.add_section()
 
-        i = 0
-        for row_data in self._prepare_rows(df.iloc[-(self._options.footer_lines + 1):]):
-            self.add_row(*list(map(lambda x: Text(x, style='bold') if i == 0 else x, row_data)))  # pylint: disable=cell-var-from-loop
-            i += 1
+        for i, row_data in enumerate(self._prepare_rows(df.iloc[-(self._options.footer_lines + 1):])):
+            self.add_row(*row_data, style='table.footer' if i == 0 else None)
 
     def _prepare_rows(self, df: pd.DataFrame) -> list[list[str]]:
         rows = []

@@ -493,7 +493,7 @@ def test_pmt_outlook_asks_which_plan_to_show_in_detail(request: TopRequest, monk
     assert unattended.exit_code == 0, f"Command failed with: {unattended.output}"
     assert 'Outlook per Year' not in unattended.output
 
-    monkeypatch.setattr('pp_terminal.commands.simulate_pmt_outlook._is_interactive', lambda: True)
+    monkeypatch.setattr('pp_terminal.commands.simulate_pmt_outlook.is_interactive', lambda: True)
     selected = CliRunner().invoke(app, arguments, input='3\n4,0 %\n')
     assert selected.exit_code == 0, f"Command failed with: {selected.output}"
     assert '3 is none of 2.00, 4.00' in selected.output
@@ -519,6 +519,15 @@ def test_pmt_outlook_labels_a_plan_without_return(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert re.search(r'^\s+0\.00\s', result.output, re.MULTILINE)
+
+
+def test_pmt_outlook_per_year_shows_plain_years_and_rates_including_a_zero_shortfall_rate(request: TopRequest) -> None:
+    arguments = _pmt_outlook_arguments(request, '4') + ['--expected-return', '4', '--volatility', '17', '--minimum-net', '1']
+
+    result = CliRunner().invoke(app, arguments)
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert re.search(r'^\s*2026\s+11\.85\s.*\s0\.00\s*$', result.output, re.MULTILINE)
 
 
 def test_pmt_outlook_limits_the_number_of_paths(request: TopRequest) -> None:

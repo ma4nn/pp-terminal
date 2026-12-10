@@ -27,7 +27,9 @@ import numpy as np
 import pandas as pd
 import typer
 
-from pp_terminal.commands.simulate_pmt import MarketReturn, PmtConfig, Volatility, WithdrawalBase, horizon_years, resolve_plan, withdrawal_base
+from pp_terminal.commands.simulate_pmt import (
+    MarketReturn, PmtConfig, Volatility, WithdrawalBase, format_rate, horizon_years, resolve_plan, withdrawal_base,
+)
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.amortization import (
     HIGH_QUANTILE, LOW_QUANTILE, AmortizationPaths, MarketAssumption, TaxAssumption,
@@ -78,9 +80,6 @@ def prepare_pmt_outlook_result(  # pylint: disable=too-many-arguments,too-many-p
         seed: int = 0,
         minimum_net: Money | None = None,
 ) -> pd.DataFrame:
-    if base.start_capital == 0:
-        return pd.DataFrame()
-
     return pd.DataFrame([
         summarize_scenario(
             assumed_return,
@@ -102,9 +101,6 @@ def prepare_pmt_outlook_per_year(  # pylint: disable=too-many-arguments,too-many
         seed: int = 0,
         minimum_net: Money | None = None,
 ) -> pd.DataFrame:
-    if base.start_capital == 0:
-        return pd.DataFrame()
-
     simulation = simulate_amortization(base.start_capital, years, assumed_return, market, tax, paths, seed)
     result = summarize_paths_per_year(simulation, minimum_net)
     result['year'] = result['year'] + date.year - 1
@@ -116,9 +112,7 @@ def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name in _PLAIN_COLUMNS:
         return str(int(value))
     if column_name in _PERCENT_COLUMNS:
-        if column_name in _ZERO_IS_A_RESULT and pd.isna(value):
-            value = 0.0  # the table blanks out zeros, but "never short" and a 0% plan are worth showing
-        return format_value(value, column_name, row.drop('currency', errors='ignore'))
+        return format_rate(value, column_name, row)
     if isinstance(value, Money):
         return format_money(float(value), row.get('currency'), whole=True)
     return format_value(value, column_name, row)
@@ -128,7 +122,7 @@ def _table_options(title: str) -> TableOptions:
     return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT)
 
 
-def _is_interactive() -> bool:
+def is_interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
@@ -145,7 +139,7 @@ def _match_scenario(answer: str, assumed_returns: list[Percent]) -> Percent | No
 def _select_scenario(assumed_returns: list[Percent]) -> Percent | None:
     if len(assumed_returns) == 1:
         return assumed_returns[0]
-    if not _is_interactive():
+    if not is_interactive():
         return None
 
     choices = ', '.join(f'{assumed_return:.2f}' for assumed_return in assumed_returns)

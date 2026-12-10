@@ -66,7 +66,6 @@ class PmtConfig(ConfigModel):
 class WithdrawalBase(NamedTuple):
     start_capital: Money
     taxable_gain: Money
-    cash: Money
 
 _RESULT_COLUMNS = ['assumedReturn', 'startCapital', 'currency', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate']
 
@@ -238,7 +237,7 @@ def withdrawal_base(
     if start_capital < 0 or (start_capital == 0 and market_value != 0):
         raise InputError("Negative cash balances cancel out the securities value, nothing left to withdraw")
 
-    return WithdrawalBase(Money(start_capital), taxable_gain, cash)
+    return WithdrawalBase(Money(start_capital), taxable_gain)
 
 
 def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -257,7 +256,7 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     years = horizon_years(date, end_date)
     effective_allowance = allowance if allowance is not None else config.tax.allowance
 
-    start_capital, taxable_gain, _ = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
+    start_capital, taxable_gain = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     if start_capital == 0:
         return pd.DataFrame()
 
@@ -282,11 +281,15 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     return pd.DataFrame(rows)[_RESULT_COLUMNS]
 
 
+def format_rate(value: Any, column_name: str, row: pd.Series) -> str:
+    if pd.isna(value):
+        value = 0.0  # the table blanks out zeros, but a 0% plan or a shortfall rate of zero is worth showing
+    return format_value(value, column_name, row.drop('currency', errors='ignore'))
+
+
 def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name in _PERCENT_COLUMNS:
-        if column_name == 'assumedReturn' and pd.isna(value):
-            value = 0.0  # the table blanks out zeros, but a 0% plan is a row worth labeling
-        return format_value(value, column_name, row.drop('currency', errors='ignore'))
+        return format_rate(value, column_name, row)
     return format_value(value, column_name, row)
 
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-pp-terminal is a command-line analytics tool for Portfolio Performance (https://www.portfolio-performance.info/).  
+pp-terminal is a command-line analytics tool for Portfolio Performance (https://www.portfolio-performance.info/) (or short: "PP").  
 It reads Portfolio Performance XML files and provides analytical commands for portfolio insights, particularly German tax calculations like Vorabpauschale.
 
 The tool uses ppxml2db (included as git submodule in ppxml2db/) to convert Portfolio Performance XML to SQLite, then loads the data into pandas DataFrames for analysis.
@@ -17,15 +17,17 @@ In this repo, after every code edit you make, run `make check` and at least any 
 
 ### General
 
-- The original Portfolio Performance XML file may NEVER be written to
+- The original Portfolio Performance XML file may NEVER be written to (read-only)
 - pylint code quality MUST be 10/10
 - If config format changes, adapt the Pydantic config models (in `utils/config.py` and the command modules), the `CONFIG_TEMPLATE` annotated reference in `commands/init.py` (a test validates it against the models), and `README.md` accordingly
 - Never use `pylint: disable=protected-access` in tests
 - Attention to properly use the correct financial terms for naming variables/methods/classes/files 
 - Do NOT care about backwards compatibility unless explicitly stated (just leave a notice)
-- AVOID unnecessary comments (including method descriptions) at best
+- AVOID unnecessary or lengthy comments (including method descriptions) at best
 - Do NOT build workarounds for probable data errors in Portfolio Performance (e.g. shares transferred in without a purchase): no guessing or repairing of missing data, only emit a warning or an error that tells the user what to fix in Portfolio Performance
 - Only fix (and report in reviews) cases that realistically occur in data created with Portfolio Performance, not constructed ones (e.g. chained depot transfers at the identical timestamp)
+- NEVER commit any private data (names, bank statements, etc.) and alert in case of any observed potential privacy issues
+- Use obvious test data in test fixtures (no real ones)
 
 ### DataFrame Handling
 

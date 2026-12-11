@@ -98,13 +98,21 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
     return df.pipe(clean_for_display, portfolio.security_attributes)
 
 
+def available_fields(portfolio: Portfolio, config: Config, output: OutputStrategy) -> list[str]:
+    return list(prepare_securities_df(portfolio, config, output, datetime.now(), include_inactive=True).columns)
+
+
+def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: str | None) -> str | None:  # pylint: disable=unused-argument
+    return value if value is not None else ','.join(command_config(ctx.obj.config, ViewSecuritiesConfig).fields or []) or None
+
+
 @app.command(name="securities")
 def print_securities(  # pylint: disable=too-many-locals
     ctx: typer.Context,
     by: datetime = datetime.now(),
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) securities")] = False,
     in_stock: bool = False,
-    fields: str | None = None
+    fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """Show a detailed table with all securities."""
 
@@ -114,9 +122,7 @@ def print_securities(  # pylint: disable=too-many-locals
 
     requested_by_user = fields is not None
     if fields is None:
-        config_fields = command_config(config, ViewSecuritiesConfig).fields
-        requested_by_user = bool(config_fields)
-        fields = ','.join(config_fields) if config_fields else 'SecurityId,Name,Wkn,Currency,Shares,Messages'
+        fields = 'SecurityId,Name,Wkn,Currency,Shares,Messages'
 
     df = prepare_securities_df(portfolio, config, output, by, inactive, in_stock)
     retired_ids = retired_row_labels(df)

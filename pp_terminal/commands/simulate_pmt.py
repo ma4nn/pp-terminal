@@ -326,6 +326,11 @@ def _parse_end_date(value: str) -> datetime:
         raise typer.BadParameter(f"{value} is not a date in the format YYYY-MM-DD") from error
 
 
+def end_date_callback(ctx: typer.Context, param: typer.CallbackParam, value: datetime | None) -> datetime | None:  # pylint: disable=unused-argument
+    end_date = command_config(ctx.obj.config, PmtConfig).end_date
+    return value if value is not None or end_date is None else datetime.combine(end_date, datetime.min.time())
+
+
 def resolve_plan(
         portfolio: Portfolio,
         config: Config,
@@ -342,8 +347,6 @@ def resolve_plan(
         assumed_returns = resolve_return_scenarios(portfolio, config.taxonomy, date, pmt.returns or [])
     if not assumed_returns:
         assumed_returns = [Percent(typer.prompt("Expected Annual Real Return (%)", type=AssumedReturn))]
-    if end_date is None and pmt.end_date is not None:
-        end_date = datetime.combine(pmt.end_date, datetime.min.time())
     if end_date is None:
         end_date = typer.prompt("End Date (YYYY-MM-DD)", value_proc=_parse_end_date)
 
@@ -354,7 +357,7 @@ def resolve_plan(
 def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
         assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Expected annual real return in percent; repeat the option to compare several rates (defaults to config)")] = None,
-        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)")] = None,
+        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)", callback=end_date_callback)] = None,
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Snapshot date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag still available this year", min=0, callback=allowance_callback)] = None,  # type: ignore

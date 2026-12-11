@@ -151,13 +151,21 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
     return df.pipe(clean_for_display, portfolio.account_attributes)
 
 
+def available_fields(portfolio: Portfolio, config: Config, output: OutputStrategy) -> list[str]:
+    return ['accountId', *prepare_accounts_df(portfolio, config, output, datetime.now(), include_inactive=True).columns]
+
+
+def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: str | None) -> str | None:  # pylint: disable=unused-argument
+    return value if value is not None else ','.join(command_config(ctx.obj.config, ViewAccountsConfig).fields or []) or None
+
+
 @app.command(name="accounts")
 def print_accounts(  # pylint: disable=too-many-locals
     ctx: typer.Context,
     type: AccountType | None = None,  # pylint: disable=redefined-builtin
     by: datetime = datetime.now(),
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) accounts")] = False,
-    fields: str | None = None
+    fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """
     Show a detailed table with the current balance per deposit account.
@@ -169,9 +177,7 @@ def print_accounts(  # pylint: disable=too-many-locals
 
     requested_by_user = fields is not None
     if fields is None:
-        config_fields = command_config(config, ViewAccountsConfig).fields
-        requested_by_user = bool(config_fields)
-        fields = ','.join(config_fields) if config_fields else 'AccountId,Name,Type,Balance,Messages'
+        fields = 'AccountId,Name,Type,Balance,Messages'
 
     df = prepare_accounts_df(portfolio, config, output, by, type, inactive)
     snapshot = PortfolioSnapshot(portfolio, by)

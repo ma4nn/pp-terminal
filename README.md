@@ -52,6 +52,23 @@ and share them with the community.
 
 By default, `pp-terminal --help` provides the following commands:
 
+### Terminal User Interface (TUI)
+
+Started without a command, _pp-terminal_ opens an interactive terminal user interface:
+```
+pp-terminal --file depot.xml
+```
+- **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field.
+- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration.
+- **Drill down:** press Enter on a row, e.g. a security leads to its share sale simulation, a withdrawal plan to its outlook.
+- **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom.
+
+The colors follow a [Textual theme](https://textual.textualize.io/guide/design/#themes), switch it with `ctrl+p` or in the configuration file:
+```toml
+[tui]
+theme = "nord"  # default: "amber"
+```
+
 ### MCP Server
 
 The application can be used to access Portfolio Performance data using an [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro).  

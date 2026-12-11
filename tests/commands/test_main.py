@@ -25,6 +25,7 @@ from _pytest.fixtures import TopRequest
 from typer.testing import CliRunner
 
 from pp_terminal.main import app
+from pp_terminal.tui import PortfolioTerminalApp
 
 
 def test_should_print_version() -> None:
@@ -45,3 +46,31 @@ def test_should_abort_without_traceback_on_malformed_xml(request: TopRequest, ca
     assert result.exit_code != 0
     assert 'unable to import the Portfolio Performance xml file' in caplog.text
     assert 'Traceback' not in result.output
+
+
+def test_should_print_help_without_command_and_file() -> None:
+    result = CliRunner().invoke(app, [])
+
+    assert result.exit_code == 2
+    assert 'Usage:' in result.output
+
+
+def test_should_print_help_without_command_when_not_on_a_terminal(request: TopRequest) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache'])
+
+    assert result.exit_code == 2
+    assert 'Usage:' in result.output
+
+
+def test_should_start_the_tui_without_command(request: TopRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[PortfolioTerminalApp] = []
+    monkeypatch.setattr('pp_terminal.main.is_interactive', lambda: True)
+    monkeypatch.setattr(PortfolioTerminalApp, 'run', lambda tui: started.append(tui))  # pylint: disable=unnecessary-lambda
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache'])
+
+    assert result.exit_code == 0
+    assert len(started) == 1

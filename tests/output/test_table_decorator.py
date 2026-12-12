@@ -23,7 +23,8 @@ import pandas as pd
 from rich.console import Console
 
 from pp_terminal.output.strategy import THEME
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions
+from pp_terminal.domain.schemas import PriceFreshness
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, format_value, price_freshness_formatter
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -207,6 +208,14 @@ def test_nan_money_value_renders_blank() -> None:
     assert not re.search(r'\d', _line_with(out, 'Void'))
 
 
+def test_missing_date_renders_blank() -> None:
+    df = pd.DataFrame({'name': ['Dated', 'Undated'], 'date': pd.to_datetime(['2024-01-01', None])}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    assert 'NaT' not in _line_with(_render(table), 'Undated')
+
+
 def test_shares_column_renders_with_share_precision() -> None:
     df = pd.DataFrame({'name': ['Alpha'], 'shares': [70.0]}, index=['a'])
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
@@ -303,3 +312,19 @@ def test_total_is_separated_by_a_rule() -> None:
     lines = _render(table).splitlines()
 
     assert '─' in lines[next(i for i, line in enumerate(lines) if 'TOTAL' in line) - 1]
+
+
+def test_prices_are_marked_with_their_freshness() -> None:
+    df = pd.DataFrame({'name': ['Fresh', 'Stale', 'Unpriced'], 'latestPrice': [10.0, 20.0, None], 'shares': [1.0, 2.0, 3.0]}, index=['a', 'b', 'c'])
+    freshness = pd.Series([PriceFreshness.CURRENT, PriceFreshness.OUTDATED, PriceFreshness.OUTDATED], index=['a', 'b', 'c'])
+    formatter = price_freshness_formatter(format_value, {'latestPrice': freshness})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '\x1b[32m●' in _line_with(out, 'Fresh')  # green
+    assert '\x1b[31m●' in _line_with(out, 'Stale')  # red
+    assert '●' not in _line_with(out, 'Unpriced')
+    assert out.count('●') == 2  # not the shares
+    assert re.search(r'10\.00\S* \S*●', _line_with(out, 'Fresh'))  # after the price, so the prices stay aligned

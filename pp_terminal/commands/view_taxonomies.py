@@ -28,6 +28,7 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.output.table_decorator import TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -88,6 +89,7 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
 
 
 @app.command(name="taxonomies")
+@command_metadata(mnemonic='TXO', title='Taxonomies', menu_position=3)
 def print_taxonomies(ctx: typer.Context) -> None:
     """Show all taxonomies with their categories, assignment counts, and any configured per-category returns."""
     portfolio = cast(Portfolio, ctx.obj.portfolio)

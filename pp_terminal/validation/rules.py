@@ -65,6 +65,8 @@ class ValidateConfig(ConfigModel):
 
 
 class BalanceLimitRule(ValidationRule):
+    column = 'balance'
+
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):
@@ -80,6 +82,10 @@ class BalanceLimitRule(ValidationRule):
 
 
 class DatePassedRule(ValidationRule):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.column = self._value  # the date attribute
+
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):
@@ -108,7 +114,7 @@ class DatePassedRule(ValidationRule):
         return False, None
 
 
-class PriceStalenessRule(ValidationRule):
+class PriceStalenessRule(ValidationRule):  # leaves the price unmarked, its freshness shows next to it instead
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):
@@ -130,6 +136,8 @@ class PriceStalenessRule(ValidationRule):
 
 
 class PriceLimitRule(ValidationRule):
+    column = 'latestPrice'
+
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):
@@ -149,6 +157,8 @@ class PriceLimitRule(ValidationRule):
 
 
 class CostBasisLimitRule(ValidationRule):
+    column = 'costBasis'
+
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):
@@ -174,6 +184,8 @@ class NegativeShareBalanceRule(ValidationRule):
     """Flags securities with a negative share balance in any account, which indicates
     missing or inconsistent transactions (e.g. sells exceeding buys) since short positions
     are not supported by Portfolio Performance."""
+
+    column = 'shares'
 
     @classmethod
     def provide_context(cls, portfolio: Portfolio, snapshot: PortfolioSnapshot, config: Config) -> dict[str, Any]:
@@ -212,7 +224,7 @@ def create_built_in_securities_rules() -> list[ValidationRule]:
     ]
 
 
-_RULE_TYPES = {
+_RULE_TYPES: dict[str, type[ValidationRule]] = {
     'balance-limit': BalanceLimitRule,
     'balance-limit-from-attribute': BalanceLimitRule,
     'date-passed-from-attribute': DatePassedRule,
@@ -234,7 +246,7 @@ def known_rule_types() -> set[str]:
 def create_rule(rule_config: AccountRuleConfig | SecurityRuleConfig) -> ValidationRule:
     rule_class = _RULE_TYPES[rule_config.type]
 
-    return rule_class(  # type: ignore[abstract]
+    return rule_class(
         rule_type=rule_config.type,
         value=rule_config.value,
         severity=rule_config.severity,

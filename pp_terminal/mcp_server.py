@@ -28,6 +28,7 @@ import pandas as pd
 import typer
 from mcp.server.fastmcp import FastMCP
 
+from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
@@ -472,6 +473,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
     return mcp
 
 
+@command_metadata(is_in_tui=False)  # takes over the terminal itself
 def start_mcp(ctx: typer.Context) -> None:
     """Start MCP server for AI client access to portfolio data."""
     file_path = cast(Path, ctx.obj.source_file)

@@ -33,6 +33,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import Percent, TransactionType, Money, InterestResultSchema
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -95,6 +96,7 @@ def _format_value_wrapper(value: Any, index: str, row: pd.Series) -> str:
 
 
 @app.command(name="interest")
+@command_metadata(mnemonic='INT', title='Interest tax', menu_position=5)
 def simulate_interest_rate(
         ctx: typer.Context,
         interest_rate: Annotated[Percent, typer.Option(min=0, max=100, prompt="Interest Rate (%)", prompt_required=True)],

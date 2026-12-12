@@ -53,6 +53,9 @@ THEME = Theme({
     'tag.error': f'bold black on {RED}',
     'message.warning': YELLOW,
     'message.error': RED,
+    'price.current': 'green',
+    'price.recent': YELLOW,
+    'price.outdated': RED,
     'command': AMBER,
     'logging.level.warning': YELLOW,
     'logging.level.error': f'bold {RED}',
@@ -89,6 +92,9 @@ class OutputStrategy(ABC):
 
     def render_messages(self, messages: list[str], is_error: bool) -> str:  # pylint: disable=unused-argument
         return '; '.join(messages)
+
+    def render_violations(self, messages: list[str], is_error: bool, columns: dict[str, bool]) -> Any:  # pylint: disable=unused-argument
+        return self.render_messages(messages, is_error)
 
     def empty_result(self) -> str:
         return ''

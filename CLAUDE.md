@@ -146,6 +146,7 @@ uv run pp-terminal --file=depot.xml --verbose view accounts  # or --debug, a syn
 Commands are loaded via Python entry points under the `pp_terminal.commands` group in `pyproject.toml`. The entry point name encodes the command group: `"<group>.<name>" = "pp_terminal.commands.<module>:app"` registers `<name>` inside the `<group>` Typer app; a bare `"<name>"` registers a top-level command.
 
 `utils/plugins.py` discovers and loads these at startup; `main.py` declares the available groups via `app.add_typer(...)`. To add a command, create the module under `pp_terminal/commands/` and add one entry-point line — no changes elsewhere.
+How a command appears in the TUI (mnemonic, title, menu position, `--fields` choices, the result rows it opens for on drill-down, hidden from menu or TUI) is declared on the command itself with `@command_metadata(...)` (`commands/metadata.py`), never in `tui.py`.
 
 ### Command Structure
 
@@ -159,6 +160,21 @@ Main app structure (`main.py`):
 - Registers command groups via `app.add_typer(...)` (see the calls near the top of the file for the current set)
 - Loads external plugins into groups
 - Main callback parses XML file and creates Portfolio in `ctx.obj`
+
+### CLI and TUI
+
+The CLI commands are the core of the application; the TUI (`tui.py`, opened when started interactively without a command), the `--output json/csv` formats and the MCP server are front ends on top of them. Both the CLI and the TUI are kept, not one replaced by the other:
+
+- The CLI is what can be scripted (cron jobs, piping CSV/JSON into other tools, `validate` before a backup), what LLM agents and the MCP server build on, what the tests run against, and what can be referred to in docs and issues ("run `pp-terminal simulate share-sell …`").
+- The TUI is the default for exploring interactively: tabs, parameter forms, side-by-side panels and drill-down.
+- Keeping both costs little because the TUI does not reimplement any command: it runs the Typer commands (`command.main(...)`), builds its parameter forms from their Typer parameters and receives their results via its own `OutputStrategy`. A new command or plugin appears in the TUI without changes there.
+
+To keep it that way:
+
+- `tui.py` must not contain knowledge about specific commands: whatever the TUI needs to know about a command belongs into its `@command_metadata(...)` (see Plugin System)
+- Commands stay output-agnostic: they only talk through `OutputStrategy` and never check whether they run inside the TUI. TUI-specific rendering is done by overriding hooks of the strategy (e.g. `result_table`, `render_violations`)
+- Commands should not prompt for input; prefer parameters, as the TUI can answer prompts only by faking stdin
+- The fragile part is the capturing of the commands in the TUI (process-wide `redirect_stdout`/`redirect_stderr` around worker threads, faked stdin, Typer/Click internals like `resilient_parsing` and `standalone_mode=False`): re-check it with the TUI tests when upgrading Textual, Typer or Click
 
 ### Portfolio Performance XML Input
 

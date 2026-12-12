@@ -42,6 +42,7 @@ from pp_terminal.output.table_decorator import TableOptions, format_value
 from pp_terminal.utils.config import Config, ConfigModel, command_config
 from pp_terminal.utils.helper import footer
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -354,6 +355,7 @@ def resolve_plan(
 
 
 @app.command(name="pmt")
+@command_metadata(mnemonic='PMT', title='Withdrawal plan', menu_position=7)
 def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
         assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Expected annual real return in percent; repeat the option to compare several rates (defaults to config)")] = None,

@@ -164,7 +164,7 @@ def test_cli_reports_cash_flows_for_one_account(request: TopRequest) -> None:
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert json.loads(result.output) == [
+    assert json.loads(result.stdout) == [
         {'currency': 'EUR', 'totalDeposits': 500.0, 'totalWithdrawals': 0.0, 'netContributions': 500.0, 'transactionCount': 1},
     ]
 

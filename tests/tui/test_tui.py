@@ -18,94 +18,21 @@
 """
 
 import asyncio
-import sys
+import logging
+import threading
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 import pytest
-import typer
 from _pytest.fixtures import TopRequest
-from textual.pilot import Pilot
-from textual.dom import DOMNode
+from textual.color import Color
 from textual.widgets import Collapsible, DataTable, Input, Label, Select, SelectionList, Static, Tab, Tabs
-from typer.main import get_command
 
+from pp_terminal import __version__
 from pp_terminal.exceptions import InputError
-from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
-from pp_terminal.main import app
-from pp_terminal.output.strategy import RichOutputStrategy
 from pp_terminal.tui import PortfolioTerminalApp
-from pp_terminal.utils.config import load_config
+from pp_terminal.utils.helper import format_money
 
-
-def _tui(xml_file: Path, config: dict[str, Any] | None = None) -> PortfolioTerminalApp:
-    obj = SimpleNamespace(source_file=xml_file, portfolio=PpPortfolioBuilder().construct(xml_file),
-                          output=RichOutputStrategy(), config=load_config(config or {}))
-    return PortfolioTerminalApp(typer.Context(get_command(app), obj=obj))
-
-
-@pytest.fixture(name='tui')
-def provide_tui(request: TopRequest) -> PortfolioTerminalApp:
-    return _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml')
-
-
-def _text(container: DOMNode) -> str:
-    lines = []
-    for widget in container.query('Static, DataTable'):
-        if isinstance(widget, DataTable):
-            lines.append(str(widget.border_title))
-            lines.extend(' '.join(str(cell) for cell in widget.get_row_at(i)) for i in range(widget.row_count))
-        else:
-            lines.append(str(widget.render()))
-
-    return '\n'.join(lines)
-
-
-def _line(tui: PortfolioTerminalApp) -> str:
-    return str(tui.query_one('#parameters').border_title).removeprefix('PARAMETERS │ ')
-
-
-def _messages(tui: PortfolioTerminalApp) -> str:
-    return _text(tui.query_one('#messages'))
-
-
-def _placeholders(tui: PortfolioTerminalApp) -> dict[str, str]:
-    return {str(row.query_one(Label).render()): str(row.query_one(Input).placeholder) for row in tui.query('#parameters Horizontal') if row.query(Input)}
-
-
-async def _settle(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> None:
-    await pilot.pause()
-    while any(not worker.is_finished for worker in tui.workers):
-        await pilot.pause(0.05)
-    await pilot.pause()
-
-
-async def _open_fields(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> SelectionList[str]:
-    await pilot.click('#parameters Button')
-    await pilot.pause()
-    return tui.screen.query_one(SelectionList)
-
-
-async def _choose_row(tui: PortfolioTerminalApp, pilot: Pilot[None], text: str) -> None:
-    table = tui.query('#output DataTable').first(DataTable)
-    table.focus()
-    table.move_cursor(row=next(i for i in range(table.row_count) if text in ' '.join(str(cell) for cell in table.get_row_at(i))))
-    await pilot.press('enter')
-    await _settle(tui, pilot)
-
-
-def _run(tui: PortfolioTerminalApp, *keys: str, overlapping_commands: tuple[str, ...] = ()) -> str:
-    async def drive() -> str:
-        async with tui.run_test(size=(150, 44)) as pilot:
-            await _settle(tui, pilot)  # the accounts shown on start
-            await pilot.press(*keys)
-            for command in overlapping_commands:  # the pilot would wait for each command to finish
-                tui.action_execute(command)
-            await _settle(tui, pilot)
-            return _text(tui.query_one('#output'))
-
-    return asyncio.run(drive())
+from tests.tui.helpers import _tui, _text, _row, _colored_cells, _backgrounds, _line, _output, _messages, _placeholders, _settle, _open_fields, _choose_row, _run
 
 
 def test_start_shows_the_accounts(tui: PortfolioTerminalApp) -> None:
@@ -116,7 +43,7 @@ def test_start_shows_the_accounts(tui: PortfolioTerminalApp) -> None:
 
 
 def test_start_with_an_empty_portfolio_shows_no_data(request: TopRequest) -> None:
-    output = _run(_tui(request.path.parent / 'fixtures' / 'empty.ids.xml'))
+    output = _run(_tui(request.path.parent.parent / 'fixtures' / 'empty.ids.xml'))
 
     assert 'No data' in output
 
@@ -140,7 +67,7 @@ def test_clicked_tab_runs_its_command(tui: PortfolioTerminalApp) -> None:
             await _settle(tui, pilot)
             await pilot.click('#menu-1')
             await _settle(tui, pilot)
-            return _line(tui), _text(tui.query_one('#output'))
+            return _line(tui), _text(_output(tui))
 
     line, output = asyncio.run(drive())
 
@@ -174,9 +101,10 @@ def test_mnemonic_runs_its_command_with_the_given_options(tui: PortfolioTerminal
     assert command == ''
 
 
-def test_help_fits_into_the_output_panel(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, 'f1')
+def test_help_of_a_command_fits_into_the_panel(tui: PortfolioTerminalApp) -> None:
+    output = _run(tui, *'view accounts --help', 'enter')
 
+    assert 'Usage' in output
     assert max(len(line) for line in output.splitlines()) <= 146
 
 
@@ -184,6 +112,19 @@ def test_brackets_in_a_command_do_not_crash(tui: PortfolioTerminalApp) -> None:
     output = _run(tui, *"""view accounts --fields '[/x],[A="'""", 'enter')
 
     assert "not found" in output
+
+
+def test_command_without_its_optional_argument_shows_its_output(tui: PortfolioTerminalApp) -> None:
+    output = _run(tui, *'SELL', 'enter')
+
+    assert 'SHARE' in output
+
+
+def test_prices_are_marked_with_their_freshness(tui: PortfolioTerminalApp) -> None:
+    output = _run(tui, *'SEC --in-stock --fields Name,LatestPrice', 'enter')
+
+    assert f'Amazon.com Inc. {format_money(228.34, "USD")} ●' in output
+    assert 'LATEST PRICE DATE' not in output
 
 
 def test_typed_command_shows_its_output(tui: PortfolioTerminalApp) -> None:
@@ -194,10 +135,55 @@ def test_typed_command_shows_its_output(tui: PortfolioTerminalApp) -> None:
     assert 'TOTAL' in output
 
 
-def test_function_key_runs_a_command(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, 'f3')
+def test_function_key_jumps_to_the_command_line(tui: PortfolioTerminalApp) -> None:
+    output = _run(tui, 'f2', *'SEC', 'enter')
 
     assert 'ACTIVE SECURITIES' in output
+
+
+def test_function_key_jumps_to_the_first_parameter(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[bool, bool]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.click('#parameters CollapsibleTitle')
+            await pilot.press('f3')
+            await pilot.pause()
+            parameters = tui.query_one('#parameters', Collapsible)
+            return parameters.collapsed, tui.focused is not None and parameters in tui.focused.ancestors
+
+    assert asyncio.run(drive()) == (False, True)
+
+
+def test_function_key_opens_the_fields(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> int:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press('f4')
+            await pilot.pause()
+            return len(tui.screen.query(SelectionList))
+
+    assert asyncio.run(drive()) == 1
+
+
+def test_function_key_reruns_the_command(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines: list[str] = []
+
+    async def drive() -> None:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            run_command = tui.run_command
+
+            def recorded(line: str, panel: object) -> object:
+                lines.append(line)
+                return run_command(line, panel)
+
+            monkeypatch.setattr(tui, 'run_command', recorded)
+            await pilot.press('f5')
+            await _settle(tui, pilot)
+
+    asyncio.run(drive())
+
+    assert lines == ['view accounts']
 
 
 def test_unknown_command_is_reported_instead_of_crashing(tui: PortfolioTerminalApp) -> None:
@@ -224,7 +210,7 @@ def test_questions_are_answered_with_their_default(tui: PortfolioTerminalApp) ->
             await _settle(tui, pilot)
             await pilot.press(*'VAP', 'enter')
             await _settle(tui, pilot)
-            return _text(tui.query_one('#output')), _messages(tui)
+            return _text(_output(tui)), _messages(tui)
 
     output, messages = asyncio.run(drive())
 
@@ -238,13 +224,10 @@ def test_root_option_is_rejected(tui: PortfolioTerminalApp) -> None:
     assert '"--version" is not available inside the tui' in output
 
 
-def test_command_is_ignored_while_another_one_is_running(tui: PortfolioTerminalApp) -> None:
-    stdin = sys.stdin
+def test_command_taking_over_the_terminal_is_rejected(tui: PortfolioTerminalApp) -> None:
+    output = _run(tui, *'mcp', 'enter')
 
-    output = _run(tui, overlapping_commands=('view accounts', 'view securities'))
-
-    assert 'ACTIVE SECURITIES' not in output
-    assert sys.stdin is stdin
+    assert '"mcp" is not available inside the tui' in output
 
 
 def test_hints_and_warnings_are_shown_apart_from_the_output(tui: PortfolioTerminalApp) -> None:
@@ -255,7 +238,7 @@ def test_hints_and_warnings_are_shown_apart_from_the_output(tui: PortfolioTermin
             await _settle(tui, pilot)
             await pilot.press(*command, 'enter')
             await _settle(tui, pilot)
-            return _text(tui.query_one('#output')), _messages(tui)
+            return _text(_output(tui)), _messages(tui)
 
     output, messages = asyncio.run(drive())
 
@@ -269,7 +252,7 @@ def test_disclaimer_is_shown_once_instead_of_per_output(tui: PortfolioTerminalAp
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            return _text(tui.query_one('#output')), str(tui.query_one('#disclaimer', Static).render())
+            return _text(_output(tui)), str(tui.query_one('#disclaimer', Static).render())
 
     output, disclaimer = asyncio.run(drive())
 
@@ -278,7 +261,7 @@ def test_disclaimer_is_shown_once_instead_of_per_output(tui: PortfolioTerminalAp
 
 
 def test_validation_results_are_listed(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 100.0}]}}}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 100.0}]}}}})
 
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
@@ -287,7 +270,7 @@ def test_validation_results_are_listed(request: TopRequest) -> None:
 
     validation = asyncio.run(drive())
 
-    assert 'ERR  Tagesgeld' in validation
+    assert 'ERR Tagesgeld' in validation
 
 
 def test_command_and_option_are_completed(tui: PortfolioTerminalApp) -> None:
@@ -302,11 +285,11 @@ def test_header_click_sorts_a_table_and_a_second_click_reverses(tui: PortfolioTe
     async def drive() -> list[list[str]]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            accounts = tui.query('#output DataTable').first(DataTable)
+            accounts = _output(tui).query(DataTable).first(DataTable)
             orders = []
             for _ in range(2):
                 await pilot.click(accounts, offset=(3, 1))
-                orders.append([str(accounts.get_row_at(i)[0]) for i in range(accounts.row_count - 1)])  # without the total row
+                orders.append([str(accounts.get_row_at(i)[0]).strip() for i in range(accounts.row_count - 1)])  # without the total row
             return orders
 
     ascending, descending = asyncio.run(drive())
@@ -320,7 +303,7 @@ def test_enter_on_a_deposit_account_shows_its_cash_flows(tui: PortfolioTerminalA
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'Tagesgeld')
-            return _text(tui.query_one('#output'))
+            return _text(_output(tui))
 
     assert 'CASH FLOWS' in asyncio.run(drive())
 
@@ -332,7 +315,7 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
             await pilot.press(*'SEC', 'enter')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'Mercedes')
-            return _text(tui.query_one('#output')), tui.query('#parameters Select').first(Select).value, _line(tui)
+            return _text(_output(tui)), tui.query('#parameters Select').first(Select).value, _line(tui)
 
     output, security_id, line = asyncio.run(drive())
 
@@ -347,7 +330,7 @@ def test_enter_on_a_total_row_does_nothing(tui: PortfolioTerminalApp) -> None:
             await pilot.press(*'VAP', 'enter')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'TOTAL')
-            return _text(tui.query_one('#output'))
+            return _text(_output(tui))
 
     assert 'ESTIMATED TAXES ON VORABPAUSCHALE' in asyncio.run(drive())
 
@@ -361,7 +344,7 @@ def _run_and_change(tui: PortfolioTerminalApp, command: str, field: str, *keys: 
             tui.query(field).last().focus()
             await pilot.press(*keys)
             await _settle(tui, pilot)
-            return _line(tui), _text(tui.query_one('#output'))
+            return _line(tui), _text(_output(tui))
 
     return asyncio.run(drive())
 
@@ -391,7 +374,7 @@ def test_chosen_fields_rerun_the_command(tui: PortfolioTerminalApp) -> None:
             fields.select('name')
             await pilot.press('escape')
             await _settle(tui, pilot)
-            return _line(tui), _text(tui.query_one('#output'))
+            return _line(tui), _text(_output(tui))
 
     line, output = asyncio.run(drive())
 
@@ -421,7 +404,7 @@ def test_parameters_show_the_defaults_in_use(tui: PortfolioTerminalApp) -> None:
 
 
 def test_parameters_show_the_defaults_of_the_config_file(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {
         'tax': {'rate': 25.0}, 'commands': {'simulate': {'pmt': {'end-date': '2060-01-01', 'expected-return': 5.0, 'volatility': 15.0}}}})
 
     async def drive() -> dict[str, str]:
@@ -443,15 +426,60 @@ def test_command_without_parameters_shows_none(tui: PortfolioTerminalApp) -> Non
     async def drive() -> bool:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press('f4')
+            await pilot.press(*'TAX', 'enter')
             await _settle(tui, pilot)
             return bool(tui.query_one('#parameters').display)
 
     assert not asyncio.run(drive())
 
 
+def test_collapsed_parameters_stay_collapsed_and_show_the_command_line(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[bool, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press(*'SEC', 'enter')
+            await _settle(tui, pilot)
+            await pilot.click('#parameters CollapsibleTitle')
+            await pilot.press('f2', *'ACCT', 'enter')
+            await _settle(tui, pilot)
+            return tui.query_one('#parameters', Collapsible).collapsed, _line(tui)
+
+    is_collapsed, line = asyncio.run(drive())
+
+    assert is_collapsed
+    assert line == 'view accounts'
+
+
+def test_commands_run_while_the_validation_is_pending(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+
+    def validate_accounts(*_: object) -> dict[str, object]:
+        while not release.wait(0.01):
+            logging.warning('logged by the validation')
+        return {}
+
+    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+
+    async def drive() -> tuple[str, str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await pilot.press('f5')
+            await pilot.pause()
+            while any(not worker.is_finished for worker in tui.workers if worker.group != 'background'):
+                await pilot.pause(0.05)
+            output, title, messages = _text(_output(tui)), str(tui.query_one('#notes', Collapsible).title), _messages(tui)
+            release.set()
+            await _settle(tui, pilot)
+            return output, title, messages
+
+    output, title, messages = asyncio.run(drive())
+
+    assert 'ACCOUNTS' in output
+    assert 'VALIDATION running…' in title
+    assert 'logged by the validation' not in messages
+
+
 def test_configured_theme_colors_the_cells(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'tui': {'theme': 'nord'}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'tui': {'theme': 'nord'}})
     _run(tui)
 
     assert tui.theme == 'nord'
@@ -460,11 +488,11 @@ def test_configured_theme_colors_the_cells(request: TopRequest) -> None:
 
 def test_unknown_theme_is_rejected(request: TopRequest) -> None:
     with pytest.raises(InputError, match='tui theme "bloomberg" not found'):
-        _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'tui': {'theme': 'bloomberg'}})
+        _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'tui': {'theme': 'bloomberg'}})
 
 
 def test_cleared_parameter_shows_the_default_then_in_use(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'tax': {'rate': 20.0}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'tax': {'rate': 20.0}})
 
     async def drive() -> tuple[str, dict[str, str]]:
         async with tui.run_test(size=(150, 44)) as pilot:
@@ -501,9 +529,9 @@ def test_untouched_parameter_does_not_rerun_a_command_with_a_preset_choice(tui: 
     runs: list[str] = []
     run_command = tui.run_command
 
-    def record(line: str) -> object:
+    def record(line: str, panel: object) -> object:
         runs.append(line)
-        return run_command(line)
+        return run_command(line, panel)
 
     monkeypatch.setattr(tui, 'run_command', record)
 
@@ -522,27 +550,13 @@ def test_untouched_parameter_does_not_rerun_a_command_with_a_preset_choice(tui: 
     assert runs[2:] == [runs[2]]  # only the share sale chosen by the row
 
 
-def test_tab_chosen_while_a_command_runs_is_not_selected(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> str:
-        async with tui.run_test(size=(150, 44)) as pilot:
-            await _settle(tui, pilot)
-            busy = tui.run_worker(asyncio.sleep(5))  # stands for a command still running
-            await pilot.click('#menu-1')
-            await pilot.pause()
-            menu = tui.query_one('#menu', Tabs)
-            busy.cancel()
-            return str(menu.query_one(f'#{menu.active}', Tab).label)
-
-    assert asyncio.run(drive()) == 'ACCT'
-
-
 def test_logged_warnings_are_shown_apart_from_the_output(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await pilot.press(*'validate --rule price-staleness', 'enter')
             await _settle(tui, pilot)
-            return _text(tui.query_one('#output')), _messages(tui)
+            return _text(_output(tui)), _messages(tui)
 
     output, messages = asyncio.run(drive())
 
@@ -551,22 +565,29 @@ def test_logged_warnings_are_shown_apart_from_the_output(tui: PortfolioTerminalA
 
 
 def test_messages_of_a_row_are_shown_once_it_is_highlighted(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 400.0}]}}}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 400.0}]}}}})
 
-    async def drive() -> tuple[list[str], str]:
+    async def drive() -> tuple[list[str], list[str], str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            table = tui.query('#output DataTable').first(DataTable)
+            table = _output(tui).query(DataTable).first(DataTable)
             markers = [str(table.get_row_at(i)[0]) for i in range(table.row_count)]
+            colored = _colored_cells(table)
+            assert _backgrounds(table) == {Color.parse(tui.get_css_variables()['error']).rich_color.name}
             table.focus()
-            table.move_cursor(row=next(i for i in range(table.row_count) if 'Tagesgeld' in str(table.get_row_at(i)[1])))
+            table.move_cursor(row=next(i for i in range(table.row_count) if 'Tagesgeld' in _row(table, i)))
             await pilot.pause()
-            return markers, str(tui.query_one('#detail', Static).render())
+            detail = str(table.border_subtitle)
+            table.move_cursor(row=table.row_count - 1)  # the total
+            await pilot.pause()
+            return markers, colored, detail, str(table.border_subtitle)
 
-    markers, detail = asyncio.run(drive())
+    markers, colored, detail, total_detail = asyncio.run(drive())
 
-    assert '●' in markers
-    assert 'ERR' in detail
+    assert '▌' in markers
+    assert sorted(colored) == sorted([format_money(2000.0, 'GBP'), format_money(500.0, 'EUR'), format_money(593.87, 'EUR')])  # the balances over the limit, each in the column of its currency
+    assert 'ERR' in detail and 'exceeds limit' in detail  # in the border of its table
+    assert 'ERR' not in total_detail
 
 
 def test_tab_restores_the_values_entered_last(tui: PortfolioTerminalApp) -> None:
@@ -584,6 +605,50 @@ def test_tab_restores_the_values_entered_last(tui: PortfolioTerminalApp) -> None
     assert asyncio.run(drive()) == 'view securities --in-stock'
 
 
+def test_values_entered_last_are_the_defaults_of_the_next_start(request: TopRequest) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+    _run(_tui(xml_file), *'SEC --in-stock', 'enter')
+
+    async def drive(keys: tuple[str, ...]) -> str:
+        tui = _tui(xml_file)
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press(*keys)
+            await _settle(tui, pilot)
+            return _line(tui)
+
+    assert asyncio.run(drive((*'SEC', 'enter'))) == 'view securities --in-stock'
+    assert asyncio.run(drive((*'SEC --inactive', 'enter'))) == 'view securities --inactive'
+
+
+def test_unreadable_saved_values_are_left_out(request: TopRequest, tmp_path: Path) -> None:
+    (tmp_path / 'pp-terminal').mkdir()
+    (tmp_path / 'pp-terminal' / 'tui.json').write_text('{"cut off', encoding='utf-8')
+
+    assert 'BALANCES ON ACTIVE ACCOUNTS' in _run(_tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'))
+
+
+def test_checked_values_are_colored_in_an_ansi_theme(request: TopRequest) -> None:
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml',
+               {'tui': {'theme': 'ansi-dark'}, 'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 400.0}]}}}})
+
+    async def drive() -> list[str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            return _colored_cells(_output(tui).query(DataTable).first(DataTable))
+
+    assert format_money(500.0, 'EUR') in asyncio.run(drive())
+
+
+def test_fields_of_the_start_are_chosen_from_the_list_once_listed(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> int:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            return len(tui.query('#parameters Button'))
+
+    assert asyncio.run(drive()) == 1
+
+
 def test_enter_on_a_withdrawal_plan_shows_its_outlook(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
@@ -591,7 +656,7 @@ def test_enter_on_a_withdrawal_plan_shows_its_outlook(tui: PortfolioTerminalApp)
             await pilot.press(*'PMT --return 3 --return 5 --end-date 2060-01-01 --tax-rate 25', 'enter')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, '5.00')
-            return _line(tui), _text(tui.query_one('#output'))
+            return _line(tui), _text(_output(tui))
 
     line, output = asyncio.run(drive())
 
@@ -601,7 +666,7 @@ def test_enter_on_a_withdrawal_plan_shows_its_outlook(tui: PortfolioTerminalApp)
 
 
 def test_chosen_fields_keep_their_order_and_are_quoted(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'view': {'securities': {'fields': ['shares', 'name']}}}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'view': {'securities': {'fields': ['shares', 'name']}}}})
 
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
@@ -620,7 +685,7 @@ def test_chosen_fields_keep_their_order_and_are_quoted(request: TopRequest) -> N
 
 
 def test_fields_configured_by_attribute_id_are_chosen_from_the_list(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml',
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml',
                {'commands': {'view': {'securities': {'fields': ['Name', 'c1c24e1e-0901-4cf1-a9af-9d13d50ef63e']}}}})
 
     async def drive() -> list[str]:
@@ -634,22 +699,195 @@ def test_fields_configured_by_attribute_id_are_chosen_from_the_list(request: Top
 
 
 def test_accounts_with_messages_on_the_first_row_are_shown(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 300.0}]}}}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 300.0}]}}}})
 
     assert 'BALANCES ON ACTIVE ACCOUNTS' in _run(tui)
 
 
 def test_markers_stay_on_their_rows_when_empty_rows_are_left_out(request: TopRequest) -> None:
-    tui = _tui(request.path.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'securities': {'rules': [{'type': 'cost-basis-limit', 'value': 1.0}]}}}})
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'securities': {'rules': [{'type': 'cost-basis-limit', 'value': 1.0}]}}}})
 
     async def drive() -> list[str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await pilot.press(*'SEC --inactive --fields Shares,Vap,Messages', 'enter')
             await _settle(tui, pilot)
-            table = tui.query('#output DataTable').first(DataTable)
-            return [' '.join(str(cell) for cell in table.get_row_at(i)) for i in range(table.row_count)]
+            table = _output(tui).query(DataTable).first(DataTable)
+            return [_row(table, i) for i in range(table.row_count)]
 
     rows = asyncio.run(drive())
 
-    assert any(row.startswith('● 20.0000') for row in rows)  # the one of Amazon, holding shares
+    assert any(row.startswith('▌ 20.0000') for row in rows)  # the one of Amazon, holding shares
+
+
+def test_only_the_checked_value_is_colored(request: TopRequest) -> None:
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'securities': {'rules': [
+        {'type': 'cost-basis-limit', 'value': 1.0, 'severity': 'warning'}]}}}})
+
+    async def drive() -> tuple[list[str], list[str]]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press(*'SEC --in-stock --fields Name,CostBasis,Messages', 'enter')
+            await _settle(tui, pilot)
+            table = _output(tui).query(DataTable).first(DataTable)
+            assert _backgrounds(table) == {Color.parse(tui.get_css_variables()['warning']).rich_color.name}
+            return _colored_cells(table), [str(table.get_row_at(i)[2]).strip() for i in range(table.row_count - 1)]  # without the total row
+
+    colored, cost_bases = asyncio.run(drive())
+
+    assert colored == cost_bases
+
+
+def test_enter_on_a_row_below_a_left_out_one_takes_its_own_account(request: TopRequest) -> None:
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'transaction_types.ids.xml')
+
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press(*'ACCT --inactive --fields AccountId,Balance', 'enter')  # leaves out the depot without a balance
+            await _settle(tui, pilot)
+            await _choose_row(tui, pilot, 'sign-account-uuid-001')
+            return _line(tui)
+
+    assert asyncio.run(drive()) == 'view cash-flows --account sign-account-uuid-001'
+
+
+def test_unwritable_state_does_not_stop_the_tui(request: TopRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    not_a_directory = tmp_path / 'state'
+    not_a_directory.write_text('', encoding='utf-8')
+    monkeypatch.setenv('XDG_STATE_HOME', str(not_a_directory))
+
+    assert 'BALANCES ON ACTIVE ACCOUNTS' in _run(_tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'))
+
+
+def test_outlook_of_a_withdrawal_plan_takes_neither_its_other_returns_nor_its_allowance(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press(*'PMT --return=3 --return=5 --allowance=200 --end-date 2060-01-01 --tax-rate 25', 'enter')
+            await _settle(tui, pilot)
+            await _choose_row(tui, pilot, '5.00')
+            return _line(tui)
+
+    assert asyncio.run(drive()) == 'simulate pmt-outlook --end-date 2060-01-01 --tax-rate 25 --return 5'
+
+
+def test_warnings_logged_by_the_validation_are_listed(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    def validate_accounts(*_: object) -> dict[str, object]:
+        logging.getLogger('pp_terminal.validation.rules').warning('"Tagesgeld" has invalid date value: someday')
+        return {}
+
+    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            return _text(tui.query_one('#validation'))
+
+    lines = asyncio.run(drive()).splitlines()
+
+    assert any(line.startswith('WARN') and line.endswith('"Tagesgeld" has invalid date value: someday') for line in lines)
+
+
+def test_switched_theme_colors_the_cells_already_shown(request: TopRequest) -> None:
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'commands': {'validate': {'accounts': {'rules': [{'type': 'balance-limit', 'value': 400.0}]}}}})
+
+    async def drive() -> tuple[set[str], str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            for theme in ('nord', 'gruvbox'):
+                tui.theme = theme
+                await pilot.pause()
+            error = tui.get_css_variables()['error']
+            return _backgrounds(_output(tui).query(DataTable).first(DataTable)), error, str(tui.console.get_style('negative'))
+
+    backgrounds, error, negative = asyncio.run(drive())
+
+    assert backgrounds == {Color.parse(error).rich_color.name}
+    assert negative == error.lower()
+
+
+def test_title_shows_the_version(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            return str(tui.query_one('#title', Static).render())
+
+    assert asyncio.run(drive()).startswith(f'PP-TERMINAL {__version__} │ kommer.ids.xml')
+
+
+def test_function_key_shows_and_hides_the_keys(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> list[int]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            shown = []
+            for _ in range(2):
+                await pilot.press('f1')
+                await pilot.pause()
+                shown.append(len(tui.screen.query('HelpPanel')))
+            return shown
+
+    assert asyncio.run(drive()) == [1, 0]
+
+
+def test_failing_validation_is_listed_instead_of_closing_the_tui(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    def validate_accounts(*_: object) -> dict[str, object]:
+        raise InputError('broken rule')
+
+    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+
+    async def drive() -> tuple[bool, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            return tui.is_running, _text(tui.query_one('#validation'))
+
+    is_running, validation = asyncio.run(drive())
+
+    assert is_running
+    assert 'ERR' in validation and 'broken rule' in validation
+
+
+def test_failing_field_list_does_not_close_the_tui(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    def prepare_accounts_df(*_: object, **__: object) -> None:
+        raise InputError('broken accounts')
+
+    monkeypatch.setattr('pp_terminal.commands.view_accounts.prepare_accounts_df', prepare_accounts_df)
+
+    async def drive() -> bool:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            return tui.is_running
+
+    assert asyncio.run(drive())
+
+
+def test_enter_on_a_row_drills_down_from_the_command_shown_not_the_one_queued(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            setattr(_output(tui), 'line', 'view securities "unbalanced')  # queued while another panel runs, the accounts are still shown
+            await _choose_row(tui, pilot, 'Tagesgeld')
+            return _text(_output(tui))
+
+    assert 'CASH FLOWS' in asyncio.run(drive())
+
+
+def test_vap_of_a_security_with_deviating_paid_tax_is_colored(request: TopRequest, tmp_path: Path) -> None:
+    csv_file = tmp_path / 'paid_taxes.csv'
+    csv_file.write_text('isin;year;deemed_income\nUS0231351067;2024;2.4033779\n', encoding='utf-8')  # only Amazon matches
+    tui = _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', {'tax': {'files': [str(csv_file)]}, 'commands': {'validate': {'securities': {'rules': [
+        {'type': 'paid-tax-validation', 'severity': 'warning', 'tolerance': 0.001}]}}}})
+
+    async def drive() -> tuple[list[str], list[str]]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press(*'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375 --exempt-rate 0 --allowance 0', 'enter')
+            await _settle(tui, pilot)
+            table = _output(tui).query(DataTable).first(DataTable)
+            return [cell.split()[-1] for cell in _colored_cells(table)], [_row(table, i) for i in range(table.row_count)]
+
+    colored, rows = asyncio.run(drive())
+
+    marked = [row for row in rows if row.startswith('▌')]
+    assert len(marked) == len(rows) - 3  # not Amazon, the total and the account balance
+    assert colored == [row.split()[-1] for row in marked]  # the Vorabpauschale of the security

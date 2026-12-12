@@ -66,6 +66,12 @@ class TransactionType(Enum):
     TAX_REFUND = "TAX_REFUND"
 
 
+class PriceFreshness(Enum):
+    CURRENT = 'current'  # of the last trading day
+    RECENT = 'recent'  # of the last week
+    OUTDATED = 'outdated'
+
+
 class AccountType(Enum):
     SECURITIES = "portfolio"
     DEPOSIT = "account"

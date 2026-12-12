@@ -37,6 +37,7 @@ from pp_terminal.output.table_decorator import TableOptions, attribute_value_for
 from pp_terminal.commands.message_column import messages_renderer
 from pp_terminal.validation.engine import validate_accounts
 from pp_terminal.utils.config import Config, ConfigModel, command_config
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -140,8 +141,10 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
     df = pd.concat([df1, df2])
 
     validation_results = validate_accounts(portfolio, snapshot, config)
-    account_ids = df.index.get_level_values('accountId')
-    df['messages'] = account_ids.map(messages_renderer(validation_results, output))
+    render = messages_renderer(validation_results, output)
+    attribute_columns = {uuid: attribute.column for uuid, attribute in portfolio.account_attributes.items()}
+    df['messages'] = [render(account_id, {**attribute_columns, 'balance': currency})
+                      for account_id, currency in zip(df.index.get_level_values('accountId'), df.index.get_level_values('currency'))]
 
     # currency exists both as index level (from balances) and column (from accounts); drop the column
     if 'currency' in df.columns:
@@ -160,6 +163,7 @@ def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: st
 
 
 @app.command(name="accounts")
+@command_metadata(mnemonic='ACCT', title='Accounts', menu_position=0, available_fields=available_fields)
 def print_accounts(  # pylint: disable=too-many-locals
     ctx: typer.Context,
     type: AccountType | None = None,  # pylint: disable=redefined-builtin

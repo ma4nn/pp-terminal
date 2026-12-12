@@ -103,13 +103,13 @@ def _sell_lots(rows: list[dict[str, Any]]) -> pd.DataFrame:
 def test_summarize_sell_plan_aggregates_lots_per_security() -> None:
     lots = _sell_lots([
         {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0,
-         'salePrice': 120.0, 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
+         'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
          'deemedIncome': 1.0, 'taxableGain': 79.0, 'totalTax': 20.0, 'netProceeds': 460.0},
         {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 6.0, 'purchasePrice': 110.0,
-         'salePrice': 120.0, 'costBasis': 660.0, 'fees': 3.0, 'grossProceeds': 720.0, 'capitalGain': 60.0,
+         'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 660.0, 'fees': 3.0, 'grossProceeds': 720.0, 'capitalGain': 60.0,
          'deemedIncome': 2.0, 'taxableGain': 58.0, 'totalTax': 15.0, 'netProceeds': 705.0},
         {'securityName': 'ETF B', 'isin': 'W2', 'account': 'Depot', 'currency': 'EUR', 'shares': 5.0, 'purchasePrice': 50.0,
-         'salePrice': 55.0, 'costBasis': 250.0, 'fees': 1.0, 'grossProceeds': 275.0, 'capitalGain': 25.0,
+         'salePrice': 55.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 250.0, 'fees': 1.0, 'grossProceeds': 275.0, 'capitalGain': 25.0,
          'deemedIncome': 0.0, 'taxableGain': 25.0, 'totalTax': 6.0, 'netProceeds': 269.0},
     ])
 
@@ -121,6 +121,7 @@ def test_summarize_sell_plan_aggregates_lots_per_security() -> None:
     assert etf_a['netProceeds'] == pytest.approx(1165.0)            # 460 + 705 summed
     assert etf_a['totalTax'] == pytest.approx(35.0)
     assert etf_a['salePrice'] == pytest.approx(120.0)              # constant across lots
+    assert etf_a['salePriceDate'] == pd.Timestamp('2025-01-20')
     assert etf_a['purchasePrice'] == pytest.approx(106.0)          # (4*100 + 6*110) / 10 weighted
 
 
@@ -128,10 +129,10 @@ def test_summarize_sell_plan_splits_same_security_across_accounts() -> None:
     """The same security held in two depots yields two order tickets, not one merged row."""
     lots = _sell_lots([
         {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0,
-         'salePrice': 120.0, 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
+         'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
          'deemedIncome': 1.0, 'taxableGain': 79.0, 'totalTax': 20.0, 'netProceeds': 460.0},
         {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Zweitdepot', 'currency': 'EUR', 'shares': 6.0, 'purchasePrice': 110.0,
-         'salePrice': 120.0, 'costBasis': 660.0, 'fees': 3.0, 'grossProceeds': 720.0, 'capitalGain': 60.0,
+         'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 660.0, 'fees': 3.0, 'grossProceeds': 720.0, 'capitalGain': 60.0,
          'deemedIncome': 2.0, 'taxableGain': 58.0, 'totalTax': 15.0, 'netProceeds': 705.0},
     ])
 
@@ -146,11 +147,11 @@ def test_summarize_sell_plan_carries_asset_class_when_present() -> None:
     """With --preserve-allocation the lots carry an assetClass; it must lead the plan and cluster securities."""
     lots = _sell_lots([
         {'assetClass': 'Equity', 'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR',
-         'shares': 4.0, 'purchasePrice': 100.0, 'salePrice': 120.0, 'costBasis': 400.0, 'fees': 2.0,
+         'shares': 4.0, 'purchasePrice': 100.0, 'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0, 'fees': 2.0,
          'grossProceeds': 480.0, 'capitalGain': 80.0, 'deemedIncome': 1.0, 'taxableGain': 79.0,
          'totalTax': 20.0, 'netProceeds': 460.0},
         {'assetClass': 'Equity', 'securityName': 'ETF B', 'isin': 'W2', 'account': 'Depot', 'currency': 'EUR',
-         'shares': 5.0, 'purchasePrice': 50.0, 'salePrice': 55.0, 'costBasis': 250.0, 'fees': 1.0,
+         'shares': 5.0, 'purchasePrice': 50.0, 'salePrice': 55.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 250.0, 'fees': 1.0,
          'grossProceeds': 275.0, 'capitalGain': 25.0, 'deemedIncome': 0.0, 'taxableGain': 25.0,
          'totalTax': 6.0, 'netProceeds': 269.0},
     ])
@@ -166,15 +167,15 @@ def test_summarize_sell_plan_carries_class_share_without_summing_it() -> None:
     """classShare is a per-class weight; the plan must keep it constant per class, not sum it across securities."""
     lots = _sell_lots([
         {'assetClass': 'Equity', 'classShare': 0.6, 'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot',
-         'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0, 'salePrice': 120.0, 'costBasis': 400.0,
+         'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0, 'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0,
          'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0, 'deemedIncome': 1.0, 'taxableGain': 79.0,
          'totalTax': 20.0, 'netProceeds': 460.0},
         {'assetClass': 'Equity', 'classShare': 0.6, 'securityName': 'ETF B', 'isin': 'W2', 'account': 'Depot',
-         'currency': 'EUR', 'shares': 5.0, 'purchasePrice': 50.0, 'salePrice': 55.0, 'costBasis': 250.0,
+         'currency': 'EUR', 'shares': 5.0, 'purchasePrice': 50.0, 'salePrice': 55.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 250.0,
          'fees': 1.0, 'grossProceeds': 275.0, 'capitalGain': 25.0, 'deemedIncome': 0.0, 'taxableGain': 25.0,
          'totalTax': 6.0, 'netProceeds': 269.0},
         {'assetClass': 'Bonds', 'classShare': 0.4, 'securityName': 'ETF C', 'isin': 'W3', 'account': 'Depot',
-         'currency': 'EUR', 'shares': 3.0, 'purchasePrice': 30.0, 'salePrice': 33.0, 'costBasis': 90.0,
+         'currency': 'EUR', 'shares': 3.0, 'purchasePrice': 30.0, 'salePrice': 33.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 90.0,
          'fees': 0.5, 'grossProceeds': 99.0, 'capitalGain': 9.0, 'deemedIncome': 0.0, 'taxableGain': 9.0,
          'totalTax': 2.0, 'netProceeds': 97.0},
     ])
@@ -189,10 +190,10 @@ def test_summarize_sell_plan_keeps_securities_without_isin() -> None:
     """A security without an ISIN (e.g. crypto) must not be dropped, or the plan total under-reports."""
     lots = _sell_lots([
         {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0,
-         'salePrice': 120.0, 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
+         'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
          'deemedIncome': 1.0, 'taxableGain': 79.0, 'totalTax': 20.0, 'netProceeds': 460.0},
         {'securityName': 'Bitcoin', 'isin': None, 'account': 'Krypto', 'currency': 'EUR', 'shares': 0.5, 'purchasePrice': 20000.0,
-         'salePrice': 30000.0, 'costBasis': 10000.0, 'fees': 0.0, 'grossProceeds': 15000.0, 'capitalGain': 5000.0,
+         'salePrice': 30000.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 10000.0, 'fees': 0.0, 'grossProceeds': 15000.0, 'capitalGain': 5000.0,
          'deemedIncome': 0.0, 'taxableGain': 5000.0, 'totalTax': 1300.0, 'netProceeds': 13700.0},
     ])
 
@@ -205,10 +206,10 @@ def test_summarize_sell_plan_keeps_securities_without_isin() -> None:
 def test_summarize_sell_plan_preserves_total_proceeds() -> None:
     lots = _sell_lots([
         {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0,
-         'salePrice': 120.0, 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
+         'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0, 'capitalGain': 80.0,
          'deemedIncome': 1.0, 'taxableGain': 79.0, 'totalTax': 20.0, 'netProceeds': 460.0},
         {'securityName': 'ETF B', 'isin': 'W2', 'account': 'Depot', 'currency': 'EUR', 'shares': 5.0, 'purchasePrice': 50.0,
-         'salePrice': 55.0, 'costBasis': 250.0, 'fees': 1.0, 'grossProceeds': 275.0, 'capitalGain': 25.0,
+         'salePrice': 55.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 250.0, 'fees': 1.0, 'grossProceeds': 275.0, 'capitalGain': 25.0,
          'deemedIncome': 0.0, 'taxableGain': 25.0, 'totalTax': 6.0, 'netProceeds': 269.0},
     ])
 
@@ -250,6 +251,24 @@ def test_prepare_share_sell_df_target_gross_reaches_requested_proceeds(portfolio
     result = prepare_share_sell_df(portfolio, empty_config(), datetime(2025, 1, 1), 26.375, target_gross=4000.0)
 
     assert result['grossProceeds'].sum() == pytest.approx(4000.0, abs=0.5)
+
+
+def _priced_portfolio(portfolio_with_purchases: Portfolio) -> Portfolio:
+    prices = pd.DataFrame([[datetime(2024, 12, 31), 'sec-1', 200.0]], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    return Portfolio(accounts=portfolio_with_purchases.securities_accounts, transactions=portfolio_with_purchases.securities_account_transactions,
+                     securities=portfolio_with_purchases.securities, prices=prices)
+
+
+def test_sale_at_the_latest_price_carries_its_date(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375)
+
+    assert set(result['salePriceDate']) == {pd.Timestamp(2024, 12, 31)}
+
+
+def test_sale_at_a_given_price_has_no_date(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375, security_id='sec-1', price=210.0)
+
+    assert result['salePriceDate'].isna().all()
 
 
 def test_multi_category_warning_only_covers_held_securities(warning_log: pytest.LogCaptureFixture) -> None:

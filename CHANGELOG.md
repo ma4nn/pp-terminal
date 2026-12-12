@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Started without a command, an interactive terminal user interface (TUI) opens: menu, GO command line, parameter forms,
+  side-by-side panels, drill-down into a row and highlighted validation results
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
+- A colored dot after the latest price in `view securities` and `simulate share-sell` shows whether the price is
+  up-to-date; the CSV and JSON output contain the price date (`latestPriceDate`, `salePriceDate`) instead
+- `simulate vap` shows the violations of the `paid-tax-validation` rule for the year shown in a `messages` column
 
 ### Changed
 

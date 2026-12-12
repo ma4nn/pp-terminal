@@ -17,6 +17,8 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from typing import cast
+
 import pandas as pd
 import pandera.pandas as pa
 from pandera.errors import SchemaError
@@ -64,6 +66,9 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
                 self._transactions = TransactionSchema.validate(transactions)
             except SchemaError as e:
                 raise InputError(f'transactions schema invalid: {e}') from e
+        # the portfolio never changes, so these are split off once
+        self._securities_account_transactions = self._transactions_of(AccountType.SECURITIES)
+        self._deposit_account_transactions = self._transactions_of(AccountType.DEPOSIT)
 
         if prices is not None:
             try:
@@ -83,13 +88,16 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     def deposit_accounts(self) -> DataFrame[AccountSchema]:
         return AccountSchema.validate(self._accounts[self._accounts['type'] == AccountType.DEPOSIT.value])
 
+    def _transactions_of(self, account_type: AccountType) -> DataFrame[TransactionSchema]:
+        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == account_type.value].sort_values(by=['date']))
+
     @property
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:
-        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == AccountType.SECURITIES.value].sort_values(by=['date']))
+        return cast(DataFrame[TransactionSchema], self._securities_account_transactions.copy())
 
     @property
     def deposit_account_transactions(self) -> DataFrame[TransactionSchema]:
-        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == AccountType.DEPOSIT.value].sort_values(by=['date']))
+        return cast(DataFrame[TransactionSchema], self._deposit_account_transactions.copy())
 
     @property
     @pa.check_types

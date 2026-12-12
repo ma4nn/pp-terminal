@@ -19,6 +19,8 @@
 
 import typer
 
+from pp_terminal.commands.metadata import command_metadata
+
 app = typer.Typer()
 
 # Lines with a commented-out setting start with "#" directly (e.g. "#rate = 26.375"),
@@ -141,6 +143,7 @@ CONFIG_TEMPLATE = """\
 
 
 @app.command(name="init")
+@command_metadata(is_in_menu=False)
 def init_config() -> None:
     """
     Print a sample configuration file with every option commented out.

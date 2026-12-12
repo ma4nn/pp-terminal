@@ -34,6 +34,8 @@ log = logging.getLogger(__name__)
 class VapLiquidityRule(ValidationRule):
     """Validates that deposit account has sufficient balance to cover VAP liability."""
 
+    column = 'balance'
+
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=too-many-locals
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):

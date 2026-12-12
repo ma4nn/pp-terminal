@@ -59,9 +59,10 @@ Started without a command, _pp-terminal_ opens an interactive terminal user inte
 pp-terminal --file depot.xml
 ```
 - **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field.
-- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration.
-- **Drill down:** press Enter on a row, e.g. a security leads to its share sale simulation, a withdrawal plan to its outlook.
-- **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom.
+- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values entered last per command and the open panels are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
+- **Compare in panels:** `F6` splits off a new panel with the current command, up to four. Each panel keeps its own command line and is updated live, e.g. withdrawal plans with different end dates side by side.
+- **Drill down:** press Enter on a row, e.g. a security leads to its share sale simulation, a withdrawal plan to its outlook. With several panels, the result opens in the next panel, so the row you chose stays in view.
+- **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
 
 The colors follow a [Textual theme](https://textual.textualize.io/guide/design/#themes), switch it with `ctrl+p` or in the configuration file:
 ```toml
@@ -93,6 +94,11 @@ pp-terminal mcp
 The displayed columns are configurable via `[commands.view.accounts]` / `[commands.view.securities]` in the
 [configuration file](#configuration-file) — run `pp-terminal init` for the field reference, and call a command with
 `--fields=xx` to list all available fields.
+
+A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
+counted in trading days (Monday to Friday, without public holidays) before the reporting date:
+green for the last trading day, yellow for the last week and red for older prices. In the CSV and JSON output, the
+price date is given instead (`latestPriceDate` / `salePriceDate`).
 
 ### Simulate Scenarios
 
@@ -320,6 +326,22 @@ For more sophisticated samples take a look at the packaged commands in the `pp_t
 e.g. a good starting point is [view_accounts.py](https://github.com/ma4nn/pp-terminal/blob/master/pp_terminal/commands/view_accounts.py).
 
 The commands must be grouped by action, e.g. `view accounts` or `simulate share-sell`.
+
+Every command is available in the [TUI](#terminal-user-interface-tui) as well, without any extra code. How it appears there
+is up to the command, declared with `command_metadata` (all arguments optional):
+
+```python
+from pp_terminal.commands.metadata import command_metadata
+
+@app.command(name="safe-withdrawal")
+@command_metadata(mnemonic='SWR', title='Safe withdrawal rate')
+def simulate_safe_withdrawal(ctx: typer.Context) -> None:
+    ...
+```
+Without a mnemonic, the tab is named after the command; `is_in_menu=False` leaves it out of the menu (it can still be typed
+into the GO field), and `available_fields` lists the choices of a `--fields` option. With `drill_down`, the command opens
+when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id` and the source command line) and
+returns the arguments to run with, or `None` if the row is none of its business.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

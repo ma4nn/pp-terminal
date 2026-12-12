@@ -43,6 +43,7 @@ from pp_terminal.output.table_decorator import TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer, format_money
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
+from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -181,7 +182,17 @@ def _print_comparison(output: OutputStrategy, comparison: pd.DataFrame, title: s
         ))
 
 
+def _drill_down(drill_down: DrillDown) -> list[str] | None:
+    assumed_return = drill_down.row.get('assumedReturn')
+    if drill_down.source_path != 'simulate pmt' or pd.isna(assumed_return):
+        return None
+
+    # the plan's allowance is this year's rest, the outlook's one per year
+    return [*drill_down.source_args_without('--return', '--allowance'), '--return', f'{assumed_return:g}']
+
+
 @app.command(name="pmt-outlook")
+@command_metadata(mnemonic='OUTL', title='Withdrawal outlook', menu_position=8, drill_down=_drill_down)
 def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
         assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Annual real return in percent the withdrawal plan assumes; repeat the option to compare several plans (defaults to config)")] = None,

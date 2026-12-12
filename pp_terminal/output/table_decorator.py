@@ -30,7 +30,7 @@ from rich.text import Text
 
 from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.utils.helper import format_money, format_shares, format_percent
-from pp_terminal.domain.schemas import Attribute, Money
+from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
 
 TOTAL_LABEL = 'TOTAL'
 
@@ -81,7 +81,7 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
         formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
         return colorize(formatted, 'negative') if round(value, 2) < 0 else formatted
 
-    return str(value)
+    return '' if value is pd.NaT else str(value)
 
 
 def percent_attribute_columns(attributes: dict[str, Attribute]) -> tuple[str, ...]:
@@ -97,6 +97,16 @@ def attribute_value_formatter(attributes: dict[str, Attribute]) -> Callable[[Any
         return format_value(value, column_name, row, converters)
 
     return formatter
+
+
+def price_freshness_formatter(formatter: Callable[[Any, str, pd.Series], str], freshness: dict[str, pd.Series]) -> Callable[[Any, str, pd.Series], str]:
+    """Marks the prices of the columns given, by the freshness per row label."""
+    def format_with_freshness(value: Any, column_name: str, row: pd.Series) -> str:
+        formatted = formatter(value, column_name, row)
+        state = freshness[column_name].get(row.name) if column_name in freshness and pd.notna(value) else None
+        return f'{formatted} {colorize("●", f"price.{state.value}")}' if isinstance(state, PriceFreshness) else formatted
+
+    return format_with_freshness
 
 
 @dataclass

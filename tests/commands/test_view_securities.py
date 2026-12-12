@@ -18,6 +18,7 @@
 """
 # pylint: disable=duplicate-code
 
+import json
 from datetime import datetime
 from unittest.mock import Mock
 
@@ -27,7 +28,7 @@ from typer import Context
 
 from pp_terminal.commands.view_securities import print_securities
 from pp_terminal.utils.config import empty_config
-from pp_terminal.output.strategy import RichOutputStrategy
+from pp_terminal.output.strategy import JsonOutputStrategy, RichOutputStrategy
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
@@ -261,3 +262,36 @@ def test_is_retired_column_dropped_when_requested_with_different_casing(retired_
 
     assert 'Legacy' in output
     assert 'RETIRED' not in output
+
+
+def _print_prices(portfolio: Portfolio, output: RichOutputStrategy | JsonOutputStrategy, by: datetime, fields: str = 'Name,LatestPrice') -> None:
+    ctx = Context(Mock())
+    ctx.obj = Mock()
+    ctx.obj.portfolio = portfolio
+    ctx.obj.output = output
+    ctx.obj.config = empty_config()
+    print_securities(ctx, by=by, fields=fields)
+
+
+def test_latest_price_is_marked_with_its_freshness_instead_of_its_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1))
+
+    output = capsys.readouterr().out
+
+    assert output.count('●') == 3
+    assert 'PRICE DATE' not in output
+
+
+def test_latest_price_date_is_shown_when_asked_for(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1), 'Name,LatestPrice,LatestPriceDate')
+
+    assert 'LATEST PRICE DATE' in capsys.readouterr().out
+
+
+def test_latest_price_comes_with_its_date_in_json(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1))
+
+    records = json.loads(capsys.readouterr().out)
+
+    assert list(records[0]) == ['currency', 'name', 'latestPrice', 'latestPriceDate']
+    assert {pd.to_datetime(record['latestPriceDate'], unit='ms') for record in records} == {pd.Timestamp(2024, 12, 31)}

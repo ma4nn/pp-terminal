@@ -32,6 +32,7 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import Console, OutputStrategy
 from pp_terminal.output.table_decorator import TableOptions
 from pp_terminal.utils.helper import footer
+from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -88,7 +89,13 @@ def prepare_cash_flows_df(
     return CashFlowResultSchema.validate(result.reset_index(names='currency'))
 
 
+def _drill_down(drill_down: DrillDown) -> list[str] | None:
+    is_deposit_account = drill_down.account_id in drill_down.portfolio.deposit_accounts.index
+    return ['--account', str(drill_down.account_id)] if is_deposit_account else None
+
+
 @app.command(name="cash-flows")
+@command_metadata(mnemonic='CASH', title='Cash flows', menu_position=2, drill_down=_drill_down)
 def print_cash_flows(
         ctx: typer.Context,
         account: Annotated[str | None, typer.Option(help="Restrict to one deposit account, given as its ID or name")] = None,

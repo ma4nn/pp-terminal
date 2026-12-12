@@ -50,9 +50,13 @@ class PaidTaxValidationRule(ValidationRule):
     def provide_context(cls, portfolio: Portfolio, snapshot: PortfolioSnapshot, config: Config) -> dict[str, Any]:
         tax_files = config.tax.files
         tax_csv_data: DataFrame[TaxPaidSchema] | None = load_prepaid_tax_data(tax_files, portfolio) if tax_files else None
+        if tax_csv_data is None or tax_csv_data.empty:
+            return {'tax_csv_data': tax_csv_data}
 
         return {
             'deemed_income_by_year': cls._calculate_deemed_income_since(portfolio),
+            'shares_by_year': {year: PortfolioSnapshot(portfolio, datetime(year, 12, 31)).shares.groupby(level='securityId').sum()
+                               for year in range(_START_YEAR, datetime.now().year)},
             'tax_csv_data': tax_csv_data,
             'exempt_rate_attr_uuid': config.tax.exemption_rate_attribute,
         }
@@ -98,15 +102,16 @@ class PaidTaxValidationRule(ValidationRule):
             return False, None
 
         mismatches = []
-        current_year = datetime.now().year
+        shares_by_year: dict[int, pd.Series] = context['shares_by_year']  # of the past years, the current one is not taxed yet
 
-        for year in range(_START_YEAR, current_year):  # exclude current year
+        for year in context.get('years', shares_by_year):
+            if year not in shares_by_year:
+                continue
+
             calculated_value = deemed_income_by_year.get(year, {}).get(entity_id, 0.0)
-            snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
-            shares = snapshot_end.shares.groupby(level='securityId').sum().to_dict()
 
             # only respect if in portfolio
-            if entity_id not in shares or shares[entity_id] <= 0:
+            if entity_id not in shares_by_year[year]:
                 continue
 
             if (year, entity_id) in tax_csv_data.index:

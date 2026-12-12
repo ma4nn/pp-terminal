@@ -136,18 +136,8 @@ def validate_securities(
     rules = [rule for rule in create_built_in_securities_rules() if rule.rule_type not in configured_types] + user_rules
     rules = _filter_rules(rules, rule_types)
 
-    latest_prices = portfolio.prices.groupby(['securityId']).tail(1)
-
-    securities_with_prices = pd.merge(
-        portfolio.securities,
-        latest_prices.reset_index()[['securityId', 'date', 'price']],
-        left_index=True,
-        right_on='securityId',
-        how='left',
-        validate='one_to_one'
-    ).set_index('securityId')
-
-    securities_with_prices = securities_with_prices.pipe(filter_not_retired)
+    latest_prices = pd.DataFrame({'date': snapshot.latest_price_dates, 'price': snapshot.latest_prices})
+    securities_with_prices = portfolio.securities.join(latest_prices, how='left', validate='one_to_one').pipe(filter_not_retired)
 
     base_context = {
         'portfolio': portfolio,

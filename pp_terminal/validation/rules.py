@@ -67,7 +67,7 @@ class ValidateConfig(ConfigModel):
 class BalanceLimitRule(ValidationRule):
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         limit = self._get_value(entity)
@@ -82,7 +82,7 @@ class BalanceLimitRule(ValidationRule):
 class DatePassedRule(ValidationRule):
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         date_value = self._get_value(entity)
@@ -102,8 +102,7 @@ class DatePassedRule(ValidationRule):
         if portfolio is not None:
             attribute_name = portfolio.all_attributes.get(self._value, attribute_name)
 
-        current_date = datetime.now()
-        if date_value < current_date:
+        if date_value < context['snapshot'].date:
             message = f'{attribute_name} has passed {date_value.strftime("%Y-%m-%d")}'
             return self.is_error(), message
         return False, None
@@ -112,7 +111,7 @@ class DatePassedRule(ValidationRule):
 class PriceStalenessRule(ValidationRule):
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         max_days = self._get_value(entity)
@@ -122,8 +121,7 @@ class PriceStalenessRule(ValidationRule):
             message = 'no price data'
             return self.is_error(), message
 
-        current_date = datetime.now()
-        days_old = (current_date - latest_price_date).days
+        days_old = (context['snapshot'].date - latest_price_date).days
 
         if days_old > max_days:
             message = f'price is {days_old} days old (latest: {latest_price_date.strftime("%Y-%m-%d")})'
@@ -134,7 +132,7 @@ class PriceStalenessRule(ValidationRule):
 class PriceLimitRule(ValidationRule):
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         limit = self._get_value(entity)
@@ -153,7 +151,7 @@ class PriceLimitRule(ValidationRule):
 class CostBasisLimitRule(ValidationRule):
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         limit = self._get_value(entity)
@@ -188,7 +186,7 @@ class NegativeShareBalanceRule(ValidationRule):
 
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         balances = context['negative_share_balances']

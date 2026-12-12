@@ -21,6 +21,8 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
+from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.validation.rules import (
     BalanceLimitRule,
     DatePassedRule,
@@ -28,6 +30,12 @@ from pp_terminal.validation.rules import (
     PriceStalenessRule,
     get_applicable_rules
 )
+
+SNAPSHOT_DATE = datetime(2025, 3, 31)
+
+
+def _snapshot_context() -> dict[str, PortfolioSnapshot]:
+    return {'snapshot': PortfolioSnapshot(Portfolio(), SNAPSHOT_DATE)}
 
 
 def test_empty_rules_list() -> None:
@@ -232,10 +240,19 @@ def test_date_passed_future_date_passes() -> None:
     attr_uuid = 'custom-attr-date'
     rule = DatePassedRule(rule_type='date-passed-from-attribute', value=attr_uuid, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Entity 1', attr_uuid: datetime(2100, 1, 1)}), 'sec-1', {})
+    is_error, message = rule.validate(pd.Series({'name': 'Entity 1', attr_uuid: datetime(2100, 1, 1)}), 'sec-1', _snapshot_context())
 
     assert is_error is False
     assert message is None
+
+
+def test_date_passed_counts_from_the_snapshot_date() -> None:
+    attr_uuid = 'custom-attr-date'
+    rule = DatePassedRule(rule_type='date-passed-from-attribute', value=attr_uuid, severity='error', applies_to=None)
+    entity = pd.Series({'name': 'Entity 1', attr_uuid: datetime(2025, 6, 30)})
+
+    assert rule.validate(entity, 'sec-1', _snapshot_context()) == (False, None)  # passed today, but not as of the snapshot
+    assert rule.validate(entity, 'sec-1', {'snapshot': PortfolioSnapshot(Portfolio(), datetime(2025, 7, 1))}) == (True, 'date attribute has passed 2025-06-30')
 
 
 def test_date_passed_na_value_passes() -> None:
@@ -251,7 +268,7 @@ def test_date_passed_na_value_passes() -> None:
 def test_price_staleness_fresh_price_passes() -> None:
     rule = PriceStalenessRule(rule_type='price-staleness', value=30, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': datetime.now() - timedelta(days=1)}), 'sec-1', {})
+    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': SNAPSHOT_DATE - timedelta(days=1)}), 'sec-1', _snapshot_context())
 
     assert is_error is False
     assert message is None
@@ -260,7 +277,7 @@ def test_price_staleness_fresh_price_passes() -> None:
 def test_price_staleness_stale_price_fails() -> None:
     rule = PriceStalenessRule(rule_type='price-staleness', value=30, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': datetime.now() - timedelta(days=100)}), 'sec-1', {})
+    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': SNAPSHOT_DATE - timedelta(days=100)}), 'sec-1', _snapshot_context())
 
     assert is_error is True
     assert message is not None
@@ -270,7 +287,7 @@ def test_price_staleness_stale_price_fails() -> None:
 def test_price_staleness_missing_price_fails() -> None:
     rule = PriceStalenessRule(rule_type='price-staleness', value=30, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': pd.NaT}), 'sec-1', {})
+    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': pd.NaT}), 'sec-1', _snapshot_context())
 
     assert is_error is True
     assert message == 'no price data'

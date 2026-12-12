@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
+- A colored dot after the latest price in `view securities` and `simulate share-sell` shows whether the price is
+  up-to-date; the CSV and JSON output contain the price date (`latestPriceDate`, `salePriceDate`) instead
 
 ### Changed
 

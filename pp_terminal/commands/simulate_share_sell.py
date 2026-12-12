@@ -43,7 +43,8 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.schemas import Percent, Money, TaxPaidSchema
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.domain.price_freshness import price_freshness
+from pp_terminal.output.table_decorator import TableOptions, format_value, price_freshness_formatter
 
 app = typer.Typer()
 console = Console()
@@ -55,18 +56,18 @@ class ShareSellConfig(ConfigModel):
 
 
 _RESULT_COLUMNS = ['securityName', 'isin', 'account', 'date', 'shares', 'currency', 'purchasePrice', 'costBasis',
-                   'fees', 'salePrice', 'grossProceeds', 'capitalGain', 'deemedIncome',
+                   'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
                    'taxableGain', 'totalTax', 'netProceeds']
 
 _PLAN_GROUP = ['securityName', 'isin', 'account', 'currency']
 _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
                      'taxableGain', 'totalTax', 'netProceeds']
 _PLAN_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'purchasePrice', 'costBasis',
-                 'fees', 'salePrice', 'grossProceeds', 'capitalGain', 'deemedIncome',
+                 'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
                  'taxableGain', 'totalTax', 'netProceeds']
 
 # lean plan for the CLI: identity + order + gain/tax outcome; the cost-basis/tax mechanics stay in the per-lot detail
-_PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'salePrice',
+_PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'salePrice', 'salePriceDate',
                          'grossProceeds', 'capitalGain', 'totalTax', 'netProceeds']
 
 
@@ -77,7 +78,7 @@ def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
     group = ['assetClass', *_PLAN_GROUP] if with_class else _PLAN_GROUP
     columns = ['assetClass', *_PLAN_COLUMNS] if with_class else list(_PLAN_COLUMNS)
     aggregations: dict[str, str] = {column: 'sum' for column in _PLAN_SUM_COLUMNS}
-    aggregations['salePrice'] = 'first'  # constant across a security's lots
+    aggregations['salePrice'] = aggregations['salePriceDate'] = 'first'  # constant across a security's lots
     if with_share:
         aggregations['classShare'] = 'first'  # constant across an asset class
         columns = [*columns, 'classShare']
@@ -180,6 +181,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     result['securityName'] = result['securityId'].map(security_info['name'])
     result['isin'] = result['securityId'].map(security_info['isin'])
     result['account'] = result['accountId'].map(portfolio.securities_accounts['name']).fillna(result['accountId'])
+    result['salePriceDate'] = pd.NaT if price else result['securityId'].map(snapshot.latest_price_dates)  # a given price has no date
 
     columns, sort_keys = _RESULT_COLUMNS, ['securityName', 'date']
     if taxonomy:
@@ -333,10 +335,12 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         result = result[lead + _PLAN_DISPLAY_COLUMNS + trail]
 
     title = "Share Sale Plan" if summary else "Share Sale Simulation"
+    freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
     console.print(*output.result_table(
         result,
-        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True,
-                     value_formatter=_format_share_sell_value, non_summable_columns=('classShare',))
+        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate',),
+                     value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
+                     non_summable_columns=('classShare',))
     ))
 
     console.print(output.warning('Multi-currency totals are not meaningful.'))

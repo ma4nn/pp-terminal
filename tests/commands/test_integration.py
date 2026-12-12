@@ -110,6 +110,26 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
     assert result.output == expected_output
 
 
+@pytest.mark.parametrize('extra, markers', [((), 1), (('--price', '100'), 0)])
+def test_share_sell_marks_only_the_freshness_of_the_latest_price(request: TopRequest, extra: tuple[str, ...], markers: int) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'),
+        '--config', str(fixtures_dir / 'kommer.toml'),
+        '--output', 'table',
+        '--no-cache',
+        'simulate', 'share-sell',
+        '99b9419f-8c70-422e-8e8e-05eadb4507ec',
+        '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
+        '--summary',
+        *extra,
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert result.output.count('●') == markers
+
+
 def test_share_sell_summary_aggregates_per_security(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'

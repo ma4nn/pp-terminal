@@ -77,6 +77,11 @@ The displayed columns are configurable via `[commands.view.accounts]` / `[comman
 [configuration file](#configuration-file) — run `pp-terminal init` for the field reference, and call a command with
 `--fields=xx` to list all available fields.
 
+A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
+counted in trading days (Monday to Friday, without public holidays) before the reporting date:
+green for the last trading day, yellow for the last week and red for older prices. In the CSV and JSON output, the
+price date is given instead (`latestPriceDate` / `salePriceDate`).
+
 ### Simulate Scenarios
 
 | Command               | Description                                                                                        |

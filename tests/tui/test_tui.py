@@ -21,6 +21,7 @@ import asyncio
 import logging
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from _pytest.fixtures import TopRequest
@@ -32,6 +33,7 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.utils.helper import format_money
 
+from tests.data.test_news_feed import RSS
 from tests.tui.helpers import _tui, _text, _row, _colored_cells, _backgrounds, _line, _output, _messages, _placeholders, _settle, _open_fields, _choose_row, _run
 
 
@@ -891,3 +893,18 @@ def test_vap_of_a_security_with_deviating_paid_tax_is_colored(request: TopReques
     marked = [row for row in rows if row.startswith('▌')]
     assert len(marked) == len(rows) - 3  # not Amazon, the total and the account balance
     assert colored == [row.split()[-1] for row in marked]  # the Vorabpauschale of the security
+
+
+def test_choosing_a_news_article_opens_it_in_the_browser(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> list[str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            with patch('pp_terminal.data.news_feed.fetch_feed', return_value=RSS):
+                await pilot.press(*'news --feed https://example.com/rss.xml', 'enter')
+                await _settle(tui, pilot)
+            with patch.object(tui, 'open_url') as open_url:
+                await _choose_row(tui, pilot, 'Older article')
+                await _choose_row(tui, pilot, 'Undated article')  # without a link
+            return [call.args[0] for call in open_url.call_args_list]
+
+    assert asyncio.run(drive()) == ['https://example.com/older']

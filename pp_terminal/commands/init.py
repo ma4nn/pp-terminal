@@ -102,6 +102,12 @@ CONFIG_TEMPLATE = """\
 # Minimum sale amount per position (must be > 0).
 #min-amount = 500
 
+# --- News ---
+
+#[commands.news]
+# RSS or Atom feeds the "news" command reads, newest articles first.
+#feeds = ["https://www.onvista.de/news/feed/rss.xml"]
+
 # --- Validate: account rules ---
 # One [[...rules]] block per rule. Types: balance-limit,
 # balance-limit-from-attribute, date-passed-from-attribute, vap-liquidity.

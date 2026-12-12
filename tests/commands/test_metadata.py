@@ -18,10 +18,11 @@
 """
 
 import pandas as pd
+import pytest
 import typer
 from typer.core import TyperCommand
 
-from pp_terminal.commands.metadata import CommandMetadata, DrillDown, command_metadata, get_command_metadata
+from pp_terminal.commands.metadata import CommandMetadata, DrillDown, Link, command_metadata, get_command_metadata
 from pp_terminal.domain.portfolio import Portfolio
 
 
@@ -78,3 +79,13 @@ def test_source_args_drop_the_given_options_with_their_values() -> None:
     drill_down = _drill_down({}, ['--return', '4', '--allowance=1000', '--end-date', '2060-01-01', '--return=5'])
 
     assert drill_down.source_args_without('--return', '--allowance') == ['--end-date', '2060-01-01']
+
+
+@pytest.mark.parametrize(('url', 'is_web'), [
+    ('https://example.com/article', True),
+    ('http://example.com/article', True),
+    ('file:///etc/passwd', False),
+    ('javascript:alert(1)', False),
+])
+def test_only_a_web_link_counts_as_such(url: str, is_web: bool) -> None:
+    assert Link(url).is_web is is_web

@@ -150,6 +150,19 @@ where the deposit account's currency differs from the security's, the exchange r
 All bookings of a security on one day count as one payout, so the same payout booked on different days is deducted twice
 (a warning is shown within 3 days) and two payouts on the same day too little.
 
+### Market News
+
+| Command | Description                                                                 |
+|---------|-----------------------------------------------------------------------------|
+| `news`  | Show the latest stock market news of RSS and Atom feeds, newest first (tab `NEWS` in the TUI) |
+
+By default the [onvista news feed](https://www.onvista.de/news/feed/rss.xml) is read. Pass `--feed <url>` (repeatable) or
+configure your own feeds:
+```toml
+[commands.news]
+feeds = ["https://www.onvista.de/news/feed/rss.xml"]
+```
+
 ### Validate Data
 
 | Command    | Description                                      |
@@ -341,7 +354,8 @@ def simulate_safe_withdrawal(ctx: typer.Context) -> None:
 Without a mnemonic, the tab is named after the command; `is_in_menu=False` leaves it out of the menu (it can still be typed
 into the GO field), and `available_fields` lists the choices of a `--fields` option. With `drill_down`, the command opens
 when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id` and the source command line) and
-returns the arguments to run with, or `None` if the row is none of its business.
+returns the arguments to run with, a `Link` to open in the browser instead (e.g. of a news article), or `None` if the row is
+none of its business.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

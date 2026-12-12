@@ -99,6 +99,7 @@ class _MountConflict(Exception):
 
 
 def _core_command_models() -> dict[str, type[ConfigModel]]:
+    from pp_terminal.commands.news import NewsConfig  # pylint: disable=import-outside-toplevel,cyclic-import
     from pp_terminal.commands.simulate_pmt import PmtConfig  # pylint: disable=import-outside-toplevel,cyclic-import
     from pp_terminal.commands.simulate_share_sell import ShareSellConfig  # pylint: disable=import-outside-toplevel,cyclic-import
     from pp_terminal.commands.view_accounts import ViewAccountsConfig  # pylint: disable=import-outside-toplevel,cyclic-import
@@ -106,6 +107,7 @@ def _core_command_models() -> dict[str, type[ConfigModel]]:
     from pp_terminal.validation.rules import ValidateConfig  # pylint: disable=import-outside-toplevel,cyclic-import
 
     return {
+        'news': NewsConfig,
         'simulate.pmt': PmtConfig,
         'simulate.share-sell': ShareSellConfig,
         'validate': ValidateConfig,

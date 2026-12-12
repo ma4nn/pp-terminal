@@ -19,6 +19,7 @@
 
 from dataclasses import dataclass
 from typing import Any, Callable, TypeVar
+from urllib.parse import urlparse
 
 import pandas as pd
 from typer.core import TyperCommand
@@ -63,6 +64,15 @@ class DrillDown:
 
 
 @dataclass(frozen=True)
+class Link:
+    url: str
+
+    @property
+    def is_web(self) -> bool:
+        return urlparse(self.url).scheme in ('http', 'https')
+
+
+@dataclass(frozen=True)
 class CommandMetadata:
     mnemonic: str | None = None  # defaults to the command name in upper case
     title: str | None = None  # defaults to the short help
@@ -70,7 +80,7 @@ class CommandMetadata:
     is_in_menu: bool = True
     is_in_tui: bool = True
     available_fields: Callable[[Portfolio, Config, OutputStrategy], list[str]] | None = None
-    drill_down: Callable[[DrillDown], list[str] | None] | None = None  # the arguments to open the command for a chosen result row
+    drill_down: Callable[[DrillDown], list[str] | Link | None] | None = None  # the arguments to open the command for a chosen result row, or a link to open in the browser
 
 
 def command_metadata(**kwargs: Any) -> Callable[[Callback], Callback]:

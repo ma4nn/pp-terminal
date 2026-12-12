@@ -57,7 +57,7 @@ from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
 from typer.exceptions import TyperException
 
 from pp_terminal import __version__
-from pp_terminal.commands.metadata import CommandMetadata, DrillDown, get_command_metadata
+from pp_terminal.commands.metadata import CommandMetadata, DrillDown, Link, get_command_metadata
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.exceptions import InputError
@@ -588,7 +588,6 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         results.set_class(len(panels) > 1, '-split')
         for number, panel in enumerate(panels, 1):
             panel.border_title = Content(f'{number} │ {(panel.heading or panel.line).upper()}')
-            panel.tooltip = panel.line
             panel.styles.column_span = 1
         if not is_zoomed:
             panels[-1].styles.column_span = columns * rows - count + 1  # fills the row
@@ -799,10 +798,14 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         target = source if is_zoomed else panels[min(panels.index(source) + 1, len(panels) - 1)]  # keeps the chosen row in view
         path = self._resolve(source.shown_line)[0]
         drill_down = DrillDown(path, shlex.split(source.shown_line)[len(path.split()):], table.source_row(event.cursor_row), self._ctx.obj.portfolio)
-        lines = (shlex.join([*path.split(), *args]) for path, _, metadata in _menu(self._commands, include_hidden=True)
-                 if metadata.drill_down and (args := metadata.drill_down(drill_down)) is not None)
-        if line := next(lines, None):  # the first in menu order, if several commands open for the row
-            self.action_execute(line, panel=target)
+        destinations = ((path, destination) for path, _, metadata in _menu(self._commands, include_hidden=True)
+                        if metadata.drill_down and (destination := metadata.drill_down(drill_down)) is not None)
+        path, args = next(destinations, ('', None))  # the first in menu order, if several commands open for the row
+        if isinstance(args, Link):
+            if args.is_web:
+                self.open_url(args.url)
+        elif args is not None:
+            self.action_execute(shlex.join([*path.split(), *args]), panel=target)
 
     def _resolve(self, line: str) -> tuple[str, TyperCommand | TyperGroup, dict[str, Any], dict[str, Any]]:
         ctx, command, names, values, defaults = self._ctx, self._commands, list[str](), dict[str, Any](), dict[str, Any]()

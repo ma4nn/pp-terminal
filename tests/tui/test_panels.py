@@ -40,7 +40,11 @@ def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTe
             await _settle(tui, pilot)
             first, second = tui.query('_Panel')
             tables = [str(table.border_title) for table in tui.query('_Panel DataTable')]
-            return _titles(tui), tables, [str(first.tooltip), str(second.tooltip)], _text(first), _text(second), first.region.y == second.region.y
+            lines = []
+            for key in ('alt+1', 'alt+2'):
+                await pilot.press(key)
+                lines.append(_line(tui))
+            return _titles(tui), tables, lines, _text(first), _text(second), first.region.y == second.region.y
 
     titles, tables, lines, first, second, is_beside = asyncio.run(drive())
 

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
 - `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
+- `price-staleness` and `price-limit` check the latest price as of the reporting date (e.g. `--by`) instead of the
+  latest price overall, and `price-staleness` measures its age from that date instead of today
+- `valid-months` and `date-passed-from-attribute` refer to the reporting date (e.g. `--by`) instead of today
 
 ### Fixed
 

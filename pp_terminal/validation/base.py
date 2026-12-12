@@ -18,8 +18,7 @@
 """
 
 from abc import ABC, abstractmethod
-from datetime import datetime
-from typing import Any, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING, cast
 import logging
 import pandas as pd
 
@@ -54,14 +53,11 @@ class ValidationRule(ABC):
         """Override to contribute data to shared validation context."""
         return {}
 
-    def _should_apply(self, current_date: datetime | None = None) -> bool:
-        if current_date is None:
-            current_date = datetime.now()
-
+    def _should_apply(self, context: dict[str, Any]) -> bool:
         if self.valid_months is not None:
-            current_month = current_date.month
-            if current_month not in self.valid_months:
-                log.debug('%s skipped: current month %d not in valid-months %s', str(self), current_month, self.valid_months)
+            month = cast('PortfolioSnapshot', context['snapshot']).date.month
+            if month not in self.valid_months:
+                log.debug('%s skipped: month %d of the reporting date not in valid-months %s', str(self), month, self.valid_months)
                 return False
 
         return True
@@ -76,7 +72,7 @@ class ValidationRule(ABC):
                 - First element: True if error occurred (severity='error' and validation failed)
                 - Second element: Violation message if validation failed, None otherwise
         """
-        if not self._should_apply():
+        if not self._should_apply(context):
             return False, None
 
         log.debug(

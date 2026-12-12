@@ -75,7 +75,7 @@ class PaidTaxValidationRule(ValidationRule):
 
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=too-many-locals,too-many-branches
         is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply():
+        if not self._should_apply(context):
             return is_error, message
 
         tax_csv_data: DataFrame[TaxPaidSchema] | None = context.get('tax_csv_data')

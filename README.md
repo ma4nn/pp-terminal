@@ -165,13 +165,17 @@ value = 30
 severity = "warning"
 ```
 
+Rules check the portfolio as of the reporting date (today, or `--by` in `view accounts` / `view securities`):
+`price-staleness` measures the age of the latest price up to that date, and `date-passed-from-attribute` compares
+against it.
+
 **Built-in rule:** `negative-share-balance` runs by default (severity `warning`, tolerance `0.001` shares) and flags
 securities with a negative share balance in any account — a sign of missing or inconsistent transactions, since short
 positions aren't supported by Portfolio Performance. Configuring the rule yourself replaces the built-in default; set
 `valid-months = []` to disable it.
 
-**Temporal constraints:** every rule accepts `valid-months` (e.g. `[12, 1]`) to run only in the given calendar months —
-useful for seasonal checks like VAP liquidity in December/January.
+**Temporal constraints:** every rule accepts `valid-months` (e.g. `[12, 1]`) to run only when the reporting date falls
+into the given calendar months — useful for seasonal checks like VAP liquidity in December/January.
 
 ### Export
 

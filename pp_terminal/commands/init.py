@@ -120,8 +120,9 @@ CONFIG_TEMPLATE = """\
 #[[commands.validate.securities.rules]]
 #type = "price-staleness"
 #severity = "warning"
+# value: maximum age in days of the latest price, as of the reporting date.
 #value = 30
-# valid-months: restrict the rule to these calendar months, 1-12 (optional).
+# valid-months: restrict the rule to these calendar months of the reporting date, 1-12 (optional).
 #valid-months = [3]
 # tolerance: allowed slack before flagging (security rules only).
 #tolerance = 0.0

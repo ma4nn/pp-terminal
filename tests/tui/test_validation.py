@@ -49,7 +49,7 @@ def test_warnings_logged_by_the_validation_are_listed(tui: PortfolioTerminalApp,
         logging.getLogger('pp_terminal.validation.rules').warning('"Tagesgeld" has invalid date value: someday')
         return {}
 
-    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+    monkeypatch.setattr('pp_terminal.tui.app.validate_accounts', validate_accounts)
 
     lines = _inspect(tui, _validation).splitlines()
 
@@ -60,7 +60,7 @@ def test_failing_validation_is_listed_instead_of_closing_the_tui(tui: PortfolioT
     def validate_accounts(*_: object) -> dict[str, object]:
         raise InputError('broken rule')
 
-    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+    monkeypatch.setattr('pp_terminal.tui.app.validate_accounts', validate_accounts)
 
     is_running, validation = _inspect(tui, lambda app: (app.is_running, _validation(app)))
 
@@ -76,7 +76,7 @@ def test_commands_run_while_the_validation_is_pending(tui: PortfolioTerminalApp,
             logging.warning('logged by the validation')
         return {}
 
-    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+    monkeypatch.setattr('pp_terminal.tui.app.validate_accounts', validate_accounts)
 
     async def drive() -> tuple[str, str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
@@ -103,7 +103,7 @@ def test_validation_waits_for_the_panels_shown_on_start(tui: PortfolioTerminalAp
         shown_before.append(bool(tui.query('_Output').first().children))
         return {}
 
-    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+    monkeypatch.setattr('pp_terminal.tui.app.validate_accounts', validate_accounts)
 
     _run(tui)
 

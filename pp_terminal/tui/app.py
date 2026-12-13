@@ -35,23 +35,19 @@ from typing import Any, Callable, ClassVar, Iterator, cast
 import pandas as pd
 import typer
 from rich.markup import escape
-from rich.style import StyleType
-from rich.table import Column
 from rich.text import Text
 from rich.theme import Theme as RichTheme
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.color import Color
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.events import Mount, Resize
 from textual.message import Message
-from textual.screen import ModalScreen
 from textual.suggester import Suggester
 from textual.theme import Theme
 from textual.widget import Widget
-from textual.widgets import Button, HelpPanel, Checkbox, Collapsible, DataTable, Footer, Input, Label, Select, SelectionList, Static, Tab, TabbedContent, TabPane, Tabs
+from textual.widgets import Button, HelpPanel, Checkbox, Collapsible, DataTable, Footer, Input, Label, Select, Static, Tab, TabbedContent, TabPane, Tabs
 from typer import rich_utils
 from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
 from typer.exceptions import TyperException
@@ -62,10 +58,10 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import AMBER, RED, THEME, RichOutputStrategy
-from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.output.table_decorator import TableOptions, camel_case_to_title
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import footer
+from pp_terminal.tui.widgets import Fields, FieldsDialog, ResultTable
 from pp_terminal.validation.engine import validate_accounts, validate_securities
 
 _MAX_PANELS = 4
@@ -188,79 +184,6 @@ class _MessageHandler(logging.Handler):
         self._take(record)
 
 
-class _ResultTable(DataTable[Text]):
-    def __init__(self, df: pd.DataFrame, options: TableOptions) -> None:
-        super().__init__(cursor_type='row', zebra_stripes=True)
-        self._df = df
-        self._options = options
-        self._sorted_by = ''
-        self._is_shown = df.index.isin(df.index)  # the table leaves out the empty rows
-        self.messages: list[Any] = []  # of the rows shown
-        self.border_title = Content(options.title.upper())  # plain content, a str would be parsed as markup
-        self.border_subtitle = Content(options.caption)
-
-    def on_mount(self) -> None:
-        self._fill()
-        self.app.theme_changed_signal.subscribe(self, lambda _: self._fill())  # its marked cells take the colors of the theme
-
-    def _fill(self) -> None:
-        if self._df.empty:
-            return
-
-        # formatted like the command line output
-        _, table, _ = RichOutputStrategy().result_table(self._df, self._options)
-
-        # the table drops the empty rows
-        shown = self._df.drop(columns=list(self._options.table_hidden_columns), errors='ignore').pipe(drop_empty_values, self._options.keep_columns)
-        self._is_shown = self._df.index.isin(shown.index)
-        has_messages = 'messages' in self._df.columns and self._df['messages'].notna().any()
-        body_length = self._is_shown.sum() - self._options.footer_lines  # the total and footer rows have none
-        self.messages = self._df.loc[self._is_shown, 'messages'].tolist()[:body_length] if has_messages else []
-        markers = [Text('▌', style='message.error' if message['isError'] else 'message.warning') if isinstance(message, dict) else Text() for message in self.messages]
-        colors = self.app.get_css_variables()
-
-        def cell(markup: str, row_style: StyleType | None, column: Column, index: int) -> Text:
-            message = self.messages[index] if index < len(self.messages) else None
-            is_error = message['columns'].get(str(column.header)) if isinstance(message, dict) else None
-            text = Text.from_markup(markup, style=row_style or '', justify=column.justify)
-            if is_error is None:
-                return text
-            # e.g. the color of a negative value could match the background
-            background = Color.parse(colors['error' if is_error else 'warning'])
-            return Text(text.plain, style=f"{row_style or ''} {background.get_contrast_text().rich_color.name} on {background.rich_color.name}", justify=column.justify)
-
-        self.clear(columns=True)
-        for column in ([Text()] if markers else []) + [Text(str(column.header), justify=column.justify) for column in table.columns]:
-            self.add_column(column)
-        for index, (row, values) in enumerate(zip(table.rows, zip(*(column.cells for column in table.columns)))):
-            self.add_row(*([markers[index] if index < len(markers) else Text()] if markers else []),
-                         *(cell(str(value), row.style, column, index) for value, column in zip(values, table.columns)))
-        if table.show_footer:
-            self.add_row(*([Text()] if markers else []),
-                         *(Text.from_markup(str(column.footer), style='table.footer', justify=column.justify) for column in table.columns))
-
-    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        message = self.messages[event.cursor_row] if event.cursor_row < len(self.messages) else None
-        self.border_subtitle = Content.from_rich_text(Text.from_markup(RichOutputStrategy().render_messages([message['text']], message['isError'])), self.app.console) \
-            if message else Content(self._options.caption)  # below its rows, instead of the caption
-
-    def source_row(self, row: int) -> pd.Series:
-        is_body_row = row < self._is_shown.sum() - self._options.footer_lines
-        return self._df.reset_index()[self._is_shown].iloc[row] if is_body_row else pd.Series()
-
-    def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
-        header = event.label.plain
-        ascending = self._sorted_by != header  # a second click on the same header reverses
-        self._sorted_by = header if ascending else ''
-
-        body_length = len(self._df) - self._options.footer_lines
-        body = self._df.iloc[:body_length]
-        column = next((column for column in body.columns if camel_case_to_title(str(column)).upper() == header), None)
-        body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending)
-        self._df = pd.concat([body, self._df.iloc[body_length:]])
-        self._fill()
-
-
 def _default_text(value: Any, parameter: TyperArgument | TyperOption) -> str:
     if isinstance(value, datetime):
         return value.strftime((getattr(parameter.type_descriptor.parameter_info, 'formats', None) or ['%Y-%m-%d'])[0])
@@ -276,40 +199,6 @@ def _default_text(value: Any, parameter: TyperArgument | TyperOption) -> str:
 
 def _long_option(parameter: TyperArgument | TyperOption) -> str:
     return max(parameter.opts, key=len)
-
-
-class _Fields(Button):
-    def __init__(self, names: list[str], selected: list[str]) -> None:
-        super().__init__(compact=True)
-        self.names = names
-        self.choose(selected)
-
-    def choose(self, selected: list[str]) -> None:
-        self.selected = selected
-        self.label = ', '.join(selected) or 'default'
-
-
-class _FieldsDialog(ModalScreen[list[str]]):
-    DEFAULT_CSS = """
-    _FieldsDialog { align: center middle; }
-    _FieldsDialog SelectionList { width: 60; height: auto; max-height: 90%; border: solid $border; border-title-color: $primary; border-subtitle-color: $text-muted; }
-    """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding('escape', 'apply', 'Apply')]
-
-    def __init__(self, fields: _Fields) -> None:
-        super().__init__()
-        self._names = fields.names
-        self._selected = fields.selected
-
-    def compose(self) -> ComposeResult:
-        fields = SelectionList[str](*((name, name, name in self._selected) for name in self._names))
-        fields.border_title = 'FIELDS'
-        fields.border_subtitle = 'space: tick, esc: apply'
-        yield fields
-
-    def action_apply(self) -> None:
-        selected = self.query_one(SelectionList).selected
-        self.dismiss([name for name in self._names if name in selected])
 
 
 @dataclass(frozen=True)
@@ -372,8 +261,8 @@ class _Parameters(Vertical):
             grid.styles.grid_size_columns = self._columns()
 
     @property
-    def fields_button(self) -> _Fields | None:
-        return next((field for _, field in self._fields if isinstance(field, _Fields)), None) if not self.is_empty else None
+    def fields_button(self) -> Fields | None:
+        return next((field for _, field in self._fields if isinstance(field, Fields)), None) if not self.is_empty else None
 
     def focus_first(self) -> None:
         if self._fields:
@@ -410,7 +299,7 @@ class _Parameters(Vertical):
         if names and set(selected) <= {name.lower() for name in names}:
             # the selected ones first, in their column order
             names = sorted(names, key=lambda name: selected.index(name.lower()) if name.lower() in selected else len(selected))
-            field = _Fields(names, [name for name in names if name.lower() in selected])
+            field = Fields(names, [name for name in names if name.lower() in selected])
         elif annotation is bool:
             field = Checkbox(self._label(parameter), value=default if value is None else value, compact=True)
         elif choices is not None and (value is None or value in choices.index):
@@ -434,7 +323,7 @@ class _Parameters(Vertical):
                 if field.value != bool(parameter.default):
                     options += (parameter.opts if field.value else parameter.secondary_opts)[:1]
                 continue
-            if isinstance(field, _Fields):
+            if isinstance(field, Fields):
                 options += [f'{_long_option(parameter)} {shlex.quote(",".join(field.selected))}'] if field.selected else []
                 continue
 
@@ -509,8 +398,8 @@ class _DefaultStdin(io.StringIO):
 class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-methods  # textual finds the actions and handlers by their public names
     CSS = """
     #title { height: 1; background: $primary; color: auto; text-style: bold; padding: 0 1; }
-    _ResultTable { border: solid $border-blurred; border-title-color: $primary; border-title-style: bold; }
-    _ResultTable:focus { border: solid $border; }
+    ResultTable { border: solid $border-blurred; border-title-color: $primary; border-title-style: bold; }
+    ResultTable:focus { border: solid $border; }
     _Parameters { height: auto; padding: 0 1; border-bottom: solid $border-blurred; display: none; }  /* only the active panel is edited */
     _Parameters:focus-within { border-bottom: solid $border; }
     _Panel.-active _Parameters { display: block; }
@@ -520,7 +409,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     #command { width: 50; color: $accent; }
     _Parameters Grid { grid-rows: 1; grid-columns: auto; height: auto; }
     _Parameters Horizontal { height: 1; width: auto; }
-    _Parameters _Fields { background: $panel; text-align: left; content-align: left middle; text-style: none; text-wrap: nowrap; text-overflow: ellipsis; }
+    _Parameters Fields { background: $panel; text-align: left; content-align: left middle; text-style: none; text-wrap: nowrap; text-overflow: ellipsis; }
     _Parameters Label { width: auto; margin-right: 1; color: $text-muted; }
     _Parameters Input, _Parameters SelectCurrent { background: $panel; }
     #results { height: 1fr; grid-gutter: 0; }
@@ -529,7 +418,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     #results.-split _Panel.-active { border: solid $border; border-title-color: $primary; border-title-style: bold; }
     #results.-zoomed _Panel { display: none; }
     #results.-zoomed _Panel.-active { display: block; }
-    #results _ResultTable { height: auto; }
+    #results ResultTable { height: auto; }
     #notes { max-height: 14; }
     #notes TabPane { padding: 0; height: auto; max-height: 9; }
     #disclaimer { height: 1; color: $text-muted; padding: 0 1; }
@@ -666,7 +555,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         self._activate(panels[number - 1])
-        tables = self._active.query(_ResultTable)
+        tables = self._active.query(ResultTable)
         (tables.first() if tables else self._active.output).focus()
 
     def action_next(self) -> None:
@@ -711,7 +600,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         parameters = self._active.parameters
         is_collapsed = not parameters.collapsed
         if is_collapsed and parameters.has_focus_within:
-            tables = self._active.query(_ResultTable)
+            tables = self._active.query(ResultTable)
             (tables.first() if tables else self._active.output).focus()
         for panel in self._panels:  # a preference, not one of the panel
             panel.parameters.collapsed = is_collapsed
@@ -836,20 +725,20 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         if (line := parameters.command_line()) != parameters.shown_line:
             self.action_execute(line, from_parameters=True)
 
-    @on(Button.Pressed, '_Parameters _Fields')
+    @on(Button.Pressed, '_Parameters Fields')
     def choose_fields(self, event: Button.Pressed) -> None:
-        self._choose_fields(cast(_Fields, event.button))
+        self._choose_fields(cast(Fields, event.button))
 
-    def _choose_fields(self, fields: _Fields) -> None:
+    def _choose_fields(self, fields: Fields) -> None:
         def apply(selected: list[str] | None) -> None:
             fields.choose(selected or [])
             self.execute_parameters()
 
-        self.push_screen(_FieldsDialog(fields), apply)
+        self.push_screen(FieldsDialog(fields), apply)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         table, source = event.data_table, next((ancestor for ancestor in event.data_table.ancestors if isinstance(ancestor, _Panel)), None)
-        if not isinstance(table, _ResultTable) or source is None:
+        if not isinstance(table, ResultTable) or source is None:
             return
 
         panels = self._panels
@@ -944,7 +833,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def run_command(self, line: str, panel: _Panel) -> None:
         buffer = _TerminalBuffer()
 
-        def show(text: str, *tables: _ResultTable) -> None:
+        def show(text: str, *tables: ResultTable) -> None:
             self.call_from_thread(self._show_output, panel, text, *tables)
 
         def show_message(message: str) -> None:
@@ -960,7 +849,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return '\n'
 
         obj = copy.copy(self._ctx.obj)
-        obj.output = _TuiOutputStrategy(lambda df, options: show(buffer.take_new(), _ResultTable(df, options)), show_message)
+        obj.output = _TuiOutputStrategy(lambda df, options: show(buffer.take_new(), ResultTable(df, options)), show_message)
 
         root = logging.getLogger()
         stdin, sys.stdin = sys.stdin, _DefaultStdin(answer)
@@ -981,7 +870,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         show(buffer.take_new())
         self.call_from_thread(self._finish, panel)
 
-    def _show_output(self, panel: _Panel, text: str, *tables: _ResultTable) -> None:
+    def _show_output(self, panel: _Panel, text: str, *tables: ResultTable) -> None:
         if panel.is_attached:  # not closed meanwhile
             panel.output.mount(*([Static(Text.from_ansi(text))] if text.strip() else []), *tables)
 

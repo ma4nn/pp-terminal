@@ -193,6 +193,28 @@ def test_chosen_fields_keep_their_order_and_are_quoted() -> None:
     assert asyncio.run(drive()).startswith("view securities --fields 'shares,name,")
 
 
+def test_moved_fields_change_the_column_order() -> None:
+    tui = _tui({'commands': {'view': {'securities': {'fields': ['name', 'shares']}}}})
+
+    async def drive() -> tuple[str, list[str]]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SEC --in-stock')
+            fields = await _open_fields(tui, pilot)
+            fields.highlighted = 1
+            await pilot.press('shift+up', 'shift+up')  # the second one stops at the top
+            await pilot.press('escape')
+            await _settle(tui, pilot)
+            line = _line(tui)
+            fields = await _open_fields(tui, pilot)
+            return line, [str(fields.get_option_at_index(index).value) for index in range(2)]
+
+    line, reopened = asyncio.run(drive())
+
+    assert line == 'view securities --in-stock --fields shares,name'
+    assert reopened == ['shares', 'name']
+
+
 def test_fields_configured_by_attribute_id_are_chosen_from_the_list() -> None:
     tui = _tui({'commands': {'view': {'securities': {'fields': ['Name', 'c1c24e1e-0901-4cf1-a9af-9d13d50ef63e']}}}})
 

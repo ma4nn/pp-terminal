@@ -321,3 +321,15 @@ def test_latest_price_comes_with_its_date_in_json(securities_portfolio: Portfoli
 
     assert list(records[0]) == ['currency', 'name', 'latestPrice', 'latestPriceDate', 'securityId']
     assert {pd.to_datetime(record['latestPriceDate'], unit='ms') for record in records} == {pd.Timestamp(2024, 12, 31)}
+
+
+def test_price_trend_over_the_past_year_is_shown_when_asked_for(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    prices = pd.DataFrame([[datetime(2024, 1, 31), 'sec1', 50.0]], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = Portfolio(securities=securities_portfolio.securities, prices=pd.concat([securities_portfolio.prices, prices]))
+
+    _print_prices(portfolio, JsonOutputStrategy(), datetime(2025, 1, 1), 'Name,PriceTrend')
+
+    trends = {record['name']: record['priceTrend'] for record in json.loads(capsys.readouterr().out)}
+
+    assert trends['MSCI World ETF'] == [50.0] * 11 + [100.0]  # no price yet at the first sample
+    assert trends['S&P 500 ETF'] is None  # a single price

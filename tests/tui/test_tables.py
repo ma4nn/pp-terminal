@@ -276,3 +276,18 @@ def test_backspace_while_typing_does_not_go_back(tui: PortfolioTerminalApp) -> N
             return _line(tui)
 
     assert asyncio.run(drive()) == 'simulate vap --tax-rate 25'
+
+
+def test_a_price_trend_column_sorts_by_its_change(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> list[str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SEC --by 2025-01-20 --fields Name,PriceTrend')
+            table = _table(tui)
+            header = next(index for index, column in enumerate(table.ordered_columns) if column.label.plain == 'PRICE TREND')
+            await pilot.click(table, offset=(sum(column.get_render_width(table) for column in table.ordered_columns[:header]) + 2, 1))  # within its border
+            return [str(table.get_row_at(i)[0]).strip() for i in range(table.row_count - 1)]
+
+    names = asyncio.run(drive())
+
+    assert names[0] == 'NVIDIA Corp.'  # its unadjusted split cuts the price the most, though its first price is not the lowest

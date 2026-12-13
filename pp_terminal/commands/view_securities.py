@@ -34,6 +34,7 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.price_freshness import price_freshness
+from pp_terminal.domain.price_trend import price_trend
 from pp_terminal.output.table_decorator import TableOptions, attribute_value_formatter, percent_attribute_columns, price_freshness_formatter
 from pp_terminal.commands.message_column import messages_renderer
 from pp_terminal.validation.engine import validate_securities
@@ -71,6 +72,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
 
     latest_prices = pd.DataFrame({'latestPrice': snapshot.latest_prices, 'latestPriceDate': snapshot.latest_price_dates})
     df = df.merge(latest_prices, left_on='securityId', right_index=True, how='left')
+    df['priceTrend'] = df['securityId'].map(price_trend(snapshot.prices, by))
 
     if not include_inactive and 'isRetired' in df.columns:
         df = df[~df['isRetired']]

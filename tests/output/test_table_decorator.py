@@ -328,3 +328,15 @@ def test_prices_are_marked_with_their_freshness() -> None:
     assert '●' not in _line_with(out, 'Unpriced')
     assert out.count('●') == 2  # not the shares
     assert re.search(r'10\.00\S* \S*●', _line_with(out, 'Fresh'))  # after the price, so the prices stay aligned
+
+
+def test_a_series_of_values_renders_as_sparkline_colored_by_its_direction() -> None:
+    df = pd.DataFrame({'name': ['Rising', 'Falling', 'Flat'], 'priceTrend': [(1.0, 2.0, 3.0), (3.0, 1.0, 2.0), (5.0, 5.0)]}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '\x1b[32m▁▅█' in _line_with(out, 'Rising')  # green
+    assert '\x1b[31m█▁▅' in _line_with(out, 'Falling')  # red
+    assert '▄▄' in _line_with(out, 'Flat')  # at half height

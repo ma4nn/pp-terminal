@@ -17,6 +17,8 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
+
 import pandas as pd
 from rich.console import Console
 
@@ -64,3 +66,14 @@ def test_table_hidden_columns_are_left_out_of_the_table_only() -> None:
     assert 'Alpha' in table
     assert 'acc-1' not in table and 'sec-1' not in table
     assert 'acc-1' in csv and 'sec-1' in csv
+
+
+def test_series_of_values_are_kept_in_json_but_left_out_of_csv() -> None:
+    df = pd.DataFrame({'name': ['Alpha', 'Beta'], 'priceTrend': [(1.0, 2.0), None]})
+    options = TableOptions(show_index=False, show_total=False)
+
+    csv = str(CsvOutputStrategy().result_table(df, options)[0])
+    records = json.loads(str(JsonOutputStrategy().result_table(df, options)[0]))
+
+    assert csv.splitlines()[0] == 'name'
+    assert records[0]['priceTrend'] == [1.0, 2.0]

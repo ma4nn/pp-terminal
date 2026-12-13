@@ -39,6 +39,16 @@ _CHART_COLORS = ('primary', 'accent', 'success', 'warning', 'error', 'secondary'
 _CHART_TICKS = 5
 
 
+def _sort_key(column: pd.Series) -> pd.Series:
+    """A series of values per row, e.g. of a sparkline, sorts by its change."""
+    def change(values: Any) -> Any:
+        if not isinstance(values, tuple):
+            return values
+        return values[-1] / values[0] - 1 if values and values[0] else float('nan')
+
+    return column.map(change)
+
+
 class ResultTable(DataTable[Text]):
     def __init__(self, df: pd.DataFrame, options: TableOptions) -> None:
         super().__init__(cursor_type='row', zebra_stripes=True)
@@ -107,7 +117,7 @@ class ResultTable(DataTable[Text]):
         body_length = len(self._df) - self._options.footer_lines
         body = self._df.iloc[:body_length]
         column = next((column for column in body.columns if camel_case_to_title(str(column)).upper() == header), None)
-        body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending)
+        body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending, key=_sort_key)
         self._df = pd.concat([body, self._df.iloc[body_length:]])
         self._fill()
 

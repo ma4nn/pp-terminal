@@ -358,6 +358,7 @@ returns the arguments to run with, a `Link` to open in the browser instead (e.g.
 none of its business.
 To have the TUI draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
 in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
+A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the TUI.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

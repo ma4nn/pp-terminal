@@ -33,6 +33,7 @@ from pp_terminal.utils.helper import format_money, format_shares, format_percent
 from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
 
 TOTAL_LABEL = 'TOTAL'
+_SPARKLINE_BARS = '▁▂▃▄▅▆▇█'
 
 
 def camel_case_to_title(column_name: str) -> str:
@@ -68,7 +69,24 @@ def colorize(text: str, color: str) -> str:
     return f'[{color}]{text}[/{color}]'
 
 
+def sparkline(values: tuple[float, ...]) -> str:
+    low, high = min(values), max(values)
+    if high == low:  # unchanged, at half height
+        return _SPARKLINE_BARS[len(_SPARKLINE_BARS) // 2 - 1] * len(values)
+    scale = (len(_SPARKLINE_BARS) - 1) / (high - low)
+    bars = ''.join(_SPARKLINE_BARS[round((value - low) * scale)] for value in values)
+    return colorize(bars, 'negative' if values[-1] < values[0] else 'positive')
+
+
+def sequence_columns(df: pd.DataFrame) -> list[str]:
+    """Columns holding a series of values per row, e.g. for a sparkline, which flat formats like csv cannot take."""
+    return [column for column in df.columns if df[column].map(lambda value: isinstance(value, tuple)).any()]
+
+
 def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: dict[str, str] | None = None) -> str:
+    if isinstance(value, tuple):
+        return sparkline(value) if value else ''
+
     if column_name.lower() == 'shares' and isinstance(value, float):
         return format_shares(value)
 

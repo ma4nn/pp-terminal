@@ -296,14 +296,14 @@ def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
 
 def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None) -> str:
     if gross is None:
-        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear> --summary[/command] '
+        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear>[/command] '
                 'to turn that row\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
         if cash > 0:
             hint += ' You may fund part of it from cash, lowering [command]--target-gross[/command] by that amount.'
         return hint
 
     if cash <= 0:
-        return (f'Run [command]simulate share-sell --target-gross {gross:.2f} --summary[/command] '
+        return (f'Run [command]simulate share-sell --target-gross {gross:.2f}[/command] '
                 'to turn this year\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
 
     # proportional (plan-consistent) split: draw this year's withdrawal rate from cash too, the rest from securities
@@ -315,7 +315,7 @@ def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None
 
     return (
         f'Plan-consistent split: spend {cash_draw:.2f} from your cash balance of {cash:.2f}, then run '
-        f'[command]simulate share-sell --target-gross {from_securities:.2f} --summary[/command] to raise the rest by selling securities. '
+        f'[command]simulate share-sell --target-gross {from_securities:.2f}[/command] to raise the rest by selling securities. '
         'Drawing more from cash than this is your bad-year buffer — refill it in good years.'
     )
 

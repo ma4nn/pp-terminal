@@ -58,18 +58,18 @@ class ShareSellConfig(ConfigModel):
 
 _RESULT_COLUMNS = ['securityName', 'isin', 'account', 'date', 'shares', 'currency', 'purchasePrice', 'costBasis',
                    'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                   'taxableGain', 'totalTax', 'netProceeds']
+                   'taxableGain', 'totalTax', 'netProceeds', 'securityId']
 
-_PLAN_GROUP = ['securityName', 'isin', 'account', 'currency']
+_PLAN_GROUP = ['securityName', 'isin', 'account', 'currency', 'securityId']
 _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
                      'taxableGain', 'totalTax', 'netProceeds']
 _PLAN_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'purchasePrice', 'costBasis',
                  'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                 'taxableGain', 'totalTax', 'netProceeds']
+                 'taxableGain', 'totalTax', 'netProceeds', 'securityId']
 
 # lean plan for the CLI: identity + order + gain/tax outcome; the cost-basis/tax mechanics stay in the per-lot detail
 _PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'salePrice', 'salePriceDate',
-                         'grossProceeds', 'capitalGain', 'totalTax', 'netProceeds']
+                         'grossProceeds', 'capitalGain', 'totalTax', 'netProceeds', 'securityId']
 
 
 def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
@@ -277,11 +277,26 @@ def _sell_introduction(  # pylint: disable=too-many-arguments,too-many-positiona
 
 
 def _drill_down(drill_down: DrillDown) -> list[str] | None:
+    if drill_down.source_path == 'simulate share-sell':
+        return _lots_drill_down(drill_down)
     if drill_down.security_id is not None:
         return [drill_down.security_id]
 
     is_securities_account = drill_down.account_id in drill_down.portfolio.securities_accounts.index
     return ['--account-id', str(drill_down.account_id)] if is_securities_account else None
+
+
+def _lots_drill_down(drill_down: DrillDown) -> list[str] | None:
+    options = {arg.partition('=')[0] for arg in drill_down.source_args}
+    if '--lots' in options:
+        return None
+
+    args = [arg for arg in drill_down.source_args if arg != '--summary']  # a flag, it takes no value along
+    # a target spreads over all securities, so their lots only add up to it together
+    is_targeted = not options.isdisjoint({'--target-net', '--target-gross'})
+    if drill_down.security_id is not None and drill_down.security_id not in args and not is_targeted:
+        args = [drill_down.security_id, *args]
+    return [*args, '--lots']
 
 
 @app.command(name="share-sell")
@@ -298,7 +313,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         target_gross: Annotated[Money | None, typer.Option("--target-gross", help="Target gross proceeds to realize (matches 'simulate pmt' grossPerYear); least-taxed lots first, or allocation-preserving with a taxonomy", min=0.01)] = None,
         taxonomy: Annotated[str | None, typer.Option("--preserve-allocation", metavar="TAXONOMY", help="Preserve the asset allocation while reaching --target-net/--target-gross using this taxonomy's classes; defaults to config")] = None,
         min_amount: Annotated[Money | None, typer.Option("--min-amount", help="Minimum gross size per sell order; small holdings consolidate within their class or stay unsold (preserve-allocation only); defaults to config", min=0.01)] = None,
-        summary: Annotated[bool, typer.Option("--summary", help="Aggregate the FIFO lots into one row per security (an actionable sell plan)")] = False,
+        summary: Annotated[bool, typer.Option("--summary/--lots", help="Aggregate the FIFO lots into one row per security (an actionable sell plan) or list every lot")] = True,
         tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
 ) -> None:
     """
@@ -348,7 +363,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
     console.print(*output.result_table(
         result,
-        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate',),
+        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate', 'securityId'),
                      value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
                      non_summable_columns=('classShare',))
     ))

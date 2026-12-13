@@ -133,6 +133,7 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
         '--output', 'csv',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
         '--tax-rate', '26.375'
@@ -156,7 +157,6 @@ def test_share_sell_marks_only_the_freshness_of_the_latest_price(request: TopReq
         'simulate', 'share-sell',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
-        '--summary',
         *extra,
     ])
 
@@ -182,8 +182,8 @@ def test_share_sell_summary_aggregates_per_security(request: TopRequest) -> None
         rows: list[dict[str, Any]] = json.loads(result.stdout)
         return rows
 
-    lots = _run()
-    plan = _run('--summary')
+    lots = _run('--lots')
+    plan = _run()
 
     assert 'account' in lots[0] and 'account' in plan[0]  # depot surfaced in both views
     assert len(plan) == len({(row['isin'], row['account']) for row in lots})  # one plan row per (security, account)
@@ -205,6 +205,7 @@ def test_share_sell_preserve_allocation(request: TopRequest) -> None:
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
         '--tax-rate', '26.375'
@@ -229,6 +230,7 @@ def test_share_sell_preserve_allocation_reports_class_share(request: TopRequest)
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
         '--tax-rate', '26.375'
@@ -264,6 +266,7 @@ def test_share_sell_uses_configured_taxonomy_for_preserve_allocation(request: To
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--tax-rate', '26.375',
     ])
@@ -288,6 +291,7 @@ def test_share_sell_configured_taxonomy_ignored_without_target_net(request: TopR
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--tax-rate', '26.375',
     ])
 
@@ -316,6 +320,7 @@ def test_share_sell_reads_min_amount_from_config(request: TopRequest, tmp_path: 
             '--output', 'json',
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', '1000',
             '--tax-rate', '26.375',
         ])
@@ -340,6 +345,7 @@ def test_share_sell_configured_min_amount_ignored_without_preserve_allocation(re
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--tax-rate', '26.375',
     ])
 
@@ -359,7 +365,6 @@ def test_share_sell_preserve_allocation_summary_keeps_asset_class(request: TopRe
         'simulate', 'share-sell',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
-        '--summary',
         '--tax-rate', '26.375',
     ])
 
@@ -381,6 +386,7 @@ def test_share_sell_preserve_allocation_min_amount(request: TopRequest, caplog: 
             '--output', 'json',
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', '1000',
             '--preserve-allocation', 'Anlagekategorien',
             '--min-amount', '500',
@@ -406,6 +412,7 @@ def test_share_sell_target_net_is_hit(request: TopRequest) -> None:
             '--output', 'json',
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', target,
             '--tax-rate', '27.375',
         ])
@@ -426,6 +433,7 @@ def test_share_sell_preserve_allocation_requires_target_net(request: TopRequest,
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--preserve-allocation', 'Anlagekategorien',
             '--tax-rate', '26.375'
         ])
@@ -980,7 +988,7 @@ def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypat
 
     result = CliRunner().invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', '--output', 'excel',
-        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375', '--summary'
+        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

@@ -121,7 +121,7 @@ def test_clicked_panel_shows_its_parameters(tui: PortfolioTerminalApp) -> None:
     assert asyncio.run(drive()) == ('view accounts', 'ACCT')
 
 
-def test_chosen_row_is_shown_in_the_next_panel(tui: PortfolioTerminalApp) -> None:
+def test_chosen_row_is_shown_in_its_own_panel_and_the_others_are_kept(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[str, str, str]:
         async with tui.run_test(size=(200, 44)) as pilot:
             await _settle(tui, pilot)
@@ -133,9 +133,9 @@ def test_chosen_row_is_shown_in_the_next_panel(tui: PortfolioTerminalApp) -> Non
 
     first, second, line = asyncio.run(drive())
 
-    assert 'BALANCES ON ACTIVE ACCOUNTS' in first
-    assert 'CASH FLOWS' in second
-    assert line == 'view accounts'  # the first panel stays the active one
+    assert 'CASH FLOWS' in first
+    assert 'BALANCES ON ACTIVE ACCOUNTS' in second
+    assert line.startswith('view cash-flows --account')
 
 
 def test_next_panel_follows_the_last_one_with_the_first(tui: PortfolioTerminalApp) -> None:
@@ -195,22 +195,6 @@ def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start() -> N
 
     assert asyncio.run(drive(_tui(), True)) == [True, True]
     assert asyncio.run(drive(_tui(), False)) == [True, True]
-
-
-def test_chosen_row_of_a_zoomed_panel_is_shown_in_the_same_panel(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> tuple[str, str]:
-        async with tui.run_test(size=(200, 44)) as pilot:
-            await _settle(tui, pilot)
-            for key in ('f6', 'f9', 'f7'):
-                await pilot.press(key)
-                await _settle(tui, pilot)
-            await _choose_row(tui, pilot, 'Tagesgeld')
-            return _text(_output(tui, 1)), _text(_output(tui, 2))
-
-    first, second = asyncio.run(drive())
-
-    assert 'CASH FLOWS' in first
-    assert 'BALANCES ON ACTIVE ACCOUNTS' in second
 
 
 def test_command_chosen_while_another_one_runs_follows_it(tui: PortfolioTerminalApp) -> None:

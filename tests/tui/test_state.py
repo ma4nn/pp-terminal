@@ -24,7 +24,7 @@ import pytest
 
 from pp_terminal.tui import PortfolioTerminalApp
 
-from tests.tui.helpers import _tui, _line, _settle, _enter, _inspect, _run
+from tests.tui.helpers import _tui, _line, _settle, _enter, _choose_row, _inspect, _run
 
 
 def test_tab_restores_the_values_entered_last(tui: PortfolioTerminalApp) -> None:
@@ -41,11 +41,32 @@ def test_tab_restores_the_values_entered_last(tui: PortfolioTerminalApp) -> None
     assert asyncio.run(drive()) == 'view securities --in-stock'
 
 
+def test_drill_down_leaves_the_values_entered_last_to_the_tab(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SELL --tax-rate 25')
+            await _choose_row(tui, pilot, 'Mercedes')
+            await pilot.click('#menu-0')
+            await _settle(tui, pilot)
+            await pilot.click('#menu-6')
+            await _settle(tui, pilot)
+            return _line(tui)
+
+    assert asyncio.run(drive()) == 'simulate share-sell --tax-rate 25'
+
+
 def test_values_entered_last_are_the_defaults_of_the_next_start() -> None:
     _run(_tui(), 'SEC --in-stock')
 
     assert _inspect(_tui(), _line, 'SEC') == 'view securities --in-stock'
     assert _inspect(_tui(), _line, 'SEC --inactive') == 'view securities --inactive'
+
+
+def test_saved_values_are_written_in_one_go(tmp_path: Path) -> None:
+    _run(_tui(), 'SEC --in-stock')
+
+    assert [path.name for path in (tmp_path / 'pp-terminal').iterdir()] == ['tui.json']  # nothing half-written left over
 
 
 def test_unreadable_saved_values_are_left_out(tmp_path: Path) -> None:

@@ -77,6 +77,49 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
     assert line == f'simulate share-sell {security_id}'
 
 
+def test_sale_opens_as_plan_and_enter_on_a_security_shows_its_lots(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, str, object, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SELL')
+            plan = _output_text(tui)
+            await _choose_row(tui, pilot, 'Mercedes')
+            return plan, _output_text(tui), tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
+
+    plan, lots, security_id, line = asyncio.run(drive())
+
+    assert 'SHARE SALE PLAN' in plan
+    assert 'SHARE SALE SIMULATION' in lots
+    assert line == f'simulate share-sell {security_id} --lots'
+
+
+def test_enter_on_a_sale_plan_asked_for_explicitly_keeps_its_other_options(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[object, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SELL --summary --tax-rate 25')
+            await _choose_row(tui, pilot, 'Mercedes')
+            return tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
+
+    security_id, line = asyncio.run(drive())
+
+    assert line == f'simulate share-sell {security_id} --tax-rate 25 --lots'
+
+
+def test_enter_on_a_targeted_sale_plan_shows_the_lots_of_the_whole_plan(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SELL --target-gross 1000')
+            await _choose_row(tui, pilot, 'Mercedes')
+            return _output_text(tui), _line(tui)
+
+    lots, line = asyncio.run(drive())
+
+    assert 'SHARE SALE SIMULATION' in lots
+    assert line == 'simulate share-sell --target-gross 1000 --lots'
+
+
 def test_enter_on_a_security_simulates_its_sale_when_its_id_is_left_out_of_the_fields(tui: PortfolioTerminalApp) -> None:
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:

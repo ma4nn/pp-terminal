@@ -59,9 +59,9 @@ Started without a command, _pp-terminal_ opens an interactive terminal user inte
 pp-terminal --file depot.xml
 ```
 - **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field.
-- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
+- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values you enter or type are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
 - **Compare in panels:** `F6` splits off a new panel with the current command, up to four. Each panel keeps its own command line and is updated live, e.g. withdrawal plans with different end dates side by side.
-- **Drill down:** press Enter on a row, e.g. a security leads to its share sale simulation, a withdrawal plan to its outlook. With several panels, the result opens in the next panel, so the row you chose stays in view.
+- **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook.
 - **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
 
 The colors follow a [Textual theme](https://textual.textualize.io/guide/design/#themes), switch it with `ctrl+p` or in the configuration file:
@@ -107,7 +107,7 @@ price date is given instead (`latestPriceDate` / `salePriceDate`).
 | `simulate interest`   | Calculate how much interest you should have been earned per account and compare with actual values |
 | `simulate pmt`        | Calculate this year's net (after German tax) withdrawal so the portfolio lasts exactly N years at an assumed real return (amortization / annuity, recompute yearly) |
 | `simulate pmt-outlook`| Simulate how that yearly recomputed withdrawal holds up over random market paths: the range of net withdrawals to expect and how often they fall short of your need |
-| `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains)      |
+| `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains): one row per security, `--lots` lists every FIFO lot |
 | `simulate vap`        | Run a simulation for the expected German preliminary tax ("Vorabpauschale") on the portfolio       |
 
 Tax parameters (`[tax]`) and per-command assumptions (`[commands.simulate.*]`) live in the

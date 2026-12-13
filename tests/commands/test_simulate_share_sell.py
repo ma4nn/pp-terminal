@@ -97,7 +97,7 @@ def test_warns_about_held_but_unclassified_securities(warning_log: pytest.LogCap
 
 def _sell_lots(rows: list[dict[str, Any]]) -> pd.DataFrame:
     """Minimal per-lot sell result as produced by prepare_share_sell_df (one row per FIFO lot)."""
-    return pd.DataFrame(rows)
+    return pd.DataFrame([{'securityId': f"id-{row['securityName']}", **row} for row in rows])
 
 
 def test_summarize_sell_plan_aggregates_lots_per_security() -> None:

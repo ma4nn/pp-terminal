@@ -99,7 +99,7 @@ def _state_file() -> Path:
 def _saved_state() -> dict[str, dict[str, Any]]:
     try:
         return cast(dict[str, dict[str, Any]], json.loads(_state_file().read_text(encoding='utf-8')))
-    except (OSError, ValueError):  # e.g. cut off by another instance writing it at the same time
+    except (OSError, ValueError):  # e.g. edited by hand
         return {}
 
 
@@ -660,7 +660,10 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         state = {'lines': self._last_lines, 'panels': [{'line': panel.line, 'wide': panel.has_class('-wide')} for panel in self._panels], 'parametersCollapsed': self._active.parameters.collapsed}
         try:
             state_file.parent.mkdir(parents=True, exist_ok=True)
-            state_file.write_text(json.dumps(_saved_state() | {self._portfolio_key: state}), encoding='utf-8')
+            # replaced in one go, so another instance never reads it cut off and drops the other portfolios
+            written = state_file.with_name(f'.{state_file.name}.{os.getpid()}')
+            written.write_text(json.dumps(_saved_state() | {self._portfolio_key: state}), encoding='utf-8')
+            os.replace(written, state_file)
         except OSError as e:
             self._is_saving = False  # told once
             self.notify(f'The values entered and the panels are not remembered: {e}', severity='warning')
@@ -733,7 +736,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         word, _, rest = event.value.strip().partition(' ')
         path = next((path for path, command in _commands(self._commands) if _mnemonic(path, get_command_metadata(command)) == word.upper()), word)
         if rest:
-            self.action_execute(f'{path} {rest}')
+            self.action_execute(f'{path} {rest}', by_user=True)
         elif word:
             self.action_open(path)
         event.input.clear()
@@ -742,7 +745,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.action_open(self.query_one(_Menu).paths[str(event.tab.id)])
 
     def action_open(self, path: str) -> None:
-        self.action_execute(self._last_lines.get(path, path))
+        self.action_execute(self._last_lines.get(path, path), by_user=True)
 
     @on(Input.Submitted, '_Parameters Input')
     @on(Checkbox.Changed, '_Parameters Checkbox')
@@ -750,7 +753,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def execute_parameters(self) -> None:
         parameters = self._active.parameters
         if (line := parameters.command_line()) != parameters.shown_line:
-            self.action_execute(line, from_parameters=True)
+            self.action_execute(line, from_parameters=True, by_user=True)
 
     @on(Button.Pressed, '_Parameters Fields')
     def choose_fields(self, event: Button.Pressed) -> None:
@@ -768,9 +771,6 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         if not isinstance(table, ResultTable) or source is None:
             return
 
-        panels = self._panels
-        is_zoomed = self.query_one('#results').has_class('-zoomed')
-        target = source if is_zoomed else panels[min(panels.index(source) + 1, len(panels) - 1)]  # keeps the chosen row in view
         path = self._resolve(source.shown_line)[0]
         drill_down = DrillDown(path, shlex.split(source.shown_line)[len(path.split()):], table.source_row(event.cursor_row), self._ctx.obj.portfolio)
         destinations = ((path, destination) for path, _, metadata in _menu(self._commands, include_hidden=True)
@@ -780,7 +780,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             if args.is_web:
                 self.open_url(args.url)
         elif args is not None:
-            self.action_execute(shlex.join([*path.split(), *args]), panel=target)
+            self.action_execute(shlex.join([*path.split(), *args]), panel=source)
 
     def _resolve(self, line: str) -> tuple[str, TyperCommand | TyperGroup, dict[str, Any], dict[str, Any]]:
         ctx, command, names, values, defaults = self._ctx, self._commands, list[str](), dict[str, Any](), dict[str, Any]()
@@ -815,12 +815,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         else:
             parameters.show(path, command, values, defaults)
 
-    def action_execute(self, line: str, from_parameters: bool = False, panel: _Panel | None = None) -> None:
+    def action_execute(self, line: str, from_parameters: bool = False, panel: _Panel | None = None, by_user: bool = False) -> None:
         panel = panel or self._active
         panel.path, command, _, _ = self._resolve(line)
         panel.line, panel.heading = line, _title(command) if isinstance(command, TyperCommand) else ''
         panel.parameters.is_empty = not isinstance(command, TyperCommand) or all(parameter.hidden for parameter in cast(list[TyperArgument | TyperOption], command.params))
-        if panel.path:
+        if by_user and panel.path:  # e.g. not a drill-down, what its tab opens with again
             self._last_lines[panel.path] = line
         self._save()
         self._layout()

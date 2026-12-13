@@ -39,7 +39,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Money, Percent
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, RichOutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import Chart, TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer, format_money
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
@@ -53,6 +53,10 @@ _PLAIN_COLUMNS = frozenset({'year'})
 _ZERO_IS_A_RESULT = ('assumedReturn', 'shortfallRate')
 _MAX_PATHS = 1_000_000
 _DISPLAY_TOLERANCE = 0.005  # the returns are shown with two decimals
+_COURSE_CHARTS = (
+    Chart('Net Withdrawal', 'year', ('netP10', 'netMedian', 'netP90')),
+    Chart('Capital', 'year', ('capitalP10', 'capitalMedian', 'capitalP90')),
+)
 
 
 def summarize_scenario(assumed_return: Percent, simulation: AmortizationPaths, minimum_net: Money | None) -> dict[str, Any]:
@@ -119,8 +123,8 @@ def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
     return format_value(value, column_name, row)
 
 
-def _table_options(title: str) -> TableOptions:
-    return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT)
+def _table_options(title: str, charts: tuple[Chart, ...] = ()) -> TableOptions:
+    return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT, charts=charts)
 
 
 def is_interactive() -> bool:
@@ -238,7 +242,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     def course(assumed_return: Percent) -> Any:
         result = prepare_pmt_outlook_per_year(base, date, years, assumed_return, market, tax, paths, seed, minimum_net)
         result.insert(1, 'currency', portfolio.base_currency)
-        return output.result_table(result, _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_return:.2f}% Assumed Return"))
+        return output.result_table(result, _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_return:.2f}% Assumed Return", _COURSE_CHARTS))
 
     console.print(output.introduction(
         f'[bold]Assumptions:[/bold] {paths} random market paths with a real return of {market.expected_return:.2f}% ± {market.volatility:.2f}% p.a., '

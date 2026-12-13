@@ -29,10 +29,14 @@ from textual.color import Color
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, SelectionList
+from textual_plotext import PlotextPlot
 
 from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.output.strategy import RichOutputStrategy
-from pp_terminal.output.table_decorator import TableOptions, camel_case_to_title
+from pp_terminal.output.table_decorator import Chart, TableOptions, camel_case_to_title
+
+_CHART_COLORS = ('primary', 'accent', 'success', 'warning', 'error', 'secondary')
+_CHART_TICKS = 5
 
 
 class ResultTable(DataTable[Text]):
@@ -106,6 +110,35 @@ class ResultTable(DataTable[Text]):
         body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending)
         self._df = pd.concat([body, self._df.iloc[body_length:]])
         self._fill()
+
+
+class ResultChart(PlotextPlot):
+    def __init__(self, df: pd.DataFrame, options: TableOptions, chart: Chart) -> None:
+        super().__init__()
+        self._df = df.dropna(subset=[chart.x])
+        self._options = options
+        self._chart = chart
+        self.border_title = Content(chart.title.upper())
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self._draw()
+        self.app.theme_changed_signal.subscribe(self, lambda _: self._draw())
+
+    def _draw(self) -> None:
+        plt = self.plt
+        plt.clear_data()
+        colors = self.app.get_css_variables()
+        x = self._df[self._chart.x].tolist()
+        for column, color in zip(self._chart.y, _CHART_COLORS * len(self._chart.y)):
+            plt.plot(x, self._df[column].tolist(), marker='braille', color=Color.parse(colors[color]).rgb, label=camel_case_to_title(column))
+
+        values = self._df[list(self._chart.y)].stack()
+        if not values.empty:
+            ticks = [values.min() + (values.max() - values.min()) * index / (_CHART_TICKS - 1) for index in range(_CHART_TICKS)]
+            # labeled like the cells of the table
+            plt.yticks(ticks, [Text.from_markup(self._options.value_formatter(float(tick), self._chart.y[0], self._df.iloc[0])).plain for tick in ticks])
+        self.refresh()
 
 
 class Fields(Button):

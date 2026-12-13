@@ -109,6 +109,13 @@ def price_freshness_formatter(formatter: Callable[[Any, str, pd.Series], str], f
     return format_with_freshness
 
 
+@dataclass(frozen=True)
+class Chart:
+    title: str
+    x: str
+    y: tuple[str, ...]  # columns of the same unit, plotted as lines over x
+
+
 @dataclass
 class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     title: str = ''
@@ -121,6 +128,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     footer_lines: int = 0
     value_formatter: Callable[[Any, str, pd.Series], str] = format_value
     dimmed_rows: set[Any] = field(default_factory=set)
+    charts: tuple[Chart, ...] = ()  # drawn by front ends that can, e.g. the tui
 
 
 def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:

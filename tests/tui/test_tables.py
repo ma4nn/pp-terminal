@@ -20,13 +20,15 @@
 import asyncio
 from unittest.mock import patch
 
+from rich.text import Text
 from textual.widgets import Select
 
 from pp_terminal.tui import PortfolioTerminalApp
+from pp_terminal.tui.widgets import ResultChart
 from pp_terminal.utils.helper import format_money
 
 from tests.data.test_news_feed import RSS
-from tests.tui.helpers import _tui, _output_text, _table, _line, _panel, _settle, _enter, _choose_row, _press, _run
+from tests.tui.helpers import _tui, _output, _output_text, _table, _line, _panel, _settle, _enter, _choose_row, _press, _run
 
 
 def test_prices_are_marked_with_their_freshness(tui: PortfolioTerminalApp) -> None:
@@ -168,6 +170,30 @@ def test_enter_on_an_outlook_row_shows_the_course_of_its_return(tui: PortfolioTe
 
     assert line == 'simulate pmt-outlook --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10 --return 5 --per-year'
     assert 'PER YEAR AT 5.00% ASSUMED RETURN' in output
+
+
+def test_outlook_course_is_charted_above_its_table_with_the_amounts_formatted(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[list[str], str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'OUTL --return 5 --per-year --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10')
+            charts = _output(tui).query(ResultChart)
+            return [str(widget.border_title) for widget in _output(tui).query('ResultChart, ResultTable')], Text.from_ansi(str(charts.first().render())).plain
+
+    titles, chart = asyncio.run(drive())
+
+    assert titles == ['NET WITHDRAWAL', 'CAPITAL', 'AMORTIZATION WITHDRAWAL OUTLOOK PER YEAR AT 5.00% ASSUMED RETURN']
+    assert '€' in chart and 'Net Median' in chart
+
+
+def test_outlook_comparison_has_no_chart(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> int:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'OUTL --return 3 --return 5 --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10')
+            return len(_output(tui).query(ResultChart))
+
+    assert asyncio.run(drive()) == 0
 
 
 def test_enter_on_a_row_below_a_left_out_one_takes_its_own_account() -> None:

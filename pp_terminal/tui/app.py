@@ -61,7 +61,7 @@ from pp_terminal.output.strategy import AMBER, RED, THEME, RichOutputStrategy
 from pp_terminal.output.table_decorator import TableOptions, camel_case_to_title
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import footer
-from pp_terminal.tui.widgets import Fields, FieldsDialog, ResultTable
+from pp_terminal.tui.widgets import Fields, FieldsDialog, ResultChart, ResultTable
 from pp_terminal.validation.engine import validate_accounts, validate_securities
 
 _MAX_PANELS = 4
@@ -363,7 +363,7 @@ class _Output(VerticalScroll):
     pass
 
 
-class _Panel(Vertical):
+class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
     class Chosen(Message):
         def __init__(self, panel: '_Panel') -> None:
             super().__init__()
@@ -402,6 +402,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     #title { height: 1; background: $primary; color: auto; text-style: bold; padding: 0 1; }
     ResultTable { border: solid $border-blurred; border-title-color: $primary; border-title-style: bold; }
     ResultTable:focus { border: solid $border; }
+    ResultChart { height: 16; border: solid $border-blurred; border-title-color: $primary; border-title-style: bold; }
     _Parameters { height: auto; padding: 0 1; border-bottom: solid $border-blurred; display: none; }  /* only the active panel is edited */
     _Parameters:focus-within { border-bottom: solid $border; }
     _Panel.-active _Parameters { display: block; }
@@ -438,7 +439,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         Binding('f8', 'close', 'Close'),
         Binding('f9', 'next', 'Next'),
         Binding('f10', 'quit', 'Quit'),
-        Binding('backspace', 'back', 'Back'),  # not while typing, the inputs delete with it
+        Binding('backspace', 'drill_up', 'Back'),  # not while typing, the inputs delete with it
         Binding('ctrl+w', 'wide', 'Wide', show=False),  # not while typing, the inputs edit words with these keys
         Binding('ctrl+left', 'move(-1)', 'Move left', show=False),
         Binding('ctrl+right', 'move(1)', 'Move right', show=False),
@@ -622,7 +623,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return not self._active.parameters.is_empty or None  # None dims the key
         if action == 'fields':
             return self._active.parameters.fields_button is not None or None
-        if action == 'back':
+        if action == 'drill_up':
             return bool(self._active.history) or None
         return True
 
@@ -645,7 +646,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         if (fields := self._active.parameters.fields_button) is not None:
             self._choose_fields(fields)
 
-    def action_back(self) -> None:
+    def action_drill_up(self) -> None:
         if not self._active.history:
             self.bell()
             return
@@ -877,8 +878,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def run_command(self, line: str, panel: _Panel) -> None:
         buffer = _TerminalBuffer()
 
-        def show(text: str, *tables: ResultTable) -> None:
-            self.call_from_thread(self._show_output, panel, text, *tables)
+        def show(text: str, *results: Widget) -> None:
+            self.call_from_thread(self._show_output, panel, text, *results)
 
         def show_message(message: str) -> None:
             self.call_from_thread(self._show_message, panel, message)
@@ -893,7 +894,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return '\n'
 
         obj = copy.copy(self._ctx.obj)
-        obj.output = _TuiOutputStrategy(lambda df, options: show(buffer.take_new(), ResultTable(df, options)), show_message)
+        obj.output = _TuiOutputStrategy(lambda df, options: show(buffer.take_new(), *(ResultChart(df, options, chart) for chart in options.charts), ResultTable(df, options)),
+                                        show_message)
 
         root = logging.getLogger()
         stdin, sys.stdin = sys.stdin, _DefaultStdin(answer)
@@ -914,9 +916,9 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         show(buffer.take_new())
         self.call_from_thread(self._finish, panel)
 
-    def _show_output(self, panel: _Panel, text: str, *tables: ResultTable) -> None:
+    def _show_output(self, panel: _Panel, text: str, *results: Widget) -> None:
         if panel.is_attached:  # not closed meanwhile
-            panel.output.mount(*([Static(Text.from_ansi(text))] if text.strip() else []), *tables)
+            panel.output.mount(*([Static(Text.from_ansi(text))] if text.strip() else []), *results)
 
     def _invoke(self, args: list[str], obj: Any) -> None:
         # would be parsed as an option of pp-terminal itself

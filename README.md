@@ -61,7 +61,7 @@ pp-terminal --file depot.xml
 - **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field
 - **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values you enter or type are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
 - **Compare in panels:** `F6` splits off a new panel with the current command, up to four. Each panel keeps its own command line and is updated live, e.g. withdrawal plans with different end dates side by side.
-- **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook and an outlook row to its course over the years.
+- **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook and an outlook row to its course over the years, charted for the net withdrawal and the capital.
 - **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
 
 The colors follow a [Textual theme](https://textual.textualize.io/guide/design/#themes), switch it with `ctrl+p` or in the configuration file:
@@ -356,6 +356,8 @@ into the GO field), and `available_fields` lists the choices of a `--fields` opt
 when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id` and the source command line) and
 returns the arguments to run with, a `Link` to open in the browser instead (e.g. of a news article), or `None` if the row is
 none of its business.
+To have the TUI draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
+in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

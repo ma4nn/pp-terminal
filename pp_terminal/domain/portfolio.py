@@ -36,6 +36,7 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     _prices: DataFrame[SecurityPriceSchema] = SecurityPriceSchema.empty()
     _attributes: dict[str, dict[str, Attribute]] = {}
     _taxonomies: dict[str, Taxonomy] = {}
+    _taxonomy_categories: pd.DataFrame = pd.DataFrame()  # indexed by categoryId: taxonomyName, parent, name, weight, rank
     _taxonomy_assignments: pd.DataFrame = pd.DataFrame()
     base_currency: str = ''
 
@@ -47,7 +48,8 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
             prices: DataFrame[SecurityPriceSchema] | None = None,
             attributes: dict[str, dict[str, Attribute]] | None = None,
             taxonomies: dict[str, Taxonomy] | None = None,
-            taxonomy_assignments: pd.DataFrame | None = None
+            taxonomy_assignments: pd.DataFrame | None = None,
+            taxonomy_categories: pd.DataFrame | None = None
     ):
         if accounts is not None:
             try:
@@ -79,6 +81,7 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
         self._attributes = attributes if attributes is not None else {}
         self._taxonomies = taxonomies if taxonomies is not None else {}
         self._taxonomy_assignments = taxonomy_assignments if taxonomy_assignments is not None else pd.DataFrame()
+        self._taxonomy_categories = taxonomy_categories if taxonomy_categories is not None else pd.DataFrame()
 
     @property
     def securities_accounts(self) -> DataFrame[AccountSchema]:
@@ -128,6 +131,10 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     @property
     def taxonomy_assignments(self) -> pd.DataFrame:
         return self._taxonomy_assignments
+
+    @property
+    def taxonomy_categories(self) -> pd.DataFrame:
+        return self._taxonomy_categories
 
 
 def get_security_by_id(portfolio: Portfolio, security_id: str) -> Security:

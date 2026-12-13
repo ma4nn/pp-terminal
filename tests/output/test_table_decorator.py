@@ -24,7 +24,7 @@ from rich.console import Console
 
 from pp_terminal.output.strategy import THEME
 from pp_terminal.domain.schemas import PriceFreshness
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions, format_value, price_freshness_formatter
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, format_value, price_freshness_formatter, sort_tree, tree_labels
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -375,3 +375,34 @@ def test_bars_are_left_out_of_a_table_too_narrow_for_them() -> None:
 
     assert '0.50' in capture.get()
     assert '█' not in capture.get()
+
+
+_TREE_DF = pd.DataFrame({
+    'name': ['World', 'America', 'USA', 'Canada', 'Europe', 'Germany'],
+    'depth': [0, 1, 2, 2, 1, 2],
+    'value': [100.0, 70.0, 60.0, 10.0, 30.0, 30.0],
+})
+
+
+def test_tree_labels_draw_the_branches_to_each_row() -> None:
+    assert list(tree_labels(_TREE_DF, Tree('name', 'depth'))) == [
+        'World',
+        '├─ America',
+        '│  ├─ USA',
+        '│  └─ Canada',
+        '└─ Europe',
+        '   └─ Germany',
+    ]
+
+
+def test_sorting_a_tree_sorts_the_subcategories_among_themselves() -> None:
+    ascending = sort_tree(_TREE_DF, Tree('name', 'depth'), 'value', ascending=True)
+
+    assert list(ascending['name']) == ['World', 'Europe', 'Germany', 'America', 'Canada', 'USA']
+
+
+def test_rows_without_a_value_are_sorted_last_in_both_directions() -> None:
+    df = _TREE_DF.assign(value=[100.0, None, 60.0, 10.0, 30.0, 30.0])
+
+    for ascending in (True, False):
+        assert list(sort_tree(df, Tree('name', 'depth'), 'value', ascending)['name'])[1:3] == ['Europe', 'Germany']

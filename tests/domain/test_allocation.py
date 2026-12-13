@@ -22,7 +22,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from pp_terminal.domain.allocation import allocation_by_category, build_category_map, target_allocation
+from pp_terminal.domain.allocation import allocation_by_category, build_category_map, category_tree, target_allocation
 from pp_terminal.exceptions import InputError
 
 
@@ -79,18 +79,23 @@ def test_empty_assignments_raises() -> None:
 
 
 def _categories(rows: list[list[Any]]) -> pd.DataFrame:
-    return pd.DataFrame(rows, columns=['uuid', 'taxonomy', 'parent', 'weight']).set_index('uuid')
+    return pd.DataFrame([[*row, rank] for rank, row in enumerate(rows)],
+                        columns=['categoryId', 'taxonomyName', 'parent', 'name', 'weight', 'rank']).set_index('categoryId')
+
+
+_TREE: list[list[Any]] = [
+    ['root', 'Allocation', None, 'Allocation', 10000],
+    ['safe', 'Allocation', 'root', 'Safe', 3000],
+    ['risky', 'Allocation', 'root', 'Risky', 7000],
+    ['equity', 'Allocation', 'risky', 'Equity', 6000],
+    ['bonds', 'Allocation', 'risky', 'Bonds', 4000],
+]
 
 
 def test_target_allocation_multiplies_the_weights_of_the_parents() -> None:
-    target = target_allocation(_categories([
-        ['root', 'tax-1', None, 10000],
-        ['safe', 'tax-1', 'root', 3000],
-        ['risky', 'tax-1', 'root', 7000],
-        ['equity', 'tax-1', 'risky', 6000],
-        ['bonds', 'tax-1', 'risky', 4000],
-    ]))
+    target = target_allocation(_categories(_TREE))
 
+    assert target['root'] == pytest.approx(1.0)
     assert target['safe'] == pytest.approx(0.3)
     assert target['equity'] == pytest.approx(0.42)
     assert target['bonds'] == pytest.approx(0.28)
@@ -98,33 +103,51 @@ def test_target_allocation_multiplies_the_weights_of_the_parents() -> None:
 
 def test_taxonomy_whose_weights_do_not_add_up_has_no_target_allocation() -> None:
     target = target_allocation(_categories([
-        ['root-1', 'tax-1', None, 10000],
-        ['equity', 'tax-1', 'root-1', 10000],
-        ['bonds', 'tax-1', 'root-1', 10000],  # left at the default of 100%
-        ['root-2', 'tax-2', None, 10000],
-        ['europe', 'tax-2', 'root-2', 10000],
+        ['root-1', 'Classes', None, 'Classes', 10000],
+        ['equity', 'Classes', 'root-1', 'Equity', 10000],
+        ['bonds', 'Classes', 'root-1', 'Bonds', 10000],  # left at the default of 100%
+        ['root-2', 'Regions', None, 'Regions', 10000],
+        ['europe', 'Regions', 'root-2', 'Europe', 10000],
     ]))
 
-    assert target[['equity', 'bonds']].isna().all()
+    assert target[['root-1', 'equity', 'bonds']].isna().all()
     assert target['europe'] == pytest.approx(1.0)
 
 
-def test_allocation_splits_an_item_by_its_weights_and_relates_to_the_total_value() -> None:
-    df = _assignments([
-        ['Regions', 'sec-1', 'security', 'Europe', 6000],
-        ['Regions', 'sec-1', 'security', 'America', 4000],
-        ['Regions', 'acc-1', 'account', 'Europe', 10000],
+def test_category_tree_lists_each_category_after_its_parent_by_rank() -> None:
+    tree = category_tree(_categories(list(reversed(_TREE))))  # ranked the other way round
+
+    assert list(tree.index) == ['root', 'risky', 'bonds', 'equity', 'safe']
+    assert list(tree['depth']) == [0, 1, 2, 2, 1]
+
+
+def _assigned(rows: list[list[Any]]) -> pd.DataFrame:
+    return pd.DataFrame(rows, columns=['itemId', 'itemType', 'categoryId', 'weight'])
+
+
+def test_allocation_adds_up_the_subcategories_and_splits_an_item_by_its_weights() -> None:
+    assignments = _assigned([
+        ['sec-1', 'security', 'equity', 6000],
+        ['sec-1', 'security', 'bonds', 4000],
+        ['acc-1', 'account', 'safe', 10000],
     ])
 
-    allocation = allocation_by_category(df, pd.Series({'sec-1': 1000.0, 'acc-1': 200.0, 'sec-2': 800.0})).set_index('categoryName')
+    allocation = allocation_by_category(_categories(_TREE), assignments, pd.Series({'sec-1': 1000.0, 'acc-1': 200.0, 'sec-2': 800.0}))
 
-    assert allocation.loc['Europe', 'marketValue'] == pytest.approx(800.0)
-    assert allocation.loc['America', 'marketValue'] == pytest.approx(400.0)
-    assert allocation.loc['Europe', 'allocation'] == pytest.approx(0.4)  # the unclassified sec-2 counts in the total
-    assert allocation['targetAllocation'].isna().all()
+    assert allocation.loc['equity', 'marketValue'] == pytest.approx(600.0)
+    assert allocation.loc['risky', 'marketValue'] == pytest.approx(1000.0)
+    assert allocation.loc['risky', 'securities'] == 1  # split, but one security
+    assert allocation.loc['root', 'accounts'] == 1
+    assert allocation.loc['root', 'allocation'] == pytest.approx(0.6)  # the unclassified sec-2 counts in the total
+    assert allocation.loc['risky', 'targetAllocation'] == pytest.approx(0.7)
 
 
 def test_no_value_makes_no_allocation() -> None:
-    df = _assignments([['Regions', 'sec-1', 'security', 'Europe', 10000]])
+    allocation = allocation_by_category(_categories(_TREE), _assigned([['sec-1', 'security', 'equity', 10000]]), pd.Series(dtype='float64'))
 
-    assert allocation_by_category(df, pd.Series(dtype='float64')).empty
+    assert allocation['allocation'].isna().all()
+    assert allocation.loc['equity', 'securities'] == 1
+
+
+def test_no_categories_make_no_allocation() -> None:
+    assert allocation_by_category(pd.DataFrame(), pd.DataFrame(), pd.Series(dtype='float64')).empty

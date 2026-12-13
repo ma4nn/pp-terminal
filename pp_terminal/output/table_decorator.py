@@ -145,6 +145,48 @@ class Chart:
     y: tuple[str, ...]  # columns of the same unit, plotted as lines over x
 
 
+@dataclass(frozen=True)
+class Tree:
+    column: str  # labeled with the branches of the tree
+    depth: str  # column of the depth below the root, the rows in tree order
+
+
+def tree_labels(df: pd.DataFrame, tree: Tree) -> pd.Series:
+    """The labels of the tree column prefixed with the branches leading to them."""
+    depths = df[tree.depth].tolist()
+
+    def has_next_sibling(position: int, depth: int) -> bool:
+        following = next((other for other in depths[position + 1:] if other <= depth), None)
+        return following == depth
+
+    prefixes = []
+    for position, depth in enumerate(depths):
+        lines = ''.join('│  ' if has_next_sibling(position, level) else '   ' for level in range(1, depth))
+        prefixes.append(lines + ('├─ ' if has_next_sibling(position, depth) else '└─ ') if depth > 0 else '')
+
+    return pd.Series(prefixes, index=df.index) + df[tree.column].astype(str)
+
+
+def sort_tree(df: pd.DataFrame, tree: Tree, column: str, ascending: bool, key: Callable[[pd.Series], pd.Series] | None = None) -> pd.DataFrame:
+    """Sorts the subcategories of each row among themselves, keeping the tree."""
+    values = (key(df[column]) if key else df[column]).tolist()
+    children: dict[int, list[int]] = {-1: []}
+    parents = [(-1, -1)]
+    for position, depth in enumerate(df[tree.depth]):
+        while parents[-1][1] >= depth:
+            parents.pop()
+        children[parents[-1][0]].append(position)
+        children[position] = []
+        parents.append((position, depth))
+
+    def ordered(parent: int) -> list[int]:
+        missing = [child for child in children[parent] if pd.isna(values[child])]
+        present = sorted((child for child in children[parent] if not pd.isna(values[child])), key=lambda child: values[child], reverse=not ascending)
+        return [position for child in present + missing for position in [child, *ordered(child)]]
+
+    return df.iloc[ordered(-1)]
+
+
 @dataclass
 class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     title: str = ''
@@ -159,6 +201,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     dimmed_rows: set[Any] = field(default_factory=set)
     charts: tuple[Chart, ...] = ()  # drawn by front ends that can, e.g. the tui
     bars: tuple[str, ...] = ()  # numeric columns drawn with a bar after their value, scaled to the largest one
+    tree: Tree | None = None
 
 
 def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:

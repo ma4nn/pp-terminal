@@ -33,7 +33,7 @@ from textual_plotext import PlotextPlot
 
 from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.output.strategy import RichOutputStrategy
-from pp_terminal.output.table_decorator import Chart, TableOptions, camel_case_to_title
+from pp_terminal.output.table_decorator import Chart, TableOptions, camel_case_to_title, sort_tree
 
 _CHART_COLORS = ('primary', 'accent', 'success', 'warning', 'error', 'secondary')
 _CHART_TICKS = 5
@@ -117,7 +117,10 @@ class ResultTable(DataTable[Text]):
         body_length = len(self._df) - self._options.footer_lines
         body = self._df.iloc[:body_length]
         column = next((column for column in body.columns if camel_case_to_title(str(column)).upper() == header), None)
-        body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending, key=_sort_key)
+        if self._options.tree is not None:
+            body = body if column is None else sort_tree(body, self._options.tree, column, ascending, _sort_key)
+        else:
+            body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending, key=_sort_key)
         self._df = pd.concat([body, self._df.iloc[body_length:]])
         self._fill()
 

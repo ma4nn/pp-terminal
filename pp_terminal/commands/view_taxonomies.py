@@ -28,7 +28,7 @@ from pp_terminal.domain.allocation import allocation_by_category
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, colorize, format_value
+from pp_terminal.output.table_decorator import TableOptions, Tree, colorize, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer, format_percent
 from pp_terminal.commands.metadata import command_metadata
@@ -46,41 +46,19 @@ def prepare_taxonomies_df(
         return_scenarios: list[dict[str, float]] | None = None,
         by: datetime | None = None,
 ) -> pd.DataFrame:
-    assignments = portfolio.taxonomy_assignments
-    if assignments.empty:
-        return pd.DataFrame(columns=['Taxonomy', 'Category', 'Securities', 'Accounts'])
+    """Each taxonomy as tree of its categories, with what is assigned to a category or its subcategories, without the empty ones not aimed at."""
+    allocation = allocation_by_category(portfolio.taxonomy_categories, portfolio.taxonomy_assignments, item_values(PortfolioSnapshot(portfolio, by)))
+    result = allocation.rename(columns={'taxonomyName': 'Taxonomy', 'categoryName': 'Category', 'securities': 'Securities', 'accounts': 'Accounts'})
+    result.insert(result.columns.get_loc('marketValue'), 'currency', portfolio.base_currency)
+    result['deviation'] = result['allocation'] - result['targetAllocation']
+    result = result[(result['Securities'] + result['Accounts'] > 0) | (result['targetAllocation'] > 0)]  # a parent has at least the target of its subcategories
 
-    counts = (assignments.groupby(['taxonomyName', 'categoryName', 'itemType'])
-              .size()
-              .unstack('itemType', fill_value=0)
-              .rename(columns={'security': 'Securities', 'account': 'Accounts'})
-              .reset_index()
-              .rename(columns={'taxonomyName': 'Taxonomy', 'categoryName': 'Category'}))
-
-    for col in ('Securities', 'Accounts'):
-        if col not in counts.columns:
-            counts[col] = 0
-
-    result = counts[['Taxonomy', 'Category', 'Securities', 'Accounts']].sort_values(['Taxonomy', 'Category'])
-    result = _add_allocation_columns(result, portfolio, PortfolioSnapshot(portfolio, by))
-
-    return _add_return_columns(result, taxonomy, return_scenarios or [])
+    return _add_return_columns(result.reset_index(drop=True), taxonomy, return_scenarios or [])
 
 
 def item_values(snapshot: PortfolioSnapshot) -> pd.Series:
     """Market value of each security and balance of each deposit account, unconverted in their own currencies."""
     return pd.concat([snapshot.values.groupby('securityId').sum(), snapshot.balances.groupby('accountId').sum()])
-
-
-def _add_allocation_columns(df: pd.DataFrame, portfolio: Portfolio, snapshot: PortfolioSnapshot) -> pd.DataFrame:
-    allocation = allocation_by_category(portfolio.taxonomy_assignments, item_values(snapshot))
-    if allocation.empty:
-        return df
-
-    df = df.merge(allocation.rename(columns={'taxonomyName': 'Taxonomy', 'categoryName': 'Category'}), on=['Taxonomy', 'Category'], how='left')
-    df['deviation'] = df['allocation'] - df['targetAllocation']
-    df.insert(df.columns.get_loc('marketValue'), 'currency', portfolio.base_currency)
-    return df
 
 
 def foreign_currency_items(portfolio: Portfolio, values: pd.Series) -> list[str]:
@@ -91,11 +69,13 @@ def foreign_currency_items(portfolio: Portfolio, values: pd.Series) -> list[str]
 
 
 def _add_return_columns(df: pd.DataFrame, taxonomy: str | None, scenarios: list[dict[str, float]]) -> pd.DataFrame:
-    """Attaches the per-category returns configured for `taxonomy`, one column per scenario, blank for other taxonomies."""
+    """Attaches the per-category returns configured for `taxonomy` to the categories without subcategories, those assigned to in
+    the simulation, one column per scenario, blank for other taxonomies."""
     if not taxonomy or not scenarios:
         return df
 
-    in_taxonomy = df['Taxonomy'] == taxonomy
+    is_leaf = df['depth'].shift(-1, fill_value=0) <= df['depth']
+    in_taxonomy = (df['Taxonomy'] == taxonomy) & is_leaf
     for index, scenario in enumerate(scenarios, start=1):
         column = 'Expected Return' if len(scenarios) == 1 else f'Expected Return {index}'
         default, overrides = split_return_scenario(scenario)
@@ -137,9 +117,8 @@ def print_taxonomies(ctx: typer.Context, by: Annotated[datetime, typer.Option(he
     df = prepare_taxonomies_df(portfolio, config.taxonomy, scenarios, by)
 
     console.print(*output.result_table(
-        df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories per {by.strftime('%Y-%m-%d')}", show_index=False, value_formatter=_format_counts,
-                         non_summable_columns=(*(col for col in df.columns if col.startswith('Expected Return')), 'marketValue', *_PERCENT_COLUMNS),
-                         bars=('allocation',))
+        df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories per {by.strftime('%Y-%m-%d')}", show_index=False, show_total=False,
+                         value_formatter=_format_counts, table_hidden_columns=('Taxonomy', 'depth'), bars=('allocation',), tree=Tree('Category', 'depth'))
     ))
 
     if foreign := foreign_currency_items(portfolio, item_values(PortfolioSnapshot(portfolio, by))):

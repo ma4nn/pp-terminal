@@ -25,18 +25,18 @@ from textual.widgets import Tab, Tabs
 
 from pp_terminal.tui import PortfolioTerminalApp
 
-from tests.tui.helpers import _tui, _text, _line, _output, _titles, _settle, _choose_row, _run, _run_panels
+from tests.tui.helpers import _tui, _text, _line, _output, _titles, _settle, _enter, _choose_row, _run, _run_panels
 
 
 def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[list[str], list[str], list[str], str, str, bool]:
         async with tui.run_test(size=(200, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'PMT --return 3 --end-date 2050-01-01 --tax-rate 25', 'enter')
+            await _enter(tui, pilot, 'PMT --return 3 --end-date 2050-01-01 --tax-rate 25')
             await _settle(tui, pilot)
             await pilot.press('f6')
             await _settle(tui, pilot)
-            await pilot.press(*'PMT --return 3 --end-date 2060-01-01 --tax-rate 25', 'enter')
+            await _enter(tui, pilot, 'PMT --return 3 --end-date 2060-01-01 --tax-rate 25')
             await _settle(tui, pilot)
             first, second = tui.query('_Panel')
             tables = [str(table.border_title) for table in tui.query('_Panel DataTable')]
@@ -62,7 +62,7 @@ def test_only_the_active_panel_shows_its_parameter_fields(tui: PortfolioTerminal
             await _settle(tui, pilot)
             await pilot.press('f6')
             await _settle(tui, pilot)
-            await pilot.press(*'SEC --in-stock', 'enter')
+            await _enter(tui, pilot, 'SEC --in-stock')
             await _settle(tui, pilot)
             panels = tui.query('_Panel')
             return [any(field.display and field.region.height for field in panel.query('_Parameters Input, _Parameters Checkbox')) for panel in panels]
@@ -75,8 +75,8 @@ def test_parameters_fit_into_one_line_unless_the_panel_is_too_narrow(tui: Portfo
         async with tui.run_test(size=(200, 44)) as pilot:
             await _settle(tui, pilot)
             lines = []
-            for keys in ('ACCT', 'OUTL'):
-                await pilot.press(*keys, 'enter')
+            for line in ('ACCT', 'OUTL'):
+                await _enter(tui, pilot, line)
                 await _settle(tui, pilot)
                 lines.append(len({cell.region.y for cell in tui.query('_Panel.-active _Parameters Grid > *')}))
             return lines[0], lines[1]
@@ -93,7 +93,7 @@ def test_activated_panel_without_a_table_takes_the_focus(tui: PortfolioTerminalA
             await _settle(tui, pilot)
             await pilot.press('f6')
             await _settle(tui, pilot)
-            await pilot.press(*'view securities --unknown', 'enter')
+            await _enter(tui, pilot, 'view securities --unknown')
             await _settle(tui, pilot)
             await pilot.press('alt+1')
             await pilot.press('alt+2')
@@ -121,7 +121,7 @@ def test_clicked_panel_shows_its_parameters(tui: PortfolioTerminalApp) -> None:
             await _settle(tui, pilot)
             await pilot.press('f6')
             await _settle(tui, pilot)
-            await pilot.press(*'SEC --in-stock', 'enter')
+            await _enter(tui, pilot, 'SEC --in-stock')
             await _settle(tui, pilot)
             await pilot.click(tui.query('_Panel').first())
             await _settle(tui, pilot)

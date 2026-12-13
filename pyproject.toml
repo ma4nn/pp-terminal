@@ -52,6 +52,7 @@ dev = [
     "bandit>=1.8.2,<2.0.0",
     "mutmut>=3.4.0,<4.0.0",
     "coverage>=7.13.1,<8.0.0",
+    "pytest-xdist>=3.8.0,<4.0.0",
 ]
 
 [tool.mutmut]
@@ -62,3 +63,4 @@ also_copy = ["ppxml2db/"]
 [tool.coverage.run]
 source = ["pp_terminal/"]
 omit = ["tests/*", "*/__init__.py"]
+patch = ["subprocess"]  # measures the pytest-xdist workers

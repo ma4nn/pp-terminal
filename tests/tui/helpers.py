@@ -96,6 +96,14 @@ async def _settle(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> None:
     await pilot.pause()
 
 
+async def _enter(tui: PortfolioTerminalApp, pilot: Pilot[None], line: str) -> None:
+    command = tui.query_one('#command', Input)
+    if not command.has_focus:
+        raise AssertionError('The command line is not focused, keys typed would go elsewhere')
+    command.value = line  # typing it key by key costs the pilot about 70 ms per key
+    await pilot.press('enter')
+
+
 async def _open_fields(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> SelectionList[str]:
     await pilot.click('_Panel.-active _Parameters Button')
     await pilot.pause()
@@ -110,11 +118,13 @@ async def _choose_row(tui: PortfolioTerminalApp, pilot: Pilot[None], text: str, 
     await _settle(tui, pilot)
 
 
-def _run(tui: PortfolioTerminalApp, *keys: str, overlapping_commands: tuple[str, ...] = ()) -> str:
+def _run(tui: PortfolioTerminalApp, line: str | None = None, keys: tuple[str, ...] = (), overlapping_commands: tuple[str, ...] = ()) -> str:
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)  # the accounts shown on start
-            await pilot.press(*keys)
+            await pilot.press(*keys)  # pressed before the line is entered
+            if line is not None:
+                await _enter(tui, pilot, line)
             for command in overlapping_commands:  # the pilot would wait for each command to finish
                 tui.action_execute(command)
             await _settle(tui, pilot)

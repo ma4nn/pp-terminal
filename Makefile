@@ -18,7 +18,8 @@ check:
 	uv run mypy .
 
 test:
-	uv run coverage run --data-file=tests/.coverage -m pytest tests
+	uv run coverage run --data-file=tests/.coverage -m pytest -n auto tests
+	uv run coverage combine --quiet --data-file=tests/.coverage
 
 test-mutations:
 	uv run mutmut run; status=$$?; uv run mutmut results; exit $$status

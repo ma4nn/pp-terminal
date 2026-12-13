@@ -34,7 +34,7 @@ from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.utils.helper import format_money
 
 from tests.data.test_news_feed import RSS
-from tests.tui.helpers import _tui, _text, _row, _colored_cells, _backgrounds, _line, _output, _panel, _messages, _placeholders, _settle, _open_fields, _choose_row, _run
+from tests.tui.helpers import _tui, _text, _row, _colored_cells, _backgrounds, _line, _output, _panel, _messages, _placeholders, _settle, _enter, _open_fields, _choose_row, _run
 
 
 def test_start_shows_the_accounts(tui: PortfolioTerminalApp) -> None:
@@ -81,7 +81,7 @@ def test_tab_of_a_typed_command_is_selected(tui: PortfolioTerminalApp) -> None:
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'simulate pmt-outlook --return 4 --end-date 2060-01-01 --expected-return 5 --volatility 15 --paths 10', 'enter')
+            await _enter(tui, pilot, 'simulate pmt-outlook --return 4 --end-date 2060-01-01 --expected-return 5 --volatility 15 --paths 10')
             await _settle(tui, pilot)
             menu = tui.query_one('#menu', Tabs)
             return str(menu.query_one(f'#{menu.active}', Tab).label)
@@ -93,7 +93,7 @@ def test_mnemonic_runs_its_command_with_the_given_options(tui: PortfolioTerminal
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'sec --in-stock', 'enter')
+            await _enter(tui, pilot, 'sec --in-stock')
             await _settle(tui, pilot)
             return _line(tui), tui.query_one('#command', Input).value
 
@@ -104,33 +104,33 @@ def test_mnemonic_runs_its_command_with_the_given_options(tui: PortfolioTerminal
 
 
 def test_help_of_a_command_fits_into_the_panel(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'view accounts --help', 'enter')
+    output = _run(tui, 'view accounts --help')
 
     assert 'Usage' in output
     assert max(len(line) for line in output.splitlines()) <= 146
 
 
 def test_brackets_in_a_command_do_not_crash(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *"""view accounts --fields '[/x],[A="'""", 'enter')
+    output = _run(tui, """view accounts --fields '[/x],[A="'""")
 
     assert "not found" in output
 
 
 def test_command_without_its_optional_argument_shows_its_output(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'SELL', 'enter')
+    output = _run(tui, 'SELL')
 
     assert 'SHARE' in output
 
 
 def test_prices_are_marked_with_their_freshness(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'SEC --in-stock --fields Name,LatestPrice', 'enter')
+    output = _run(tui, 'SEC --in-stock --fields Name,LatestPrice')
 
     assert f'Amazon.com Inc. {format_money(228.34, "USD")} ●' in output
     assert 'LATEST PRICE DATE' not in output
 
 
 def test_typed_command_shows_its_output(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'view securities --in-stock', 'enter')
+    output = _run(tui, 'view securities --in-stock')
 
     assert 'ACTIVE SECURITIES' in output
     assert 'NVIDIA Corp. 918422 2.0000' in output
@@ -138,7 +138,7 @@ def test_typed_command_shows_its_output(tui: PortfolioTerminalApp) -> None:
 
 
 def test_function_key_jumps_to_the_command_line(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, 'f2', *'SEC', 'enter')
+    output = _run(tui, 'SEC', keys=('f2',))
 
     assert 'ACTIVE SECURITIES' in output
 
@@ -191,19 +191,19 @@ def test_function_key_reruns_the_command(tui: PortfolioTerminalApp, monkeypatch:
 
 
 def test_unknown_command_is_reported_instead_of_crashing(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'nonsense', 'enter')
+    output = _run(tui, 'nonsense')
 
     assert "No such command 'nonsense'" in output
 
 
 def test_unknown_subcommand_is_reported_instead_of_crashing(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'view nonsense', 'enter')
+    output = _run(tui, 'view nonsense')
 
     assert "No such command 'nonsense'" in output
 
 
 def test_missing_value_without_default_is_reported(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'simulate interest --year 2024', 'enter')
+    output = _run(tui, 'simulate interest --year 2024')
 
     assert 'Missing: Interest Rate (%), enter it in the parameters (F3)' in output
 
@@ -212,7 +212,7 @@ def test_questions_are_answered_with_their_default(tui: PortfolioTerminalApp) ->
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'VAP', 'enter')
+            await _enter(tui, pilot, 'VAP')
             await _settle(tui, pilot)
             return _text(_output(tui)), _messages(tui)
 
@@ -223,13 +223,13 @@ def test_questions_are_answered_with_their_default(tui: PortfolioTerminalApp) ->
 
 
 def test_root_option_is_rejected(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'--version', 'enter')
+    output = _run(tui, '--version')
 
     assert '"--version" is not available inside the tui' in output
 
 
 def test_command_taking_over_the_terminal_is_rejected(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'mcp', 'enter')
+    output = _run(tui, 'mcp')
 
     assert '"mcp" is not available inside the tui' in output
 
@@ -240,7 +240,7 @@ def test_hints_and_warnings_are_shown_apart_from_the_output(tui: PortfolioTermin
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*command, 'enter')
+            await _enter(tui, pilot, command)
             await _settle(tui, pilot)
             return _text(_output(tui)), _messages(tui)
 
@@ -278,7 +278,7 @@ def test_validation_results_are_listed(request: TopRequest) -> None:
 
 
 def test_command_and_option_are_completed(tui: PortfolioTerminalApp) -> None:
-    output = _run(tui, *'view sec', 'right', *' --fields Name,Shares --in-', 'right', 'enter')
+    output = _run(tui, keys=(*'view sec', 'right', *' --fields Name,Shares --in-', 'right', 'enter'))
 
     assert 'ACTIVE SECURITIES' in output
     assert 'NVIDIA Corp. 2.0000' in output
@@ -316,7 +316,7 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
     async def drive() -> tuple[str, object, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC', 'enter')
+            await _enter(tui, pilot, 'SEC')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'Mercedes')
             return _text(_output(tui)), tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
@@ -331,7 +331,7 @@ def test_enter_on_a_total_row_does_nothing(tui: PortfolioTerminalApp) -> None:
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'VAP', 'enter')
+            await _enter(tui, pilot, 'VAP')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'TOTAL')
             return _text(_output(tui))
@@ -343,7 +343,7 @@ def _run_and_change(tui: PortfolioTerminalApp, command: str, field: str, *keys: 
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*command, 'enter')
+            await _enter(tui, pilot, command)
             await _settle(tui, pilot)
             tui.query(field).last().focus()
             await pilot.press(*keys)
@@ -371,7 +371,7 @@ def test_chosen_fields_rerun_the_command(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC --in-stock', 'enter')
+            await _enter(tui, pilot, 'SEC --in-stock')
             await _settle(tui, pilot)
             fields = await _open_fields(tui, pilot)
             fields.select('shares')
@@ -396,7 +396,7 @@ def test_parameters_show_the_defaults_in_use(tui: PortfolioTerminalApp) -> None:
     async def drive() -> dict[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'simulate vap --year 2023', 'enter')
+            await _enter(tui, pilot, 'simulate vap --year 2023')
             await _settle(tui, pilot)
             return _placeholders(tui)
 
@@ -414,7 +414,7 @@ def test_parameters_show_the_defaults_of_the_config_file(request: TopRequest) ->
     async def drive() -> dict[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'OUTL --return 4 --paths 10', 'enter')
+            await _enter(tui, pilot, 'OUTL --return 4 --paths 10')
             await _settle(tui, pilot)
             return _placeholders(tui)
 
@@ -430,7 +430,7 @@ def test_command_without_parameters_shows_none(tui: PortfolioTerminalApp) -> Non
     async def drive() -> bool:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'TAX', 'enter')
+            await _enter(tui, pilot, 'TAX')
             await _settle(tui, pilot)
             return bool(tui.query_one('_Panel.-active _Parameters').display)
 
@@ -441,7 +441,7 @@ def test_hidden_parameters_stay_hidden_for_the_next_command(tui: PortfolioTermin
     async def drive() -> bool:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC', 'enter')
+            await _enter(tui, pilot, 'SEC')
             await _settle(tui, pilot)
             await pilot.press('f3', 'f2', *'ACCT', 'enter')
             await _settle(tui, pilot)
@@ -497,7 +497,7 @@ def test_cleared_parameter_shows_the_default_then_in_use(request: TopRequest) ->
     async def drive() -> tuple[str, dict[str, str]]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'simulate vap --year 2023 --tax-rate 25', 'enter')
+            await _enter(tui, pilot, 'simulate vap --year 2023 --tax-rate 25')
             await _settle(tui, pilot)
             tax_rate = next(row.query_one(Input) for row in tui.query('_Panel.-active _Parameters Horizontal') if str(row.query_one(Label).render()) == 'Tax rate')
             tax_rate.focus()
@@ -516,9 +516,9 @@ def test_messages_of_a_previous_result_are_not_counted(tui: PortfolioTerminalApp
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'VAP', 'enter')
+            await _enter(tui, pilot, 'VAP')
             await _settle(tui, pilot)
-            await pilot.press(*'TAX', 'enter')
+            await _enter(tui, pilot, 'TAX')
             await _settle(tui, pilot)
             return str(tui.query_one('#notes', Collapsible).title)
 
@@ -538,7 +538,7 @@ def test_untouched_parameter_does_not_rerun_a_command_with_a_preset_choice(tui: 
     async def drive() -> None:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC', 'enter')
+            await _enter(tui, pilot, 'SEC')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'Mercedes')
             tui.query('_Panel.-active _Parameters Input').first(Input).focus()
@@ -554,7 +554,7 @@ def test_logged_warnings_are_shown_apart_from_the_output(tui: PortfolioTerminalA
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'validate --rule price-staleness', 'enter')
+            await _enter(tui, pilot, 'validate --rule price-staleness')
             await _settle(tui, pilot)
             return _text(_output(tui)), _messages(tui)
 
@@ -594,7 +594,7 @@ def test_tab_restores_the_values_entered_last(tui: PortfolioTerminalApp) -> None
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC --in-stock', 'enter')
+            await _enter(tui, pilot, 'SEC --in-stock')
             await _settle(tui, pilot)
             await pilot.click('#menu-0')
             await _settle(tui, pilot)
@@ -607,18 +607,18 @@ def test_tab_restores_the_values_entered_last(tui: PortfolioTerminalApp) -> None
 
 def test_values_entered_last_are_the_defaults_of_the_next_start(request: TopRequest) -> None:
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
-    _run(_tui(xml_file), *'SEC --in-stock', 'enter')
+    _run(_tui(xml_file), 'SEC --in-stock')
 
-    async def drive(keys: tuple[str, ...]) -> str:
+    async def drive(line: str) -> str:
         tui = _tui(xml_file)
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*keys)
+            await _enter(tui, pilot, line)
             await _settle(tui, pilot)
             return _line(tui)
 
-    assert asyncio.run(drive((*'SEC', 'enter'))) == 'view securities --in-stock'
-    assert asyncio.run(drive((*'SEC --inactive', 'enter'))) == 'view securities --inactive'
+    assert asyncio.run(drive('SEC')) == 'view securities --in-stock'
+    assert asyncio.run(drive('SEC --inactive')) == 'view securities --inactive'
 
 
 def test_unreadable_saved_values_are_left_out(request: TopRequest, tmp_path: Path) -> None:
@@ -653,7 +653,7 @@ def test_enter_on_a_withdrawal_plan_shows_its_outlook(tui: PortfolioTerminalApp)
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'PMT --return 3 --return 5 --end-date 2060-01-01 --tax-rate 25', 'enter')
+            await _enter(tui, pilot, 'PMT --return 3 --return 5 --end-date 2060-01-01 --tax-rate 25')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, '5.00')
             return _line(tui), _text(_output(tui))
@@ -671,7 +671,7 @@ def test_chosen_fields_keep_their_order_and_are_quoted(request: TopRequest) -> N
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC', 'enter')
+            await _enter(tui, pilot, 'SEC')
             await _settle(tui, pilot)
             fields = await _open_fields(tui, pilot)
             fields.select(next(str(fields.get_option_at_index(i).value) for i in range(fields.option_count) if ' ' in str(fields.get_option_at_index(i).value)))
@@ -691,7 +691,7 @@ def test_fields_configured_by_attribute_id_are_chosen_from_the_list(request: Top
     async def drive() -> list[str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC', 'enter')
+            await _enter(tui, pilot, 'SEC')
             await _settle(tui, pilot)
             return (await _open_fields(tui, pilot)).selected
 
@@ -710,7 +710,7 @@ def test_markers_stay_on_their_rows_when_empty_rows_are_left_out(request: TopReq
     async def drive() -> list[str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC --inactive --fields Shares,Vap,Messages', 'enter')
+            await _enter(tui, pilot, 'SEC --inactive --fields Shares,Vap,Messages')
             await _settle(tui, pilot)
             table = _output(tui).query(DataTable).first(DataTable)
             return [_row(table, i) for i in range(table.row_count)]
@@ -727,7 +727,7 @@ def test_only_the_checked_value_is_colored(request: TopRequest) -> None:
     async def drive() -> tuple[list[str], list[str]]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'SEC --in-stock --fields Name,CostBasis,Messages', 'enter')
+            await _enter(tui, pilot, 'SEC --in-stock --fields Name,CostBasis,Messages')
             await _settle(tui, pilot)
             table = _output(tui).query(DataTable).first(DataTable)
             assert _backgrounds(table) == {Color.parse(tui.get_css_variables()['warning']).rich_color.name}
@@ -744,7 +744,7 @@ def test_enter_on_a_row_below_a_left_out_one_takes_its_own_account(request: TopR
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'ACCT --inactive --fields AccountId,Balance', 'enter')  # leaves out the depot without a balance
+            await _enter(tui, pilot, 'ACCT --inactive --fields AccountId,Balance')  # leaves out the depot without a balance
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'sign-account-uuid-001')
             return _line(tui)
@@ -764,7 +764,7 @@ def test_outlook_of_a_withdrawal_plan_takes_neither_its_other_returns_nor_its_al
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'PMT --return=3 --return=5 --allowance=200 --end-date 2060-01-01 --tax-rate 25', 'enter')
+            await _enter(tui, pilot, 'PMT --return=3 --return=5 --allowance=200 --end-date 2060-01-01 --tax-rate 25')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, '5.00')
             return _line(tui)
@@ -881,7 +881,7 @@ def test_vap_of_a_security_with_deviating_paid_tax_is_colored(request: TopReques
     async def drive() -> tuple[list[str], list[str]]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press(*'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375 --exempt-rate 0 --allowance 0', 'enter')
+            await _enter(tui, pilot, 'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375 --exempt-rate 0 --allowance 0')
             await _settle(tui, pilot)
             table = _output(tui).query(DataTable).first(DataTable)
             return [cell.split()[-1] for cell in _colored_cells(table)], [_row(table, i) for i in range(table.row_count)]
@@ -898,7 +898,7 @@ def test_choosing_a_news_article_opens_it_in_the_browser(tui: PortfolioTerminalA
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             with patch('pp_terminal.data.news_feed.fetch_feed', return_value=RSS):
-                await pilot.press(*'news --feed https://example.com/rss.xml', 'enter')
+                await _enter(tui, pilot, 'news --feed https://example.com/rss.xml')
                 await _settle(tui, pilot)
             with patch.object(tui, 'open_url') as open_url:
                 await _choose_row(tui, pilot, 'Older article')

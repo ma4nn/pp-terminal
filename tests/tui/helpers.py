@@ -163,13 +163,26 @@ def _run(tui: PortfolioTerminalApp, line: str | None = None, keys: tuple[str, ..
     return _inspect(tui, _output_text, line, keys, overlapping_commands)
 
 
+async def _press(tui: PortfolioTerminalApp, pilot: Pilot[None], *keys: str) -> None:
+    await _settle(tui, pilot)
+    for key in keys:
+        await pilot.press(key)
+        await _settle(tui, pilot)
+
+
+def _regions(tui: PortfolioTerminalApp, *keys: str, width: int = 200) -> list[tuple[int, int, int]]:
+    async def drive() -> list[tuple[int, int, int]]:
+        async with tui.run_test(size=(width, 44)) as pilot:
+            await _press(tui, pilot, *keys)
+            return [(panel.region.x, panel.region.y, panel.region.width) for panel in tui.query('_Panel')]
+
+    return asyncio.run(drive())
+
+
 def _run_panels(tui: PortfolioTerminalApp, *keys: str, width: int = 200) -> tuple[list[str], list[str], int]:
     async def drive() -> tuple[list[str], list[str], int]:
         async with tui.run_test(size=(width, 44)) as pilot:
-            await _settle(tui, pilot)
-            for key in keys:
-                await pilot.press(key)
-                await _settle(tui, pilot)
+            await _press(tui, pilot, *keys)
             panels = [panel for panel in tui.query('_Panel') if panel.display]
             return _titles(tui), [_text(panel.query_one('_Output')) for panel in panels], [panel.has_class('-active') for panel in tui.query('_Panel')].index(True) + 1
 

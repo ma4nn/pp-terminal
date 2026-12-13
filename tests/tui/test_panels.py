@@ -22,7 +22,7 @@ import sys
 
 from pp_terminal.tui import PortfolioTerminalApp
 
-from tests.tui.helpers import _tui, _text, _line, _output, _titles, _active_tab, _settle, _enter, _choose_row, _run, _run_panels
+from tests.tui.helpers import _tui, _text, _line, _output, _titles, _active_tab, _settle, _enter, _choose_row, _run, _run_panels, _regions
 
 
 def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTerminalApp) -> None:
@@ -226,3 +226,47 @@ def test_split_panel_shows_the_help_of_a_command(tui: PortfolioTerminalApp) -> N
     _, outputs, _ = _run_panels(tui, *'view accounts --help', 'enter', 'f6')
 
     assert 'Usage' in outputs[1]
+
+
+
+def test_wide_panel_spans_all_columns_above_the_others(tui: PortfolioTerminalApp) -> None:
+    wide, second, third = _regions(tui, 'f6', 'f6', 'alt+1', 'ctrl+w')
+
+    assert wide[1] < second[1] == third[1]
+    assert wide[0] == second[0]
+    assert wide[2] == second[2] + third[2]
+
+
+def test_wide_panel_between_others_fills_the_row_before_it(tui: PortfolioTerminalApp) -> None:
+    first, wide, last = _regions(tui, 'f6', 'f6', 'alt+2', 'ctrl+w')
+
+    assert first[1] < wide[1] < last[1]
+    assert first[2] == wide[2] == last[2]
+
+
+def test_moved_panel_takes_the_place_of_its_neighbour(tui: PortfolioTerminalApp) -> None:
+    titles, _, active = _run_panels(tui, *'SEC', 'enter', 'f6', *'ACCT', 'enter', 'alt+2', 'ctrl+left', 'ctrl+left')
+
+    assert titles == ['1 │ ACCOUNTS', '2 │ SECURITIES']
+    assert active == 1
+
+
+def test_panel_keys_leave_the_command_line_to_editing(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, int]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press('f6', *'view accounts', 'ctrl+w')
+            return str(getattr(tui.query_one('#command'), 'value')), tui.query_one('_Panel.-active').region.width
+
+    value, width = asyncio.run(drive())
+
+    assert value == 'view '
+    assert width < 200
+
+
+def test_wide_panels_are_restored_on_the_next_start() -> None:
+    _run_panels(_tui(), 'f6', 'alt+1', 'ctrl+w')
+
+    first, second = _regions(_tui())
+
+    assert first[1] < second[1]

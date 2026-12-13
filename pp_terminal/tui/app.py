@@ -368,8 +368,8 @@ class _Panel(Vertical):
             super().__init__()
             self.panel = panel
 
-    def __init__(self, line: str, parameters: _Parameters) -> None:
-        super().__init__()
+    def __init__(self, line: str, parameters: _Parameters, is_wide: bool = False) -> None:
+        super().__init__(classes='-wide' if is_wide else '')  # spans all columns
         self.parameters = parameters
         self.output = _Output()
         self.line = line
@@ -436,6 +436,9 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         Binding('f8', 'close', 'Close'),
         Binding('f9', 'next', 'Next'),
         Binding('f10', 'quit', 'Quit'),
+        Binding('ctrl+w', 'wide', 'Wide', show=False),  # not while typing, the inputs edit words with these keys
+        Binding('ctrl+left', 'move(-1)', 'Move left', show=False),
+        Binding('ctrl+right', 'move(1)', 'Move right', show=False),
         *(Binding(f'alt+{number}', f'activate({number})', f'Panel {number}', show=False) for number in range(1, _MAX_PANELS + 1)),
     ]
 
@@ -477,10 +480,10 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
         with Grid(id='results'):
             saved = _saved_state().get(self._portfolio_key, {})
-            lines, is_collapsed = saved.get('panels', [])[:_MAX_PANELS], bool(saved.get('parametersCollapsed', False))
-            start = _menu(self._commands)[0][0]
-            for line in lines or [self._last_lines.get(start, start)]:
-                yield self._new_panel(line, is_collapsed)
+            panels = [panel for panel in saved.get('panels', []) if isinstance(panel, dict)][:_MAX_PANELS]
+            is_collapsed, start = bool(saved.get('parametersCollapsed', False)), _menu(self._commands)[0][0]
+            for panel in panels or [{'line': self._last_lines.get(start, start)}]:
+                yield self._new_panel(str(panel['line']), is_collapsed, bool(panel.get('wide', False)))
         with Collapsible(id='notes', collapsed=False):
             with TabbedContent():
                 with TabPane('MESSAGES', id='messages'):
@@ -490,8 +493,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         yield Static(footer(), id='disclaimer')
         yield Footer()
 
-    def _new_panel(self, line: str, is_collapsed: bool) -> _Panel:
-        return _Panel(line, _Parameters(self._choices, is_collapsed))  # the panels share the choices
+    def _new_panel(self, line: str, is_collapsed: bool, is_wide: bool = False) -> _Panel:
+        return _Panel(line, _Parameters(self._choices, is_collapsed), is_wide)  # the panels share the choices
 
     @property
     def _panels(self) -> list[_Panel]:
@@ -521,16 +524,21 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def _layout(self) -> None:
         results, panels = self.query_one('#results'), self._panels
         is_zoomed = results.has_class('-zoomed')
-        count = 1 if is_zoomed else len(panels)
-        columns = max(1, min(count, self.size.width // _PANEL_MIN_WIDTH))
-        rows = -(-count // columns)
-        results.styles.grid_size_columns, results.styles.grid_size_rows = columns, rows
+        columns = 1 if is_zoomed else max(1, min(len(panels), self.size.width // _PANEL_MIN_WIDTH))
         results.set_class(len(panels) > 1, '-split')
+        rows, column = 0, 0  # of the next panel
         for number, panel in enumerate(panels, 1):
             panel.border_title = Content(f'{number} │ {(panel.heading or panel.line).upper()}')
-            panel.styles.column_span = 1
-        if not is_zoomed:
-            panels[-1].styles.column_span = columns * rows - count + 1  # fills the row
+            is_wide = panel.has_class('-wide') and not is_zoomed
+            if column and is_wide:
+                panels[number - 2].styles.column_span += columns - column  # fills the row
+                column = 0
+            rows += not column
+            panel.styles.column_span = columns if is_wide else 1
+            column = (column + panel.styles.column_span) % columns
+        if column and not is_zoomed:
+            panels[-1].styles.column_span += columns - column
+        results.styles.grid_size_columns, results.styles.grid_size_rows = columns, 1 if is_zoomed else rows
 
     def _activate(self, panel: _Panel) -> None:
         if panel is self._active:
@@ -586,6 +594,25 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._layout()
         self._save()
 
+    def action_wide(self) -> None:
+        self._active.toggle_class('-wide')
+        self._layout()
+        self._save()
+
+    def action_move(self, offset: int) -> None:
+        panels, panel = self._panels, self._active
+        index = panels.index(panel) + offset
+        if not 0 <= index < len(panels):
+            self.bell()
+            return
+
+        if offset < 0:
+            self.query_one('#results').move_child(panel, before=panels[index])
+        else:
+            self.query_one('#results').move_child(panel, after=panels[index])
+        self._layout()
+        self._save()
+
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == 'parameters':
             return not self._active.parameters.is_empty or None  # None dims the key
@@ -630,7 +657,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         state_file = _state_file()
-        state = {'lines': self._last_lines, 'panels': [panel.line for panel in self._panels], 'parametersCollapsed': self._active.parameters.collapsed}
+        state = {'lines': self._last_lines, 'panels': [{'line': panel.line, 'wide': panel.has_class('-wide')} for panel in self._panels], 'parametersCollapsed': self._active.parameters.collapsed}
         try:
             state_file.parent.mkdir(parents=True, exist_ok=True)
             state_file.write_text(json.dumps(_saved_state() | {self._portfolio_key: state}), encoding='utf-8')

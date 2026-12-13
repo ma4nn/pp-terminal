@@ -23,8 +23,7 @@ import logging
 import pandas as pd
 from pydantic import Field
 
-from pp_terminal.data.filters import filter_by_security
-from pp_terminal.domain.cost_basis import calculate_total_cost_basis
+from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.utils.config import Config, ConfigModel, UUIDStr
@@ -159,18 +158,22 @@ class PriceLimitRule(ValidationRule):
 class CostBasisLimitRule(ValidationRule):
     column = 'costBasis'
 
+    @classmethod
+    def provide_context(cls, portfolio: Portfolio, snapshot: PortfolioSnapshot, config: Config) -> dict[str, Any]:
+        return {'cost_basis_by_security': calculate_cost_basis_by_security(snapshot.securities_account_transactions)}
+
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
         is_error, message = super().validate(entity, entity_id, context)
         if not self._should_apply(context):
             return is_error, message
 
         limit = self._get_value(entity)
-        portfolio = cast(Portfolio, context.get('portfolio'))
+        cost_basis_by_security = context.get('cost_basis_by_security')
 
-        if portfolio is None:
-            raise RuntimeError('No portfolio in context for cost-basis-limit validation')
+        if cost_basis_by_security is None:
+            raise RuntimeError('No cost basis in context for cost-basis-limit validation')
 
-        current_cost = calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id=entity_id))
+        current_cost = float(cost_basis_by_security.get(entity_id, 0.0))
 
         if current_cost > limit:
             currency = entity.get('currency', 'EUR')

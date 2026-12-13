@@ -282,6 +282,23 @@ def test_cost_basis_of_the_shares_held_is_shown_for_each_security(securities_por
     assert cost_basis == pytest.approx({'sec1': 11000.0, 'sec2': 9000.0, 'sec3': 0.0})
 
 
+def test_cost_basis_only_counts_transactions_up_to_the_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2023, 12, 31), 'SecurityId,CostBasis')
+
+    cost_basis = {record['securityId']: record['costBasis'] for record in json.loads(capsys.readouterr().out)}
+
+    # the sell of 2024 is not made yet, sec2 bought in 2023 counts
+    assert cost_basis == pytest.approx({'sec1': 12000.0, 'sec2': 9000.0, 'sec3': 0.0})
+
+
+def test_cost_basis_excludes_purchases_after_the_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2023, 1, 1), 'SecurityId,CostBasis')
+
+    cost_basis = {record['securityId']: record['costBasis'] for record in json.loads(capsys.readouterr().out)}
+
+    assert cost_basis == pytest.approx({'sec1': 5000.0, 'sec2': 0.0, 'sec3': 0.0})
+
+
 def test_latest_price_is_marked_with_its_freshness_instead_of_its_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1))
 

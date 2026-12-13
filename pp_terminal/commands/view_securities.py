@@ -82,7 +82,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
     df['messages'] = df['securityId'].map(partial(messages_renderer(validation_results, output),
                                                   column_names={uuid: attribute.column for uuid, attribute in portfolio.security_attributes.items()}))
 
-    df['costBasis'] = df['securityId'].map(calculate_cost_basis_by_security(portfolio.securities_account_transactions)).fillna(0.0)
+    df['costBasis'] = df['securityId'].map(calculate_cost_basis_by_security(snapshot.securities_account_transactions)).fillna(0.0)
 
     df['marketValue'] = df['latestPrice'] * df['shares']
     df['unrealizedGains'] = df['marketValue'] - df['costBasis']

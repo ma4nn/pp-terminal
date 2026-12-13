@@ -18,7 +18,7 @@
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, Callable, Any
 
 import pandas as pd
@@ -34,6 +34,10 @@ from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
 
 TOTAL_LABEL = 'TOTAL'
 _SPARKLINE_BARS = '▁▂▃▄▅▆▇█'
+_BAR_EIGHTHS = ' ▏▎▍▌▋▊▉'
+_BAR_WIDTH = 10
+_UNLIMITED_WIDTH = 10_000
+_BAR_BLANK = '\u2800'  # unlike a space neither stripped nor wrapped at, keeps the values aligned
 
 
 def camel_case_to_title(column_name: str) -> str:
@@ -76,6 +80,13 @@ def sparkline(values: tuple[float, ...]) -> str:
     scale = (len(_SPARKLINE_BARS) - 1) / (high - low)
     bars = ''.join(_SPARKLINE_BARS[round((value - low) * scale)] for value in values)
     return colorize(bars, 'negative' if values[-1] < values[0] else 'positive')
+
+
+def horizontal_bar(value: float, maximum: float, width: int = _BAR_WIDTH) -> str:
+    """A horizontal bar of fixed width, filled in eighths of a cell in proportion to the maximum."""
+    eighths = round(max(value, 0.0) / maximum * width * 8) if maximum > 0 else 0
+    full, rest = divmod(min(eighths, width * 8), 8)
+    return ('█' * full + (_BAR_EIGHTHS[rest] if rest else '')).ljust(width, _BAR_BLANK)
 
 
 def sequence_columns(df: pd.DataFrame) -> list[str]:
@@ -147,6 +158,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     value_formatter: Callable[[Any, str, pd.Series], str] = format_value
     dimmed_rows: set[Any] = field(default_factory=set)
     charts: tuple[Chart, ...] = ()  # drawn by front ends that can, e.g. the tui
+    bars: tuple[str, ...] = ()  # numeric columns drawn with a bar after their value, scaled to the largest one
 
 
 def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
@@ -166,6 +178,7 @@ def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
 
 class TableDecorator(Table):
     _options: TableOptions
+    _df: pd.DataFrame
 
     def __init__(self, options: TableOptions) -> None:
         self._options = options
@@ -174,6 +187,10 @@ class TableDecorator(Table):
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         if not self.columns:
+            return
+
+        if self._options.bars and console.measure(self, options=options.update_width(_UNLIMITED_WIDTH)).minimum > options.max_width:  # too narrow, the bars are left out
+            yield from TableDecorator(replace(self._options, bars=())).add_df(self._df).__rich_console__(console, options)
             return
 
         title, caption = self._options.title, self._options.caption
@@ -196,7 +213,8 @@ class TableDecorator(Table):
     def show_default_footer(self) -> bool:
         return self._options.show_total and self._options.footer_lines == 0  # multiple footer lines are not supported in rich by default
 
-    def add_df(self, df: pd.DataFrame) -> Table:
+    def add_df(self, df: pd.DataFrame) -> 'TableDecorator':
+        self._df = df
         df = df.pipe(drop_empty_values, self._options.keep_columns)
         if df.empty:
             return self
@@ -245,10 +263,17 @@ class TableDecorator(Table):
             self.add_row(*row_data, style='table.footer' if i == 0 else None)
 
     def _prepare_rows(self, df: pd.DataFrame) -> list[list[str]]:
+        maxima = {column: df[column].max() for column in self._options.bars if column in df.columns}
         rows = []
         for index, row in df.iterrows():
             row_data = [str(index)] if self._options.show_index else []
-            row_data.extend([self._options.value_formatter(value, str(index), row) for index, value in row.drop('currency', errors='ignore').items()])
+            row_data.extend([self._format_cell(value, str(column), row, maxima) for column, value in row.drop('currency', errors='ignore').items()])
             rows.append(row_data)
 
         return rows
+
+    def _format_cell(self, value: Any, column: str, row: pd.Series, maxima: dict[str, Any]) -> str:
+        formatted = self._options.value_formatter(value, column, row)
+        if column not in maxima or not isinstance(value, (int, float)) or pd.isna(value):
+            return formatted
+        return f'{formatted}{_BAR_BLANK}{horizontal_bar(float(value), float(maxima[column]))}'  # not wrapped apart

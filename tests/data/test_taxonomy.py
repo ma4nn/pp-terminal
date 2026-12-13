@@ -36,7 +36,7 @@ class TestParseTaxonomies:
         portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
 
         assert not portfolio.taxonomy_assignments.empty
-        assert set(portfolio.taxonomy_assignments.columns) == {'taxonomyName', 'itemId', 'itemType', 'categoryName', 'weight'}
+        assert set(portfolio.taxonomy_assignments.columns) == {'taxonomyName', 'itemId', 'itemType', 'categoryName', 'weight', 'targetAllocation'}
 
     def test_empty_portfolio_returns_empty_taxonomies(self, request: TopRequest) -> None:
         portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'empty.ids.xml')

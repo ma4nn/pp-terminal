@@ -340,3 +340,38 @@ def test_a_series_of_values_renders_as_sparkline_colored_by_its_direction() -> N
     assert '\x1b[32m▁▅█' in _line_with(out, 'Rising')  # green
     assert '\x1b[31m█▁▅' in _line_with(out, 'Falling')  # red
     assert '▄▄' in _line_with(out, 'Flat')  # at half height
+
+
+def test_bar_columns_draw_a_bar_scaled_to_the_largest_value_after_it() -> None:
+    df = pd.DataFrame({'name': ['Large', 'Half', 'Small'], 'share': [0.5, 0.25, 0.0125]}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, bars=('share',)))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '█' * 10 in _line_with(out, 'Large')
+    assert '█' * 5 + '⠀' * 5 in _line_with(out, 'Half')
+    assert '▎' in _line_with(out, 'Small')  # an eighth of a cell at least
+    plain = re.sub(r'\x1b\[[0-9;]*m', '', out)
+    assert len({len(_line_with(plain, name).rstrip()) for name in ('Large', 'Half', 'Small')}) == 1  # padded, so the values stay aligned
+
+
+def test_columns_without_bars_stay_plain() -> None:
+    df = pd.DataFrame({'name': ['One'], 'share': [0.5]}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    assert '█' not in _render(table)
+
+
+def test_bars_are_left_out_of_a_table_too_narrow_for_them() -> None:
+    df = pd.DataFrame({'name': ['Large'], 'share': [0.5]}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, bars=('share',)))
+    table.add_df(df)
+
+    console = Console(force_terminal=True, width=14, theme=THEME)
+    with console.capture() as capture:
+        console.print(table)
+
+    assert '0.50' in capture.get()
+    assert '█' not in capture.get()

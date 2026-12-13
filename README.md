@@ -89,7 +89,7 @@ pp-terminal mcp
 | `view accounts`    | Get detailed information about the balances per each deposit and/or securities account |
 | `view cash-flows`  | Get the cumulative deposits, withdrawals and net contributions per currency            |
 | `view securities`  | Get detailed information about the securities                                          |
-| `view taxonomies`  | Get detailed information about the taxonomies                                          |
+| `view taxonomies`  | Get the allocation per taxonomy category compared with its target allocation           |
 
 The displayed columns are configurable via `[commands.view.accounts]` / `[commands.view.securities]` in the
 [configuration file](#configuration-file) — run `pp-terminal init` for the field reference, and call a command with
@@ -358,7 +358,8 @@ returns the arguments to run with, a `Link` to open in the browser instead (e.g.
 none of its business.
 To have the TUI draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
 in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
-A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the TUI.
+A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the TUI;
+`bars=('allocation',)` draws a bar after each value of the columns given, scaled to the largest one.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

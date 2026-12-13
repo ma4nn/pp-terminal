@@ -149,7 +149,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
 
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
     def taxonomies_resource() -> str:
-        """All taxonomies with their categories and assignment counts."""
+        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target allocation."""
         portfolio = _ensure_fresh_portfolio()
         df = prepare_taxonomies_df(portfolio)
         return json.dumps(_clean_records(df))

@@ -17,6 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from datetime import datetime
 from unittest.mock import Mock
 
 import pandas as pd
@@ -26,7 +27,7 @@ from typer import Context
 from pp_terminal.commands.simulate_pmt import PmtConfig
 from pp_terminal.commands.view_taxonomies import print_taxonomies, prepare_taxonomies_df
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import Taxonomy
+from pp_terminal.domain.schemas import AccountType, Taxonomy, TransactionType
 from pp_terminal.output.strategy import RichOutputStrategy
 from pp_terminal.utils.config import command_config, empty_config
 
@@ -160,3 +161,56 @@ def test_print_taxonomies_renders_configured_returns(portfolio_with_taxonomies: 
     assert '1.90%' in captured.out
     assert '6.90%' not in captured.out  # returns are not summed in the Total footer
     assert 'HINT' in captured.out and 'pmt' in captured.out  # hint points at the pmt configuration origin
+
+
+@pytest.fixture(name='valued_portfolio')
+def provide_valued_portfolio() -> Portfolio:
+    accounts = pd.DataFrame([
+        ['Depot', AccountType.SECURITIES.value, 'cash', False, 'EUR'],
+        ['Cash', AccountType.DEPOSIT.value, None, False, 'EUR'],
+    ], columns=['name', 'type', 'referenceAccount', 'isRetired', 'currency'], index=pd.Index(['depot', 'cash'], name='accountId'))
+    securities = pd.DataFrame([['World ETF', 'IE000000001', 'EUR'], ['US Stock', 'US000000001', 'USD']],
+                              columns=['name', 'wkn', 'currency'], index=pd.Index(['sec-1', 'sec-2'], name='securityId'))
+    transactions = pd.DataFrame([
+        [datetime(2024, 1, 2), 'depot', 'sec-1', TransactionType.BUY.value, 600.0, 6.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2024, 1, 2), 'depot', 'sec-2', TransactionType.BUY.value, 200.0, 2.0, AccountType.SECURITIES.value, 'USD', 0.0, 0.0],
+        [datetime(2024, 1, 1), 'cash', None, TransactionType.DEPOSIT.value, 200.0, 0.0, AccountType.DEPOSIT.value, 'EUR', 0.0, 0.0],
+    ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+    prices = pd.DataFrame([[datetime(2024, 12, 31), 'sec-1', 100.0], [datetime(2024, 12, 31), 'sec-2', 100.0]],
+                          columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    assignments = pd.DataFrame({
+        'taxonomyName': ['Asset Allocation'] * 3,
+        'itemId': ['sec-1', 'sec-2', 'cash'],
+        'itemType': ['security', 'security', 'account'],
+        'categoryName': ['Equities', 'Equities', 'Cash'],
+        'weight': [10000, 10000, 10000],
+        'targetAllocation': [0.7, 0.7, 0.3],
+    })
+
+    portfolio = Portfolio(accounts, transactions, securities, prices, taxonomy_assignments=assignments)
+    portfolio.base_currency = 'EUR'
+    return portfolio
+
+
+def test_allocation_of_each_category_is_compared_with_its_target(valued_portfolio: Portfolio) -> None:
+    df = prepare_taxonomies_df(valued_portfolio, by=datetime(2025, 1, 1)).set_index('Category')
+
+    assert df.loc['Equities', 'marketValue'] == pytest.approx(800.0)
+    assert df.loc['Equities', 'allocation'] == pytest.approx(0.8)
+    assert df.loc['Cash', 'allocation'] == pytest.approx(0.2)
+    assert df.loc['Equities', 'deviation'] == pytest.approx(0.1)
+
+
+def test_print_taxonomies_shows_the_allocation_and_warns_of_unconverted_currencies(valued_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    ctx = Context(Mock())
+    ctx.obj = Mock()
+    ctx.obj.portfolio = valued_portfolio
+    ctx.obj.output = RichOutputStrategy()
+    ctx.obj.config = empty_config()
+
+    print_taxonomies(ctx, by=datetime(2025, 1, 1))
+
+    out = capsys.readouterr().out
+    assert '80.00%' in out
+    assert '+10.00%' in out
+    assert 'without conversion: US Stock' in out

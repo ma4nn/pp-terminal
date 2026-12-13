@@ -17,27 +17,34 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-from typing import Any, cast
+from datetime import datetime
+from typing import Annotated, Any, cast
 
 import pandas as pd
 import typer
 
 from pp_terminal.commands.simulate_pmt import PmtConfig, split_return_scenario
+from pp_terminal.domain.allocation import allocation_by_category
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import TableOptions, colorize, format_value
 from pp_terminal.utils.config import Config, command_config
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import footer, format_percent
 from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
 
 
+_PERCENT_COLUMNS = ('allocation', 'targetAllocation', 'deviation')
+
+
 def prepare_taxonomies_df(
         portfolio: Portfolio,
         taxonomy: str | None = None,
         return_scenarios: list[dict[str, float]] | None = None,
+        by: datetime | None = None,
 ) -> pd.DataFrame:
     assignments = portfolio.taxonomy_assignments
     if assignments.empty:
@@ -55,8 +62,32 @@ def prepare_taxonomies_df(
             counts[col] = 0
 
     result = counts[['Taxonomy', 'Category', 'Securities', 'Accounts']].sort_values(['Taxonomy', 'Category'])
+    result = _add_allocation_columns(result, portfolio, PortfolioSnapshot(portfolio, by))
 
     return _add_return_columns(result, taxonomy, return_scenarios or [])
+
+
+def item_values(snapshot: PortfolioSnapshot) -> pd.Series:
+    """Market value of each security and balance of each deposit account, unconverted in their own currencies."""
+    return pd.concat([snapshot.values.groupby('securityId').sum(), snapshot.balances.groupby('accountId').sum()])
+
+
+def _add_allocation_columns(df: pd.DataFrame, portfolio: Portfolio, snapshot: PortfolioSnapshot) -> pd.DataFrame:
+    allocation = allocation_by_category(portfolio.taxonomy_assignments, item_values(snapshot))
+    if allocation.empty:
+        return df
+
+    df = df.merge(allocation.rename(columns={'taxonomyName': 'Taxonomy', 'categoryName': 'Category'}), on=['Taxonomy', 'Category'], how='left')
+    df['deviation'] = df['allocation'] - df['targetAllocation']
+    df.insert(df.columns.get_loc('marketValue'), 'currency', portfolio.base_currency)
+    return df
+
+
+def foreign_currency_items(portfolio: Portfolio, values: pd.Series) -> list[str]:
+    """Names of the classified securities and accounts with a value in another currency than the base currency."""
+    items = pd.concat([portfolio.securities[['name', 'currency']], portfolio.deposit_accounts[['name', 'currency']]])
+    classified = items[items.index.isin(portfolio.taxonomy_assignments['itemId']) & items.index.isin(values.index[values != 0])]
+    return sorted(classified.loc[classified['currency'] != portfolio.base_currency, 'name'].astype(str))
 
 
 def _add_return_columns(df: pd.DataFrame, taxonomy: str | None, scenarios: list[dict[str, float]]) -> pd.DataFrame:
@@ -80,6 +111,12 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name in ('Securities', 'Accounts'):
         return '' if pd.isna(value) else str(int(value))
 
+    if column_name in _PERCENT_COLUMNS:
+        formatted = format_percent(value)
+        if column_name != 'deviation' or not formatted:
+            return formatted
+        return colorize(f'{value * 100:+.2f}%', 'negative' if value < 0 else 'positive')
+
     if column_name.startswith('Expected Return'):
         if pd.isna(value):
             return ''
@@ -90,19 +127,23 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
 
 @app.command(name="taxonomies")
 @command_metadata(mnemonic='TXO', title='Taxonomies', menu_position=3)
-def print_taxonomies(ctx: typer.Context) -> None:
-    """Show all taxonomies with their categories, assignment counts, and any configured per-category returns."""
+def print_taxonomies(ctx: typer.Context, by: Annotated[datetime, typer.Option(help="Date of the market values (defaults to today)")] = datetime.now()) -> None:
+    """Show all taxonomies with their categories, assignment counts, allocation, target allocation and any configured per-category returns."""
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
     config = cast(Config, ctx.obj.config)
 
     scenarios = [entry for entry in (command_config(config, PmtConfig).returns or []) if isinstance(entry, dict)]
-    df = prepare_taxonomies_df(portfolio, config.taxonomy, scenarios)
+    df = prepare_taxonomies_df(portfolio, config.taxonomy, scenarios, by)
 
     console.print(*output.result_table(
-        df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories", show_index=False, value_formatter=_format_counts,
-                         non_summable_columns=tuple(col for col in df.columns if col.startswith('Expected Return')))
+        df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories per {by.strftime('%Y-%m-%d')}", show_index=False, value_formatter=_format_counts,
+                         non_summable_columns=(*(col for col in df.columns if col.startswith('Expected Return')), 'marketValue', *_PERCENT_COLUMNS),
+                         bars=('allocation',))
     ))
+
+    if foreign := foreign_currency_items(portfolio, item_values(PortfolioSnapshot(portfolio, by))):
+        console.print(output.warning(f"Values in other currencies than {portfolio.base_currency} are added up without conversion: {', '.join(foreign)}"))
 
     if any(col.startswith('Expected Return') and df[col].notna().any() for col in df.columns):
         console.print(output.hint(

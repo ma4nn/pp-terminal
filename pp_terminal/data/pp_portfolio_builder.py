@@ -26,6 +26,7 @@ from pandera.errors import SchemaError
 from pandera.typing import DataFrame
 
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.allocation import target_allocation
 from pp_terminal.domain.schemas import TransactionSchema, AccountSchema, SecuritySchema, SecurityPriceSchema, TransactionType, Attribute, Taxonomy
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.cache import cleanup_old_cache_files, get_cache_path
@@ -180,11 +181,13 @@ left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfol
 
         assignments = pd.read_sql_query("""
             SELECT t.name AS taxonomyName, ta.item AS itemId, ta.item_type AS itemType,
-                   tc.name AS categoryName, ta.weight
+                   tc.name AS categoryName, ta.weight, ta.category AS categoryId
             FROM taxonomy_assignment ta
             JOIN taxonomy t ON t.uuid = ta.taxonomy
             JOIN taxonomy_category tc ON tc.uuid = ta.category
         """, self._db.connection)
+        categories = pd.read_sql_query('SELECT uuid, taxonomy, parent, weight FROM taxonomy_category', self._db.connection, index_col='uuid')
+        assignments['targetAllocation'] = assignments.pop('categoryId').map(target_allocation(categories))
 
         return taxonomies, assignments
 

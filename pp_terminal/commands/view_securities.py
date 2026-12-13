@@ -133,6 +133,9 @@ def print_securities(  # pylint: disable=too-many-locals
     uuid_to_name = {uuid: attr.column for uuid, attr in portfolio.security_attributes.items()}
     requested_columns = [uuid_to_name.get(col.strip(), col.strip()) for col in fields.split(',')]
     selected_columns = normalize_columns(requested_columns, list(df.columns))
+    shows_security_id = requested_by_user and 'securityId' in selected_columns
+    if 'securityId' not in selected_columns:  # identifies the row for the drill-down
+        selected_columns.append('securityId')
     shows_price_date = 'latestPriceDate' in selected_columns
     if 'latestPrice' in selected_columns and not shows_price_date:  # in the tables the freshness of the price shows instead
         selected_columns.insert(selected_columns.index('latestPrice') + 1, 'latestPriceDate')
@@ -150,7 +153,7 @@ def print_securities(  # pylint: disable=too-many-locals
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
             show_index=False,
-            table_hidden_columns=(*(() if requested_by_user else ('securityId',)), *(() if shows_price_date else ('latestPriceDate',))),
+            table_hidden_columns=(*(() if shows_security_id else ('securityId',)), *(() if shows_price_date else ('latestPriceDate',))),
             value_formatter=price_freshness_formatter(attribute_value_formatter(portfolio.security_attributes),
                                                       {'latestPrice': price_freshness(df.get('latestPriceDate', pd.Series(dtype='datetime64[ns]')), by)}),
             non_summable_columns=percent_attribute_columns(portfolio.security_attributes),

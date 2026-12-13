@@ -319,5 +319,5 @@ def test_latest_price_comes_with_its_date_in_json(securities_portfolio: Portfoli
 
     records = json.loads(capsys.readouterr().out)
 
-    assert list(records[0]) == ['currency', 'name', 'latestPrice', 'latestPriceDate']
+    assert list(records[0]) == ['currency', 'name', 'latestPrice', 'latestPriceDate', 'securityId']
     assert {pd.to_datetime(record['latestPriceDate'], unit='ms') for record in records} == {pd.Timestamp(2024, 12, 31)}

@@ -77,6 +77,17 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
     assert line == f'simulate share-sell {security_id}'
 
 
+def test_enter_on_a_security_simulates_its_sale_when_its_id_is_left_out_of_the_fields(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SEC --fields Name,Shares')
+            await _choose_row(tui, pilot, 'Mercedes')
+            return _output_text(tui)
+
+    assert 'Sells every share you hold of Mercedes Benz Group AG' in asyncio.run(drive())
+
+
 def test_enter_on_a_total_row_does_nothing(tui: PortfolioTerminalApp) -> None:
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:

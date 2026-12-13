@@ -88,8 +88,9 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
         account_columns = [col for col in result.columns if col not in ['wkn', 'name', 'currency']]
         vap_totals = result[account_columns].sum().to_dict()
         if 'paid-tax-validation' in configured_rule_types(config):
+            # the valid-months of the rule refer to the reporting date, today, not to the year simulated
             result['messages'] = _paid_tax_messages(result[account_columns], validate_securities(
-                portfolio, snapshot_end, config, rule_types={'paid-tax-validation'}, context={'years': [year.year]}), output)
+                portfolio, PortfolioSnapshot(portfolio), config, rule_types={'paid-tax-validation'}, context={'years': [year.year]}), output)
         result = add_account_balances(result, portfolio, snapshot_end)
 
     def format_value_with_balance_check(value: Any, index: str, row: pd.Series) -> str:

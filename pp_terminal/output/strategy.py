@@ -25,6 +25,7 @@ from typing import Any
 import pandas as pd
 import rich
 from rich.console import NewLine
+from rich.text import Text
 from rich.theme import Theme
 
 from .table_decorator import TableDecorator, TableOptions, colorize
@@ -145,7 +146,7 @@ class CsvOutputStrategy(OutputStrategy):
         if df is None:
             return self.empty_result()
 
-        return (df.to_csv(index=options.show_index, float_format='%.2f'), )
+        return (Text(df.to_csv(index=options.show_index, float_format='%.2f')), )  # as text, not markup: brackets in the values stay
 
 
 class JsonOutputStrategy(OutputStrategy):
@@ -160,4 +161,4 @@ class JsonOutputStrategy(OutputStrategy):
 
         if options.show_index:
             df = df.reset_index()
-        return (df.to_json(orient='records'), )
+        return (Text(df.to_json(orient='records')), )

@@ -54,6 +54,18 @@ def test_print_news_shows_the_newest_articles_up_to_the_limit(capsys: pytest.Cap
     assert articles[0]['link'] == 'https://example.com/newer'
 
 
+@pytest.mark.parametrize('output', [RichOutputStrategy(), JsonOutputStrategy()])
+def test_print_news_shows_titles_with_brackets_as_they_are(output: object, capsys: pytest.CaptureFixture[str]) -> None:
+    ctx = Context(Mock())
+    ctx.obj = _context(output)
+
+    with patch('pp_terminal.data.news_feed.fetch_feed', return_value=RSS.replace(b'Newer article', b'[/x] Kurs [video] [@click=app.quit]')):
+        print_news(ctx, feed=['https://example.com/rss.xml'], limit=30)
+
+    out = capsys.readouterr().out
+    assert '[/x] Kurs [video] [@click=app.quit]' in (out if isinstance(output, RichOutputStrategy) else json.loads(out)[0]['title'])
+
+
 def test_print_news_table_shows_only_date_and_title(capsys: pytest.CaptureFixture[str]) -> None:
     ctx = Context(Mock())
     ctx.obj = _context(RichOutputStrategy())

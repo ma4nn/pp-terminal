@@ -24,8 +24,8 @@ from typing import Annotated, cast
 
 import typer
 import pandas as pd
-from pp_terminal.data.filters import clean_for_display, filter_by_security, pivot_taxonomy_columns, retired_row_labels
-from pp_terminal.domain.cost_basis import calculate_total_cost_basis
+from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns, retired_row_labels
+from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.vap import calculate_vap_by_security
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.utils.config import Config, ConfigModel, command_config
@@ -82,9 +82,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
     df['messages'] = df['securityId'].map(partial(messages_renderer(validation_results, output),
                                                   column_names={uuid: attribute.column for uuid, attribute in portfolio.security_attributes.items()}))
 
-    df['costBasis'] = df['securityId'].map(
-        lambda sid: calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id=sid))
-    )
+    df['costBasis'] = df['securityId'].map(calculate_cost_basis_by_security(portfolio.securities_account_transactions)).fillna(0.0)
 
     df['marketValue'] = df['latestPrice'] * df['shares']
     df['unrealizedGains'] = df['marketValue'] - df['costBasis']

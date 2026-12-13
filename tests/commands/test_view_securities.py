@@ -273,6 +273,15 @@ def _print_prices(portfolio: Portfolio, output: RichOutputStrategy | JsonOutputS
     print_securities(ctx, by=by, fields=fields)
 
 
+def test_cost_basis_of_the_shares_held_is_shown_for_each_security(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1), 'SecurityId,CostBasis')
+
+    cost_basis = {record['securityId']: record['costBasis'] for record in json.loads(capsys.readouterr().out)}
+
+    # sec1: the sell consumes 10 of the first 50 @ 100, the 30 @ 233.33 stay; sec3 has no holdings
+    assert cost_basis == pytest.approx({'sec1': 11000.0, 'sec2': 9000.0, 'sec3': 0.0})
+
+
 def test_latest_price_is_marked_with_its_freshness_instead_of_its_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1))
 

@@ -231,3 +231,10 @@ def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Mo
     df = _calculate_cost_basis(df)
 
     return Money(df['costBasis'].abs().sum())
+
+
+def calculate_cost_basis_by_security(transactions: DataFrame[TransactionSchema]) -> pd.Series:
+    """The cost basis of the currently held shares of each security, with a single FIFO matching for all of them."""
+    df = _calculate_cost_basis(get_remaining_lots_after_fifo_matching(transactions))
+
+    return df['costBasis'].abs().groupby(level='securityId').sum()

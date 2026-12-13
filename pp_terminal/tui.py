@@ -553,7 +553,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def __init__(self, ctx: typer.Context) -> None:
         super().__init__()
         self._ctx = ctx
-        self._validation_summary = ''
+        self._validation_summary: str | None = None  # not started yet
         self._queue: list[_Panel] = []  # the first one runs, commands must not overlap
         self._is_saving = True
         self._last_lines: dict[str, str] = _saved_state().get(self._portfolio_key, {}).get('lines', {})
@@ -619,10 +619,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.theme_changed_signal.subscribe(self, self._restyle_cells)
 
         self.query_one('#command').focus()
-        self._validation_summary = 'running…'
         self._count_messages()
-        self._validate()
-        self._list_fields()
         self.call_after_refresh(self._run_panels)  # once their width is known
 
     def _run_panels(self) -> None:
@@ -797,7 +794,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._count_messages()
 
     def _count_messages(self) -> None:
-        self.query_one('#notes', Collapsible).title = f'NOTES │ MESSAGES {len(self._active.messages)} │ VALIDATION {self._validation_summary}'
+        self.query_one('#notes', Collapsible).title = f'NOTES │ MESSAGES {len(self._active.messages)} │ VALIDATION {self._validation_summary or 'waiting…'}'
 
     def _show_message(self, panel: _Panel, message: str) -> None:
         panel.messages.append(message.strip())
@@ -937,6 +934,11 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._queue.pop(0)
         if self._queue:
             self._run_next()
+        elif self._validation_summary is None:
+            self._validation_summary = 'running…'
+            self._count_messages()
+            self._validate()  # only now, as they would slow down the panels shown on start (the GIL lets threads not run in parallel)
+            self._list_fields()
 
     @work(thread=True)
     def run_command(self, line: str, panel: _Panel) -> None:

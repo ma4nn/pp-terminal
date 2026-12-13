@@ -96,6 +96,20 @@ def test_commands_run_while_the_validation_is_pending(tui: PortfolioTerminalApp,
     assert 'logged by the validation' not in messages
 
 
+def test_validation_waits_for_the_panels_shown_on_start(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    shown_before: list[bool] = []
+
+    def validate_accounts(*_: object) -> dict[str, object]:
+        shown_before.append(bool(tui.query('_Output').first().children))
+        return {}
+
+    monkeypatch.setattr('pp_terminal.tui.validate_accounts', validate_accounts)
+
+    _run(tui)
+
+    assert shown_before == [True]
+
+
 def test_hints_and_warnings_are_shown_apart_from_the_output(tui: PortfolioTerminalApp) -> None:
     command = 'simulate pmt-outlook --return 3 --return 5 --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10 --seed 1'
 

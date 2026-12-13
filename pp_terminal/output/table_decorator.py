@@ -50,12 +50,13 @@ def camel_case_to_title(column_name: str) -> str:
         isRetired -> Is Retired
         wkn -> WKN
         isin -> ISIN
+        expectedReturn1 -> Expected Return 1
     """
     acronyms = {'Id': 'ID', 'Wkn': 'WKN', 'Isin': 'ISIN', 'Eur': 'EUR', 'Usd': 'USD', 'Vap': 'VAP', 'Ter': 'TER'}
 
     # Insert space before uppercase letters that follow lowercase letters
     # accountId -> account Id
-    text = re.sub('([a-z])([A-Z])', r'\1 \2', column_name)
+    text = re.sub('([a-z])([A-Z0-9])', r'\1 \2', column_name)
 
     # Insert space before uppercase letter followed by lowercase (handles sequences of caps)
     # XMLParser -> XML Parser

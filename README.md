@@ -125,7 +125,7 @@ taxonomy = "Asset Allocation"  # the Portfolio Performance taxonomy representing
 # fixed scenarios plus one blended from the allocation; keys are taxonomy category names
 returns = [2, 4, 6, { "*" = 4.0, "Eigenkapital" = 5.0, "Fremdkapital" = 1.9 }]
 ```
-Any such per-category returns are shown as a `Expected Return` column (one per scenario) in `view taxonomies`, next to the
+Any such per-category returns are shown as an `expectedReturn` column (one per scenario) in `view taxonomies`, next to the
 category's assignment counts, so you can cross-check them against your allocation.
 
 `simulate pmt-outlook` replays the same plan over random markets. It compares one row per assumed return against
@@ -359,7 +359,8 @@ none of its business.
 To have the TUI draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
 in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
 A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the TUI;
-`bars=('allocation',)` draws a bar after each value of the columns given, scaled to the largest one.
+`bars=('allocation',)` draws a bar after each value of the columns given, scaled to the largest one, and
+`tree=Tree('category', 'depth')` draws the branches of a tree in a column for rows in tree order.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

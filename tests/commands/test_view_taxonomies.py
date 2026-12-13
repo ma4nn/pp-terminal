@@ -62,11 +62,11 @@ def provide_portfolio_with_taxonomies() -> Portfolio:
 def test_taxonomy_is_listed_as_tree_with_the_assignments_of_the_subcategories(portfolio_with_taxonomies: Portfolio) -> None:
     df = prepare_taxonomies_df(portfolio_with_taxonomies)
 
-    assert list(df['Category']) == ['Asset Allocation', 'Risky', 'Equities', 'Safe', 'Bonds', 'Cash']
+    assert list(df['category']) == ['Asset Allocation', 'Risky', 'Equities', 'Safe', 'Bonds', 'Cash']
     assert list(df['depth']) == [0, 1, 2, 1, 2, 2]
-    safe = df.set_index('Category').loc['Safe']
-    assert (safe['Securities'], safe['Accounts']) == (1, 1)
-    assert df.set_index('Category').loc['Bonds', 'targetAllocation'] == pytest.approx(0.15)
+    safe = df.set_index('category').loc['Safe']
+    assert (safe['securities'], safe['accounts']) == (1, 1)
+    assert df.set_index('category').loc['Bonds', 'targetAllocation'] == pytest.approx(0.15)
 
 
 def test_empty_categories_are_left_out_unless_aimed_at() -> None:
@@ -81,7 +81,7 @@ def test_empty_categories_are_left_out_unless_aimed_at() -> None:
 
     df = prepare_taxonomies_df(portfolio)
 
-    assert list(df['Category']) == ['Regions', 'Europe', 'Targets', 'Wanted']
+    assert list(df['category']) == ['Regions', 'Europe', 'Targets', 'Wanted']
 
 
 def test_prepare_taxonomies_df_empty() -> None:
@@ -96,11 +96,11 @@ def _config_with_returns(taxonomy: str | None, returns: list[float | dict[str, f
 
 
 def test_prepare_taxonomies_df_adds_configured_returns(portfolio_with_taxonomies: Portfolio) -> None:
-    df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [{'Equities': 5.0, 'Bonds': 2.0}]).set_index('Category')
+    df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [{'Equities': 5.0, 'Bonds': 2.0}]).set_index('category')
 
-    assert df.loc['Equities', 'Expected Return'] == 5.0
-    assert df.loc['Bonds', 'Expected Return'] == 2.0
-    assert pd.isna(df.loc['Cash', 'Expected Return'])  # not configured -> blank
+    assert df.loc['Equities', 'expectedReturn'] == 5.0
+    assert df.loc['Bonds', 'expectedReturn'] == 2.0
+    assert pd.isna(df.loc['Cash', 'expectedReturn'])  # not configured -> blank
 
 
 def test_prepare_taxonomies_df_returns_scoped_to_configured_taxonomy() -> None:
@@ -114,34 +114,34 @@ def test_prepare_taxonomies_df_returns_scoped_to_configured_taxonomy() -> None:
                           taxonomy_assignments=_assignments(categories, ('sec-1', 'security', 'equities-1'), ('sec-1', 'security', 'equities-2')))
 
     df = prepare_taxonomies_df(portfolio, 'Asset Allocation', [{'Equities': 5.0}])
-    equities = df[df['Category'] == 'Equities'].set_index('Taxonomy')
+    equities = df[df['category'] == 'Equities'].set_index('taxonomy')
 
-    assert equities.loc['Asset Allocation', 'Expected Return'] == 5.0
-    assert pd.isna(equities.loc['Regions', 'Expected Return'])  # other taxonomy is untouched
+    assert equities.loc['Asset Allocation', 'expectedReturn'] == 5.0
+    assert pd.isna(equities.loc['Regions', 'expectedReturn'])  # other taxonomy is untouched
 
 
 def test_prepare_taxonomies_df_default_return_fills_unlisted_categories_without_subcategories(portfolio_with_taxonomies: Portfolio) -> None:
-    df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [{'*': 3.0, 'Equities': 5.0}]).set_index('Category')
+    df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [{'*': 3.0, 'Equities': 5.0}]).set_index('category')
 
-    assert df.loc['Equities', 'Expected Return'] == 5.0  # explicit override
-    assert df.loc['Bonds', 'Expected Return'] == 3.0  # falls back to the '*' default
-    assert df.loc['Cash', 'Expected Return'] == 3.0
-    assert pd.isna(df.loc['Safe', 'Expected Return'])  # its subcategories have their own
+    assert df.loc['Equities', 'expectedReturn'] == 5.0  # explicit override
+    assert df.loc['Bonds', 'expectedReturn'] == 3.0  # falls back to the '*' default
+    assert df.loc['Cash', 'expectedReturn'] == 3.0
+    assert pd.isna(df.loc['Safe', 'expectedReturn'])  # its subcategories have their own
     assert '*' not in set(df.index)  # the reserved key is not shown as a category
 
 
 def test_prepare_taxonomies_df_multiple_scenarios_one_column_each(portfolio_with_taxonomies: Portfolio) -> None:
-    df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [{'Equities': 5.0}, {'Equities': 6.0}]).set_index('Category')
+    df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [{'Equities': 5.0}, {'Equities': 6.0}]).set_index('category')
 
-    assert 'Expected Return' not in df.columns
-    assert df.loc['Equities', 'Expected Return 1'] == 5.0
-    assert df.loc['Equities', 'Expected Return 2'] == 6.0
+    assert 'expectedReturn' not in df.columns
+    assert df.loc['Equities', 'expectedReturn1'] == 5.0
+    assert df.loc['Equities', 'expectedReturn2'] == 6.0
 
 
 def test_prepare_taxonomies_df_ignores_fixed_rate_scenarios(portfolio_with_taxonomies: Portfolio) -> None:
     df = prepare_taxonomies_df(portfolio_with_taxonomies, 'Asset Allocation', [])
 
-    assert not any(column.startswith('Expected Return') for column in df.columns)
+    assert not any(column.startswith('expectedReturn') for column in df.columns)
 
 
 def test_print_taxonomies(portfolio_with_taxonomies: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
@@ -210,7 +210,7 @@ def provide_valued_portfolio() -> Portfolio:
 
 
 def test_allocation_of_each_category_is_compared_with_its_target(valued_portfolio: Portfolio) -> None:
-    df = prepare_taxonomies_df(valued_portfolio, by=datetime(2025, 1, 1)).set_index('Category')
+    df = prepare_taxonomies_df(valued_portfolio, by=datetime(2025, 1, 1)).set_index('category')
 
     assert df.loc['Equities', 'marketValue'] == pytest.approx(800.0)
     assert df.loc['Equities', 'allocation'] == pytest.approx(0.8)

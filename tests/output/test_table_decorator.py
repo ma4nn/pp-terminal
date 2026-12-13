@@ -176,7 +176,7 @@ def test_hidden_index_is_not_rendered() -> None:
 
 
 def test_camel_case_headers_are_upper_cased_words() -> None:
-    df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z']})
+    df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z'], 'expectedReturn1': ['a'], 'capitalP10': ['b']})
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
     table.add_df(df)
 
@@ -185,6 +185,8 @@ def test_camel_case_headers_are_upper_cased_words() -> None:
     assert 'MEAN BALANCE' in out
     assert 'ACCOUNT ID' in out
     assert 'WKN' in out
+    assert 'EXPECTED RETURN 1' in out
+    assert 'CAPITAL P10' in out
     assert 'meanBalance' not in out
     assert 'accountId' not in out
 

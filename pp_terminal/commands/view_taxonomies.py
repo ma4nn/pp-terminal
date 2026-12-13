@@ -48,10 +48,10 @@ def prepare_taxonomies_df(
 ) -> pd.DataFrame:
     """Each taxonomy as tree of its categories, with what is assigned to a category or its subcategories, without the empty ones not aimed at."""
     allocation = allocation_by_category(portfolio.taxonomy_categories, portfolio.taxonomy_assignments, item_values(PortfolioSnapshot(portfolio, by)))
-    result = allocation.rename(columns={'taxonomyName': 'Taxonomy', 'categoryName': 'Category', 'securities': 'Securities', 'accounts': 'Accounts'})
+    result = allocation.rename(columns={'taxonomyName': 'taxonomy', 'categoryName': 'category'})
     result.insert(result.columns.get_loc('marketValue'), 'currency', portfolio.base_currency)
     result['deviation'] = result['allocation'] - result['targetAllocation']
-    result = result[(result['Securities'] + result['Accounts'] > 0) | (result['targetAllocation'] > 0)]  # a parent has at least the target of its subcategories
+    result = result[(result['securities'] + result['accounts'] > 0) | (result['targetAllocation'] > 0)]  # a parent has at least the target of its subcategories
 
     return _add_return_columns(result.reset_index(drop=True), taxonomy, return_scenarios or [])
 
@@ -75,11 +75,11 @@ def _add_return_columns(df: pd.DataFrame, taxonomy: str | None, scenarios: list[
         return df
 
     is_leaf = df['depth'].shift(-1, fill_value=0) <= df['depth']
-    in_taxonomy = (df['Taxonomy'] == taxonomy) & is_leaf
+    in_taxonomy = (df['taxonomy'] == taxonomy) & is_leaf
     for index, scenario in enumerate(scenarios, start=1):
-        column = 'Expected Return' if len(scenarios) == 1 else f'Expected Return {index}'
+        column = 'expectedReturn' if len(scenarios) == 1 else f'expectedReturn{index}'
         default, overrides = split_return_scenario(scenario)
-        rates = df['Category'].map(overrides)
+        rates = df['category'].map(overrides)
         if default is not None:
             rates = rates.fillna(default)
         df[column] = rates.where(in_taxonomy)
@@ -88,7 +88,7 @@ def _add_return_columns(df: pd.DataFrame, taxonomy: str | None, scenarios: list[
 
 
 def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name in ('Securities', 'Accounts'):
+    if column_name in ('securities', 'accounts'):
         return '' if pd.isna(value) else str(int(value))
 
     if column_name in _PERCENT_COLUMNS:
@@ -97,7 +97,7 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
             return formatted
         return colorize(f'{value * 100:+.2f}%', 'negative' if value < 0 else 'positive')
 
-    if column_name.startswith('Expected Return'):
+    if column_name.startswith('expectedReturn'):
         if pd.isna(value):
             return ''
         return f"{float(value):.2f}%"
@@ -118,13 +118,13 @@ def print_taxonomies(ctx: typer.Context, by: Annotated[datetime, typer.Option(he
 
     console.print(*output.result_table(
         df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories per {by.strftime('%Y-%m-%d')}", show_index=False, show_total=False,
-                         value_formatter=_format_counts, table_hidden_columns=('Taxonomy', 'depth'), bars=('allocation',), tree=Tree('Category', 'depth'))
+                         value_formatter=_format_counts, table_hidden_columns=('taxonomy', 'depth'), bars=('allocation',), tree=Tree('category', 'depth'))
     ))
 
     if foreign := foreign_currency_items(portfolio, item_values(PortfolioSnapshot(portfolio, by))):
         console.print(output.warning(f"Values in other currencies than {portfolio.base_currency} are added up without conversion: {', '.join(foreign)}"))
 
-    if any(col.startswith('Expected Return') and df[col].notna().any() for col in df.columns):
+    if any(col.startswith('expectedReturn') and df[col].notna().any() for col in df.columns):
         console.print(output.hint(
             f"Expected Return values are the per-category [command]returns[/command] configured for "
             f"[command]simulate pmt[/command] on the '{config.taxonomy}' taxonomy; blank cells have no rate configured."

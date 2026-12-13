@@ -18,6 +18,7 @@
 """
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -25,7 +26,7 @@ from typing import Any
 import typer
 from textual.pilot import Pilot
 from textual.dom import DOMNode
-from textual.widgets import DataTable, Input, Label, SelectionList
+from textual.widgets import DataTable, Input, Label, SelectionList, Tab, Tabs
 from typer.main import get_command
 
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
@@ -34,9 +35,11 @@ from pp_terminal.output.strategy import RichOutputStrategy
 from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.utils.config import load_config
 
+FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
-def _tui(xml_file: Path, config: dict[str, Any] | None = None) -> PortfolioTerminalApp:
-    obj = SimpleNamespace(source_file=xml_file, portfolio=PpPortfolioBuilder().construct(xml_file),
+
+def _tui(config: dict[str, Any] | None = None, xml_file: str = 'kommer.ids.xml') -> PortfolioTerminalApp:
+    obj = SimpleNamespace(source_file=FIXTURES / xml_file, portfolio=PpPortfolioBuilder().construct(FIXTURES / xml_file),
                           output=RichOutputStrategy(), config=load_config(config or {}))
     return PortfolioTerminalApp(typer.Context(get_command(app), obj=obj))
 
@@ -55,6 +58,10 @@ def _text(container: DOMNode) -> str:
 
 def _row(table: DataTable[Any], index: int) -> str:
     return ' '.join(str(cell).strip() for cell in table.get_row_at(index))
+
+
+def _rows(table: DataTable[Any]) -> list[str]:
+    return [_row(table, i) for i in range(table.row_count)]
 
 
 def _colored_cells(table: DataTable[Any]) -> list[str]:
@@ -77,12 +84,29 @@ def _output(tui: PortfolioTerminalApp, number: int | None = None) -> DOMNode:
     return _panel(tui, number).query_one('_Output')
 
 
+def _output_text(tui: PortfolioTerminalApp) -> str:
+    return _text(_output(tui))
+
+
+def _table(tui: PortfolioTerminalApp, number: int | None = None) -> DataTable[Any]:
+    return _output(tui, number).query(DataTable).first(DataTable)
+
+
 def _titles(tui: PortfolioTerminalApp) -> list[str]:
     return [str(panel.border_title) for panel in tui.query('_Panel')]
 
 
+def _active_tab(tui: PortfolioTerminalApp) -> str:
+    menu = tui.query_one('#menu', Tabs)
+    return str(menu.query_one(f'#{menu.active}', Tab).label)
+
+
 def _messages(tui: PortfolioTerminalApp) -> str:
     return _text(tui.query_one('#messages'))
+
+
+def _validation(tui: PortfolioTerminalApp) -> str:
+    return _text(tui.query_one('#validation'))
 
 
 def _placeholders(tui: PortfolioTerminalApp) -> dict[str, str]:
@@ -102,6 +126,7 @@ async def _enter(tui: PortfolioTerminalApp, pilot: Pilot[None], line: str) -> No
         raise AssertionError('The command line is not focused, keys typed would go elsewhere')
     command.value = line  # typing it key by key costs the pilot about 70 ms per key
     await pilot.press('enter')
+    await _settle(tui, pilot)
 
 
 async def _open_fields(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> SelectionList[str]:
@@ -111,26 +136,31 @@ async def _open_fields(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> Selecti
 
 
 async def _choose_row(tui: PortfolioTerminalApp, pilot: Pilot[None], text: str, number: int | None = None) -> None:
-    table = _output(tui, number).query(DataTable).first(DataTable)
+    table = _table(tui, number)
     table.focus()
     table.move_cursor(row=next(i for i in range(table.row_count) if text in _row(table, i)))
     await pilot.press('enter')
     await _settle(tui, pilot)
 
 
-def _run(tui: PortfolioTerminalApp, line: str | None = None, keys: tuple[str, ...] = (), overlapping_commands: tuple[str, ...] = ()) -> str:
-    async def drive() -> str:
+def _inspect[T](tui: PortfolioTerminalApp, look: Callable[[PortfolioTerminalApp], T], line: str | None = None,
+                keys: tuple[str, ...] = (), overlapping_commands: tuple[str, ...] = ()) -> T:
+    async def drive() -> T:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)  # the accounts shown on start
-            await pilot.press(*keys)  # pressed before the line is entered
+            await pilot.press(*keys)
             if line is not None:
                 await _enter(tui, pilot, line)
             for command in overlapping_commands:  # the pilot would wait for each command to finish
                 tui.action_execute(command)
             await _settle(tui, pilot)
-            return _text(_output(tui))
+            return look(tui)
 
     return asyncio.run(drive())
+
+
+def _run(tui: PortfolioTerminalApp, line: str | None = None, keys: tuple[str, ...] = (), overlapping_commands: tuple[str, ...] = ()) -> str:
+    return _inspect(tui, _output_text, line, keys, overlapping_commands)
 
 
 def _run_panels(tui: PortfolioTerminalApp, *keys: str, width: int = 200) -> tuple[list[str], list[str], int]:

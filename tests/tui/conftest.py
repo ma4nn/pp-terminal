@@ -20,7 +20,6 @@
 from pathlib import Path
 
 import pytest
-from _pytest.fixtures import TopRequest
 
 from pp_terminal.tui import PortfolioTerminalApp
 
@@ -33,5 +32,18 @@ def isolate_saved_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.fixture(name='tui')
-def provide_tui(request: TopRequest) -> PortfolioTerminalApp:
-    return _tui(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
+def provide_tui() -> PortfolioTerminalApp:
+    return _tui()
+
+
+@pytest.fixture(name='run_lines')
+def record_run_lines(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    lines: list[str] = []
+    run_command = tui.run_command
+
+    def recorded(line: str, panel: object) -> object:
+        lines.append(line)
+        return run_command(line, panel)
+
+    monkeypatch.setattr(tui, 'run_command', recorded)
+    return lines

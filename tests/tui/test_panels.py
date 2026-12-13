@@ -20,12 +20,9 @@
 import asyncio
 import sys
 
-from _pytest.fixtures import TopRequest
-from textual.widgets import Tab, Tabs
-
 from pp_terminal.tui import PortfolioTerminalApp
 
-from tests.tui.helpers import _tui, _text, _line, _output, _titles, _settle, _enter, _choose_row, _run, _run_panels
+from tests.tui.helpers import _tui, _text, _line, _output, _titles, _active_tab, _settle, _enter, _choose_row, _run, _run_panels
 
 
 def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTerminalApp) -> None:
@@ -33,11 +30,9 @@ def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTe
         async with tui.run_test(size=(200, 44)) as pilot:
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'PMT --return 3 --end-date 2050-01-01 --tax-rate 25')
-            await _settle(tui, pilot)
             await pilot.press('f6')
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'PMT --return 3 --end-date 2060-01-01 --tax-rate 25')
-            await _settle(tui, pilot)
             first, second = tui.query('_Panel')
             tables = [str(table.border_title) for table in tui.query('_Panel DataTable')]
             lines = []
@@ -63,7 +58,6 @@ def test_only_the_active_panel_shows_its_parameter_fields(tui: PortfolioTerminal
             await pilot.press('f6')
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SEC --in-stock')
-            await _settle(tui, pilot)
             panels = tui.query('_Panel')
             return [any(field.display and field.region.height for field in panel.query('_Parameters Input, _Parameters Checkbox')) for panel in panels]
 
@@ -77,7 +71,6 @@ def test_parameters_fit_into_one_line_unless_the_panel_is_too_narrow(tui: Portfo
             lines = []
             for line in ('ACCT', 'OUTL'):
                 await _enter(tui, pilot, line)
-                await _settle(tui, pilot)
                 lines.append(len({cell.region.y for cell in tui.query('_Panel.-active _Parameters Grid > *')}))
             return lines[0], lines[1]
 
@@ -94,7 +87,6 @@ def test_activated_panel_without_a_table_takes_the_focus(tui: PortfolioTerminalA
             await pilot.press('f6')
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'view securities --unknown')
-            await _settle(tui, pilot)
             await pilot.press('alt+1')
             await pilot.press('alt+2')
             await pilot.pause()
@@ -122,11 +114,9 @@ def test_clicked_panel_shows_its_parameters(tui: PortfolioTerminalApp) -> None:
             await pilot.press('f6')
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SEC --in-stock')
-            await _settle(tui, pilot)
             await pilot.click(tui.query('_Panel').first())
             await _settle(tui, pilot)
-            menu = tui.query_one('#menu', Tabs)
-            return _line(tui), str(menu.query_one(f'#{menu.active}', Tab).label)
+            return _line(tui), _active_tab(tui)
 
     assert asyncio.run(drive()) == ('view accounts', 'ACCT')
 
@@ -181,20 +171,17 @@ def test_zoom_shows_only_the_active_panel(tui: PortfolioTerminalApp) -> None:
     assert active == 2
 
 
-def test_panels_are_restored_on_the_next_start(request: TopRequest) -> None:
-    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
-    _run_panels(_tui(xml_file), 'f6', *'SEC', 'enter')
+def test_panels_are_restored_on_the_next_start() -> None:
+    _run_panels(_tui(), 'f6', *'SEC', 'enter')
 
-    titles, outputs, active = _run_panels(_tui(xml_file))
+    titles, outputs, active = _run_panels(_tui())
 
     assert titles == ['1 │ ACCOUNTS', '2 │ SECURITIES']
     assert 'ACTIVE SECURITIES' in outputs[1]
     assert active == 1
 
 
-def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start(request: TopRequest) -> None:
-    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
-
+def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start() -> None:
     async def drive(tui: PortfolioTerminalApp, hide: bool) -> list[bool]:
         async with tui.run_test(size=(200, 44)) as pilot:
             await _settle(tui, pilot)
@@ -206,8 +193,8 @@ def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start(reques
                 await _settle(tui, pilot)
             return [bool(getattr(panel.query_one('_Parameters'), 'collapsed')) for panel in tui.query('_Panel')]
 
-    assert asyncio.run(drive(_tui(xml_file), True)) == [True, True]
-    assert asyncio.run(drive(_tui(xml_file), False)) == [True, True]
+    assert asyncio.run(drive(_tui(), True)) == [True, True]
+    assert asyncio.run(drive(_tui(), False)) == [True, True]
 
 
 def test_chosen_row_of_a_zoomed_panel_is_shown_in_the_same_panel(tui: PortfolioTerminalApp) -> None:

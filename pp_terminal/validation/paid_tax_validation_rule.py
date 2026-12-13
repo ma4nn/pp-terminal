@@ -54,17 +54,16 @@ class PaidTaxValidationRule(ValidationRule):
             return {'tax_csv_data': tax_csv_data}
 
         return {
-            'deemed_income_by_year': cls._calculate_deemed_income_since(portfolio),
+            'deemed_income_by_year': cls._calculate_deemed_income_since(portfolio, snapshot.date.year),
             'shares_by_year': {year: PortfolioSnapshot(portfolio, datetime(year, 12, 31)).shares.groupby(level='securityId').sum()
-                               for year in range(_START_YEAR, datetime.now().year)},
+                               for year in range(_START_YEAR, snapshot.date.year)},
             'tax_csv_data': tax_csv_data,
             'exempt_rate_attr_uuid': config.tax.exemption_rate_attribute,
         }
 
     @staticmethod
-    def _calculate_deemed_income_since(portfolio: Portfolio) -> dict[int, pd.Series]:
+    def _calculate_deemed_income_since(portfolio: Portfolio, current_year: int) -> dict[int, pd.Series]:
         deemed_income_by_year: dict[int, pd.Series] = {}
-        current_year = datetime.now().year
 
         for year in range(_START_YEAR, current_year + 1):
             snapshot_begin = PortfolioSnapshot(portfolio, datetime(year, 1, 2))

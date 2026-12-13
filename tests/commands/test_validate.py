@@ -33,8 +33,10 @@ from typer.testing import CliRunner, Result
 from pp_terminal.commands.validate import run_validations
 from pp_terminal.utils.config import load_config
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.main import app
+from pp_terminal.validation.engine import validate_accounts
 
 _AMAZON_SECURITY_ID = '3cfa101b-0558-4ec4-a9e5-baab4eeddb2a'  # US0231351067 in kommer.ids.xml
 _EUROPE_ETF_SECURITY_ID = 'c770a389-0a84-442c-ad85-2a58c3066924'  # IE00B1YZSC51 in kommer.ids.xml
@@ -341,10 +343,10 @@ def test_cli_paid_tax_validation_mismatch_with_warning_severity(request: TopRequ
     assert 'unexpected/missing paid tax values' in caplog.text
 
 
-def _provide_portfolio_with_vap_liability(deposit_amount: float) -> tuple[Portfolio, int]:
+def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int | None = None) -> tuple[Portfolio, int]:
     """Create a portfolio holding fund shares with a price gain in the relevant VAP year."""
     now = datetime.now()
-    vap_year = now.year if now.month == 12 else now.year - 1
+    vap_year = vap_year or (now.year if now.month == 12 else now.year - 1)
 
     accounts = pd.DataFrame([
         ['Depot', AccountType.SECURITIES.value, 'giro-1', False, 'EUR'],
@@ -388,6 +390,15 @@ def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
     assert exc_info.value.exit_code == 1
     assert 'insufficient balance' in caplog.text
     assert f'for {vap_year}' in caplog.text
+
+
+def test_vap_liquidity_checks_the_vap_charged_around_the_reporting_date() -> None:
+    portfolio, _ = _provide_portfolio_with_vap_liability(deposit_amount=1.0, vap_year=2023)
+    config = load_config({'commands': {'validate': {'accounts': {'rules': [{'type': 'vap-liquidity', 'valid-months': [12, 1]}]}}}})
+
+    results = validate_accounts(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 1, 10)), config)
+
+    assert any('for 2023' in message for message in results['giro-1'].violation_messages)
 
 
 def test_vap_liquidity_sufficient_balance() -> None:

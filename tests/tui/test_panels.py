@@ -44,7 +44,7 @@ def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTe
             for key in ('alt+1', 'alt+2'):
                 await pilot.press(key)
                 lines.append(_line(tui))
-            return _titles(tui), tables, lines, _text(first), _text(second), first.region.y == second.region.y
+            return _titles(tui), tables, lines, _text(_output(tui, 1)), _text(_output(tui, 2)), first.region.y == second.region.y
 
     titles, tables, lines, first, second, is_beside = asyncio.run(drive())
 
@@ -54,6 +54,53 @@ def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTe
     assert '2050-01-01' in first
     assert '2060-01-01' in second
     assert is_beside
+
+
+def test_only_the_active_panel_shows_its_parameter_fields(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> list[bool]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press('f6')
+            await _settle(tui, pilot)
+            await pilot.press(*'SEC --in-stock', 'enter')
+            await _settle(tui, pilot)
+            panels = tui.query('_Panel')
+            return [any(field.display and field.region.height for field in panel.query('_Parameters Input, _Parameters Checkbox')) for panel in panels]
+
+    assert asyncio.run(drive()) == [False, True]
+
+
+def test_parameters_fit_into_one_line_unless_the_panel_is_too_narrow(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[int, int]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _settle(tui, pilot)
+            lines = []
+            for keys in ('ACCT', 'OUTL'):
+                await pilot.press(*keys, 'enter')
+                await _settle(tui, pilot)
+                lines.append(len({cell.region.y for cell in tui.query('_Panel.-active _Parameters Grid > *')}))
+            return lines[0], lines[1]
+
+    in_one_line, in_several_lines = asyncio.run(drive())
+
+    assert in_one_line == 1
+    assert in_several_lines > 1
+
+
+def test_activated_panel_without_a_table_takes_the_focus(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> bool:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _settle(tui, pilot)
+            await pilot.press('f6')
+            await _settle(tui, pilot)
+            await pilot.press(*'view securities --unknown', 'enter')
+            await _settle(tui, pilot)
+            await pilot.press('alt+1')
+            await pilot.press('alt+2')
+            await pilot.pause()
+            return tui.focused is _output(tui, 2)
+
+    assert asyncio.run(drive())
 
 
 def test_panels_are_stacked_on_a_narrow_screen(tui: PortfolioTerminalApp) -> None:
@@ -143,6 +190,24 @@ def test_panels_are_restored_on_the_next_start(request: TopRequest) -> None:
     assert titles == ['1 │ ACCOUNTS', '2 │ SECURITIES']
     assert 'ACTIVE SECURITIES' in outputs[1]
     assert active == 1
+
+
+def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start(request: TopRequest) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+
+    async def drive(tui: PortfolioTerminalApp, hide: bool) -> list[bool]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _settle(tui, pilot)
+            if hide:
+                await pilot.press('f6')
+                await _settle(tui, pilot)
+                await pilot.press('f3')
+                await pilot.press('f9')
+                await _settle(tui, pilot)
+            return [bool(getattr(panel.query_one('_Parameters'), 'collapsed')) for panel in tui.query('_Panel')]
+
+    assert asyncio.run(drive(_tui(xml_file), True)) == [True, True]
+    assert asyncio.run(drive(_tui(xml_file), False)) == [True, True]
 
 
 def test_chosen_row_of_a_zoomed_panel_is_shown_in_the_same_panel(tui: PortfolioTerminalApp) -> None:

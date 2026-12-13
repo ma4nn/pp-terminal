@@ -66,11 +66,15 @@ def _backgrounds(table: DataTable[Any]) -> set[str]:
 
 
 def _line(tui: PortfolioTerminalApp) -> str:
-    return str(tui.query_one('#parameters CollapsibleTitle').render()).partition('PARAMETERS │ ')[2]
+    return str(getattr(tui.query_one('_Panel.-active'), 'line'))
+
+
+def _panel(tui: PortfolioTerminalApp, number: int | None = None) -> DOMNode:
+    return tui.query_one('_Panel.-active') if number is None else tui.query('_Panel')[number - 1]
 
 
 def _output(tui: PortfolioTerminalApp, number: int | None = None) -> DOMNode:
-    return tui.query_one('_Panel.-active') if number is None else tui.query('_Panel')[number - 1]
+    return _panel(tui, number).query_one('_Output')
 
 
 def _titles(tui: PortfolioTerminalApp) -> list[str]:
@@ -82,7 +86,7 @@ def _messages(tui: PortfolioTerminalApp) -> str:
 
 
 def _placeholders(tui: PortfolioTerminalApp) -> dict[str, str]:
-    return {str(row.query_one(Label).render()): str(row.query_one(Input).placeholder) for row in tui.query('#parameters Horizontal') if row.query(Input)}
+    return {str(row.query_one(Label).render()): str(row.query_one(Input).placeholder) for row in tui.query('_Panel.-active _Parameters Horizontal') if row.query(Input)}
 
 
 async def _settle(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> None:
@@ -93,7 +97,7 @@ async def _settle(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> None:
 
 
 async def _open_fields(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> SelectionList[str]:
-    await pilot.click('#parameters Button')
+    await pilot.click('_Panel.-active _Parameters Button')
     await pilot.pause()
     return tui.screen.query_one(SelectionList)
 
@@ -127,6 +131,6 @@ def _run_panels(tui: PortfolioTerminalApp, *keys: str, width: int = 200) -> tupl
                 await pilot.press(key)
                 await _settle(tui, pilot)
             panels = [panel for panel in tui.query('_Panel') if panel.display]
-            return _titles(tui), [_text(panel) for panel in panels], [panel.has_class('-active') for panel in tui.query('_Panel')].index(True) + 1
+            return _titles(tui), [_text(panel.query_one('_Output')) for panel in panels], [panel.has_class('-active') for panel in tui.query('_Panel')].index(True) + 1
 
     return asyncio.run(drive())

@@ -26,7 +26,7 @@ import shlex
 import sys
 import threading
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
+from dataclasses import dataclass, field as dataclass_field, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -43,7 +43,7 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.color import Color
-from textual.containers import Grid, Horizontal, VerticalScroll
+from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.events import Mount, Resize
 from textual.message import Message
@@ -70,6 +70,9 @@ from pp_terminal.validation.engine import validate_accounts, validate_securities
 
 _MAX_PANELS = 4
 _PANEL_MIN_WIDTH = 80
+_INPUT_WIDTH = 14
+_CHOICE_WIDTH = 24
+_PARAMETER_GUTTER = 2
 _BACKGROUND = 'background'  # its workers do not redirect the process-wide streams
 
 
@@ -309,44 +312,79 @@ class _FieldsDialog(ModalScreen[list[str]]):
         self.dismiss([name for name in self._names if name in selected])
 
 
-class _Parameters(Collapsible):
-    def __init__(self, choices: dict[str, pd.Series], attribute_columns: dict[str, str]) -> None:
-        super().__init__(id='parameters', collapsed=False)
+@dataclass(frozen=True)
+class _Choices:
+    values: dict[str, pd.Series]
+    attribute_columns: dict[str, str]
+    field_names: dict[str, list[str]] = dataclass_field(default_factory=dict)  # listed in the background, until then the fields are typed
+
+
+class _Parameters(Vertical):
+    def __init__(self, choices: _Choices, collapsed: bool) -> None:
+        super().__init__(classes='-collapsed -empty' if collapsed else '-empty')
         self._choices = choices
-        self.field_names: dict[str, list[str]] = {}  # listed in the background, until then the fields are typed
-        self._attribute_columns = attribute_columns
         self._command_path = ''
         self._fields: list[tuple[TyperArgument | TyperOption, Widget]] = []
-        self.display = False
+        self.shown_line = ''  # of the values shown, an untouched field must not rerun the command
 
-    def show(self, command_path: str, command: TyperCommand, values: dict[str, Any], defaults: dict[str, Any], ready: Callable[[], None]) -> None:
+    @property
+    def collapsed(self) -> bool:
+        return self.has_class('-collapsed')
+
+    @collapsed.setter
+    def collapsed(self, collapsed: bool) -> None:
+        self.set_class(collapsed, '-collapsed')
+
+    @property
+    def is_empty(self) -> bool:
+        return self.has_class('-empty')
+
+    @is_empty.setter
+    def is_empty(self, is_empty: bool) -> None:
+        self.set_class(is_empty, '-empty')
+
+    def show(self, command_path: str, command: TyperCommand, values: dict[str, Any], defaults: dict[str, Any]) -> None:
         self._command_path = command_path
         self._fields = [(parameter, self._field(parameter, values.get(str(parameter.name)), defaults[str(parameter.name)]))
                         for parameter in cast(list[TyperArgument | TyperOption], command.params) if not parameter.hidden]
-        self.display = bool(self._fields)
+        self.is_empty = not self._fields
 
-        contents = self.query_one(Collapsible.Contents)
-        contents.remove_children()
-        contents.mount(Grid(*(field if isinstance(field, Checkbox) else Horizontal(Label(self._label(parameter)), field) for parameter, field in self._fields)))
+        self.remove_children()
+        grid = Grid(*(field if isinstance(field, Checkbox) else Horizontal(Label(self._label(parameter)), field) for parameter, field in self._fields))
+        grid.styles.grid_gutter_vertical = _PARAMETER_GUTTER  # between the columns
+        grid.styles.grid_size_columns = self._columns()  # one line, unless the panel is too narrow
+        self.mount(grid)
         presets = [(field, values[str(parameter.name)]) for parameter, field in self._fields if isinstance(field, Select) and values.get(str(parameter.name)) is not None]
-        self.call_after_refresh(self._preset, presets, ready)
+        self.shown_line = self.command_line()
+        self.call_after_refresh(self._preset, presets)
+
+    def _columns(self) -> int:
+        widths = [len(self._label(parameter)) + (4 if isinstance(field, Checkbox) else 1 + int(field.styles.width.value if field.styles.width else 0))
+                  for parameter, field in self._fields]
+        available = self.content_size.width
+        if not available:
+            return max(1, len(widths))
+        return next((count for count in range(len(widths), 1, -1)
+                     if sum(max(widths[column::count]) for column in range(count)) + _PARAMETER_GUTTER * (count - 1) <= available), 1)
+
+    def on_resize(self) -> None:
+        for grid in self.query(Grid):
+            grid.styles.grid_size_columns = self._columns()
 
     @property
     def fields_button(self) -> _Fields | None:
-        return next((field for _, field in self._fields if isinstance(field, _Fields)), None) if self.display else None
+        return next((field for _, field in self._fields if isinstance(field, _Fields)), None) if not self.is_empty else None
 
     def focus_first(self) -> None:
-        if self.display and self._fields:
-            self.collapsed = False
+        if self._fields:
             self.call_after_refresh(self._fields[0][1].focus)
 
-    @staticmethod
-    def _preset(presets: list[tuple[Select[str], str]], ready: Callable[[], None]) -> None:
+    def _preset(self, presets: list[tuple[Select[str], str]]) -> None:
         # a Select takes its value once mounted, no change by the user
         for field, value in presets:
             with field.prevent(Select.Changed):
                 field.value = value
-        ready()
+        self.shown_line = self.command_line()
 
     def show_defaults(self, defaults: dict[str, Any]) -> None:
         for parameter, field in self._fields:
@@ -362,13 +400,13 @@ class _Parameters(Collapsible):
 
     def _field(self, parameter: TyperArgument | TyperOption, value: Any, default: Any) -> Widget:
         annotation = parameter.type_descriptor.annotation
-        choices = self._choices.get(str(parameter.name))
+        choices = self._choices.values.get(str(parameter.name))
         if isinstance(annotation, type) and issubclass(annotation, Enum):
             choices = pd.Series({str(member.value): str(member.value) for member in annotation})
 
         field: Widget
         names = self._names(parameter)
-        selected = [self._attribute_columns.get(name, name).lower() for name in map(str.strip, str(value or default or '').split(',')) if name]
+        selected = [self._choices.attribute_columns.get(name, name).lower() for name in map(str.strip, str(value or default or '').split(',')) if name]
         if names and set(selected) <= {name.lower() for name in names}:
             # the selected ones first, in their column order
             names = sorted(names, key=lambda name: selected.index(name.lower()) if name.lower() in selected else len(selected))
@@ -381,11 +419,13 @@ class _Parameters(Collapsible):
             field = Input(','.join(value) if isinstance(value, list) else value, placeholder=_default_text(default, parameter),
                           type='number' if annotation in (float, int) else 'text', compact=True)
         field.tooltip = parameter.help
+        if not isinstance(field, Checkbox):
+            field.styles.width = _INPUT_WIDTH if isinstance(field, Input) else _CHOICE_WIDTH
 
         return field
 
     def _names(self, parameter: TyperArgument | TyperOption) -> list[str]:
-        return self.field_names.get(self._command_path, []) if parameter.name == 'fields' else []
+        return self._choices.field_names.get(self._command_path, []) if parameter.name == 'fields' else []
 
     def command_line(self) -> str:
         arguments, options = [], []
@@ -429,19 +469,29 @@ class _Menu(Tabs):
             self.active = next((tab_id for tab_id, tab_path in self.paths.items() if tab_path == path), '')
 
 
-class _Panel(VerticalScroll):
+class _Output(VerticalScroll):
+    pass
+
+
+class _Panel(Vertical):
     class Chosen(Message):
         def __init__(self, panel: '_Panel') -> None:
             super().__init__()
             self.panel = panel
 
-    def __init__(self, line: str) -> None:
+    def __init__(self, line: str, parameters: _Parameters) -> None:
         super().__init__()
+        self.parameters = parameters
+        self.output = _Output()
         self.line = line
         self.path = ''
         self.shown_line = ''  # of the output shown, the line may be queued meanwhile
         self.heading = ''  # the title of its command
         self.messages: list[str] = []
+
+    def compose(self) -> ComposeResult:
+        yield self.parameters
+        yield self.output
 
     def on_click(self) -> None:
         self.post_message(self.Chosen(self))
@@ -459,22 +509,22 @@ class _DefaultStdin(io.StringIO):
 class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-methods  # textual finds the actions and handlers by their public names
     CSS = """
     #title { height: 1; background: $primary; color: auto; text-style: bold; padding: 0 1; }
-    _ResultTable, #parameters { border: solid $border-blurred; border-title-color: $primary; border-title-style: bold; }
-    _ResultTable:focus, #parameters:focus-within { border: solid $border; }
-    #parameters CollapsibleTitle { padding: 0; color: $primary; text-style: bold; }
-    #parameters Contents { padding: 0; }
+    _ResultTable { border: solid $border-blurred; border-title-color: $primary; border-title-style: bold; }
+    _ResultTable:focus { border: solid $border; }
+    _Parameters { height: auto; padding: 0 1; border-bottom: solid $border-blurred; display: none; }  /* only the active panel is edited */
+    _Parameters:focus-within { border-bottom: solid $border; }
+    _Panel.-active _Parameters { display: block; }
+    _Panel.-active _Parameters.-collapsed, _Panel.-active _Parameters.-empty { display: none; }
     #navigation { height: 2; }
     #menu { width: 1fr; }
     #command { width: 50; color: $accent; }
-    #parameters { height: auto; padding: 0; }
-    #parameters Grid { grid-size: 3; grid-rows: 1; grid-gutter: 0 2; height: auto; }
-    #parameters Horizontal { height: 1; }
-    #parameters _Fields { width: 1fr; background: $panel; text-align: left; content-align: left middle; text-style: none; text-wrap: nowrap; text-overflow: ellipsis; }
-    #parameters Label { width: 22; color: $text-muted; }
-    #parameters Input, #parameters Select { width: 1fr; }
-    #parameters Input, #parameters SelectCurrent { background: $panel; }
+    _Parameters Grid { grid-rows: 1; grid-columns: auto; height: auto; }
+    _Parameters Horizontal { height: 1; width: auto; }
+    _Parameters _Fields { background: $panel; text-align: left; content-align: left middle; text-style: none; text-wrap: nowrap; text-overflow: ellipsis; }
+    _Parameters Label { width: auto; margin-right: 1; color: $text-muted; }
+    _Parameters Input, _Parameters SelectCurrent { background: $panel; }
     #results { height: 1fr; grid-gutter: 0; }
-    _Panel { scrollbar-gutter: stable; padding: 0 1; }
+    _Output { scrollbar-gutter: stable; padding: 0 1; }
     #results.-split _Panel { border: solid $border-blurred; border-title-color: $text-muted; border-subtitle-color: $text-muted; }
     #results.-split _Panel.-active { border: solid $border; border-title-color: $primary; border-title-style: bold; }
     #results.-zoomed _Panel { display: none; }
@@ -503,11 +553,14 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def __init__(self, ctx: typer.Context) -> None:
         super().__init__()
         self._ctx = ctx
-        self._parameters_line = ''
         self._validation_summary = ''
         self._queue: list[_Panel] = []  # the first one runs, commands must not overlap
         self._is_saving = True
         self._last_lines: dict[str, str] = _saved_state().get(self._portfolio_key, {}).get('lines', {})
+        portfolio = ctx.obj.portfolio
+        self._choices = _Choices({'security_id': portfolio.securities['name'], 'account_id': portfolio.securities_accounts['name'],
+                                  'account': portfolio.deposit_accounts['name']},
+                                 {uuid: attribute.column for uuid, attribute in (portfolio.security_attributes | portfolio.account_attributes).items()})
 
         cursor, gray, light_gray = '#0050c8', '#555555', '#777777'
         self.register_theme(Theme(name='amber', primary=AMBER, accent='#00d7ff', error=RED, warning='#ffd700', success='green', foreground='#ffffff',
@@ -533,14 +586,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         with Horizontal(id='navigation'):
             yield _Menu(self._commands)
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
-        yield _Parameters({'security_id': obj.portfolio.securities['name'], 'account_id': obj.portfolio.securities_accounts['name'],
-                           'account': obj.portfolio.deposit_accounts['name']},
-                          {uuid: attribute.column for uuid, attribute in (obj.portfolio.security_attributes | obj.portfolio.account_attributes).items()})
         with Grid(id='results'):
-            lines = _saved_state().get(self._portfolio_key, {}).get('panels', [])[:_MAX_PANELS]
+            saved = _saved_state().get(self._portfolio_key, {})
+            lines, is_collapsed = saved.get('panels', [])[:_MAX_PANELS], bool(saved.get('parametersCollapsed', False))
             start = _menu(self._commands)[0][0]
             for line in lines or [self._last_lines.get(start, start)]:
-                yield _Panel(line)
+                yield self._new_panel(line, is_collapsed)
         with Collapsible(id='notes', collapsed=False):
             with TabbedContent():
                 with TabPane('MESSAGES', id='messages'):
@@ -549,6 +600,9 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
                     yield DataTable(cursor_type='none', zebra_stripes=True, show_header=False)
         yield Static(footer(), id='disclaimer')
         yield Footer()
+
+    def _new_panel(self, line: str, is_collapsed: bool) -> _Panel:
+        return _Panel(line, _Parameters(self._choices, is_collapsed))  # the panels share the choices
 
     @property
     def _panels(self) -> list[_Panel]:
@@ -616,7 +670,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
         self._activate(panels[number - 1])
         tables = self._active.query(_ResultTable)
-        (tables.first() if tables else self._active).focus()
+        (tables.first() if tables else self._active.output).focus()
 
     def action_next(self) -> None:
         panels = self._panels
@@ -627,7 +681,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             self.bell()
             return
 
-        panel = _Panel(self._active.line)
+        panel = self._new_panel(self._active.line, self._active.parameters.collapsed)
         await self.query_one('#results').mount(panel, after=self._active)
         self._activate(panel)
         self._layout()
@@ -648,19 +702,28 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == 'parameters':
-            return self.query_one(_Parameters).display or None  # None dims the key
+            return not self._active.parameters.is_empty or None  # None dims the key
         if action == 'fields':
-            return self.query_one(_Parameters).fields_button is not None or None
+            return self._active.parameters.fields_button is not None or None
         return True
 
     def action_go(self) -> None:
         self.query_one('#command', Input).focus()
 
     def action_parameters(self) -> None:
-        self.query_one(_Parameters).focus_first()
+        parameters = self._active.parameters
+        is_collapsed = not parameters.collapsed
+        if is_collapsed and parameters.has_focus_within:
+            tables = self._active.query(_ResultTable)
+            (tables.first() if tables else self._active.output).focus()
+        for panel in self._panels:  # a preference, not one of the panel
+            panel.parameters.collapsed = is_collapsed
+        if not is_collapsed:
+            parameters.focus_first()
+        self._save()
 
     def action_fields(self) -> None:
-        if (fields := self.query_one(_Parameters).fields_button) is not None:
+        if (fields := self._active.parameters.fields_button) is not None:
             self._choose_fields(fields)
 
     def action_rerun(self) -> None:
@@ -681,7 +744,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         state_file = _state_file()
-        state = {'lines': self._last_lines, 'panels': [panel.line for panel in self._panels]}
+        state = {'lines': self._last_lines, 'panels': [panel.line for panel in self._panels], 'parametersCollapsed': self._active.parameters.collapsed}
         try:
             state_file.parent.mkdir(parents=True, exist_ok=True)
             state_file.write_text(json.dumps(_saved_state() | {self._portfolio_key: state}), encoding='utf-8')
@@ -701,9 +764,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.call_from_thread(self._show_field_names, field_names)
 
     def _show_field_names(self, field_names: dict[str, list[str]]) -> None:
-        parameters = self.query_one(_Parameters)
-        parameters.field_names.update(field_names)
-        if self._active.path in field_names and not parameters.has_focus_within:
+        self._choices.field_names.update(field_names)
+        if self._active.path in field_names and not self._active.parameters.has_focus_within:
             self._show_parameters()
 
     @work(thread=True, group=_BACKGROUND)
@@ -769,15 +831,15 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def action_open(self, path: str) -> None:
         self.action_execute(self._last_lines.get(path, path))
 
-    @on(Input.Submitted, '#parameters Input')
-    @on(Checkbox.Changed, '#parameters Checkbox')
-    @on(Select.Changed, '#parameters Select')
+    @on(Input.Submitted, '_Parameters Input')
+    @on(Checkbox.Changed, '_Parameters Checkbox')
+    @on(Select.Changed, '_Parameters Select')
     def execute_parameters(self) -> None:
-        line = self.query_one(_Parameters).command_line()
-        if line != self._parameters_line:
+        parameters = self._active.parameters
+        if (line := parameters.command_line()) != parameters.shown_line:
             self.action_execute(line, from_parameters=True)
 
-    @on(Button.Pressed, '#parameters _Fields')
+    @on(Button.Pressed, '_Parameters _Fields')
     def choose_fields(self, event: Button.Pressed) -> None:
         self._choose_fields(cast(_Fields, event.button))
 
@@ -789,8 +851,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.push_screen(_FieldsDialog(fields), apply)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        table, source = event.data_table, event.data_table.parent
-        if not isinstance(table, _ResultTable) or not isinstance(source, _Panel):
+        table, source = event.data_table, next((ancestor for ancestor in event.data_table.ancestors if isinstance(ancestor, _Panel)), None)
+        if not isinstance(table, _ResultTable) or source is None:
             return
 
         panels = self._panels
@@ -827,25 +889,24 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         return ' '.join(names), command, values, defaults
 
     def _show_parameters(self, keep_fields: bool = False) -> None:
-        parameters, line = self.query_one(_Parameters), self._active.line
-        path, command, values, defaults = self._resolve(line)
+        parameters = self._active.parameters
+        path, command, values, defaults = self._resolve(self._active.line)
         self.query_one(_Menu).select(path)
-        parameters.title = f'PARAMETERS │ {line}'.replace('[', r'\[')  # the title is markup, textual's escape misses e.g. [A="
         self.refresh_bindings()
         if not isinstance(command, TyperCommand):
-            parameters.display = False
             return
 
         if keep_fields:  # the line comes from the fields, which keep their focus
             parameters.show_defaults(defaults)
+            parameters.shown_line = parameters.command_line()
         else:
-            parameters.show(path, command, values, defaults, ready=lambda: setattr(self, '_parameters_line', parameters.command_line()))
-        self._parameters_line = parameters.command_line()
+            parameters.show(path, command, values, defaults)
 
     def action_execute(self, line: str, from_parameters: bool = False, panel: _Panel | None = None) -> None:
         panel = panel or self._active
         panel.path, command, _, _ = self._resolve(line)
         panel.line, panel.heading = line, _title(command) if isinstance(command, TyperCommand) else ''
+        panel.parameters.is_empty = not isinstance(command, TyperCommand) or all(parameter.hidden for parameter in cast(list[TyperArgument | TyperOption], command.params))
         if panel.path:
             self._last_lines[panel.path] = line
         self._save()
@@ -861,18 +922,18 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def _run_next(self) -> None:
         panel = self._queue[0]
         panel.border_subtitle = ''
-        panel.loading = True
+        panel.output.loading = True
         panel.shown_line = panel.line
-        panel.remove_children()
+        panel.output.remove_children()
         panel.messages.clear()
         if panel is self._active:
             self.query_one('#messages VerticalScroll').remove_children()
             self._count_messages()
-        rich_utils.MAX_WIDTH = panel.scrollable_content_region.width or self.size.width  # fits the help into the panel, a split one has no size yet
+        rich_utils.MAX_WIDTH = panel.output.scrollable_content_region.width or self.size.width  # fits the help into the panel, a split one has no size yet
         self.run_command(panel.line, panel)
 
     def _finish(self, panel: _Panel) -> None:
-        panel.loading = False
+        panel.output.loading = False
         self._queue.pop(0)
         if self._queue:
             self._run_next()
@@ -892,7 +953,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         def answer() -> str:
             question = buffer.take_prompt().rstrip(': ')
             if question in questions:  # asked again, so there is no default to take
-                raise InputError(f'Missing: {question}, enter it in the parameters')
+                raise InputError(f'Missing: {question}, enter it in the parameters (F3)')
             questions.append(question)
             return '\n'
 
@@ -920,7 +981,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def _show_output(self, panel: _Panel, text: str, *tables: _ResultTable) -> None:
         if panel.is_attached:  # not closed meanwhile
-            panel.mount(*([Static(Text.from_ansi(text))] if text.strip() else []), *tables)
+            panel.output.mount(*([Static(Text.from_ansi(text))] if text.strip() else []), *tables)
 
     def _invoke(self, args: list[str], obj: Any) -> None:
         # would be parsed as an option of pp-terminal itself

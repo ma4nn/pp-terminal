@@ -34,7 +34,7 @@ from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.utils.helper import format_money
 
 from tests.data.test_news_feed import RSS
-from tests.tui.helpers import _tui, _text, _row, _colored_cells, _backgrounds, _line, _output, _messages, _placeholders, _settle, _open_fields, _choose_row, _run
+from tests.tui.helpers import _tui, _text, _row, _colored_cells, _backgrounds, _line, _output, _panel, _messages, _placeholders, _settle, _open_fields, _choose_row, _run
 
 
 def test_start_shows_the_accounts(tui: PortfolioTerminalApp) -> None:
@@ -143,17 +143,19 @@ def test_function_key_jumps_to_the_command_line(tui: PortfolioTerminalApp) -> No
     assert 'ACTIVE SECURITIES' in output
 
 
-def test_function_key_jumps_to_the_first_parameter(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> tuple[bool, bool]:
+def test_function_key_hides_the_parameters_and_shows_them_with_the_first_one_focused(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[bool, bool, bool]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.click('#parameters CollapsibleTitle')
+            parameters = tui.query_one('_Panel.-active _Parameters')
             await pilot.press('f3')
             await pilot.pause()
-            parameters = tui.query_one('#parameters', Collapsible)
-            return parameters.collapsed, tui.focused is not None and parameters in tui.focused.ancestors
+            is_hidden = not parameters.display
+            await pilot.press('f3')
+            await pilot.pause()
+            return is_hidden, parameters.display, tui.focused is not None and parameters in tui.focused.ancestors
 
-    assert asyncio.run(drive()) == (False, True)
+    assert asyncio.run(drive()) == (True, True, True)
 
 
 def test_function_key_opens_the_fields(tui: PortfolioTerminalApp) -> None:
@@ -203,7 +205,7 @@ def test_unknown_subcommand_is_reported_instead_of_crashing(tui: PortfolioTermin
 def test_missing_value_without_default_is_reported(tui: PortfolioTerminalApp) -> None:
     output = _run(tui, *'simulate interest --year 2024', 'enter')
 
-    assert 'Missing: Interest Rate (%), enter it in the parameters' in output
+    assert 'Missing: Interest Rate (%), enter it in the parameters (F3)' in output
 
 
 def test_questions_are_answered_with_their_default(tui: PortfolioTerminalApp) -> None:
@@ -317,7 +319,7 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
             await pilot.press(*'SEC', 'enter')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'Mercedes')
-            return _text(_output(tui)), tui.query('#parameters Select').first(Select).value, _line(tui)
+            return _text(_output(tui)), tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
 
     output, security_id, line = asyncio.run(drive())
 
@@ -352,14 +354,14 @@ def _run_and_change(tui: PortfolioTerminalApp, command: str, field: str, *keys: 
 
 
 def test_changed_flag_parameter_reruns_the_command(tui: PortfolioTerminalApp) -> None:
-    line, output = _run_and_change(tui, 'view securities --in-stock', '#parameters Checkbox.-on', 'space')
+    line, output = _run_and_change(tui, 'view securities --in-stock', '_Panel.-active _Parameters Checkbox.-on', 'space')
 
     assert line == 'view securities'
     assert 'Dow Jones' in output
 
 
 def test_changed_text_parameter_reruns_the_command(tui: PortfolioTerminalApp) -> None:
-    line, output = _run_and_change(tui, 'view securities --in-stock', '#parameters Input', *'2024-01-01', 'enter')
+    line, output = _run_and_change(tui, 'view securities --in-stock', '_Panel.-active _Parameters Input', *'2024-01-01', 'enter')
 
     assert line == 'view securities --by 2024-01-01 --in-stock'
     assert 'ACTIVE SECURITIES' in output
@@ -385,7 +387,7 @@ def test_chosen_fields_rerun_the_command(tui: PortfolioTerminalApp) -> None:
 
 
 def test_unchanged_parameter_does_not_rerun_the_command(tui: PortfolioTerminalApp) -> None:
-    line, _ = _run_and_change(tui, 'view securities --in-stock --inactive', '#parameters Input', 'tab')
+    line, _ = _run_and_change(tui, 'view securities --in-stock --inactive', '_Panel.-active _Parameters Input', 'tab')
 
     assert line == 'view securities --in-stock --inactive'
 
@@ -430,26 +432,22 @@ def test_command_without_parameters_shows_none(tui: PortfolioTerminalApp) -> Non
             await _settle(tui, pilot)
             await pilot.press(*'TAX', 'enter')
             await _settle(tui, pilot)
-            return bool(tui.query_one('#parameters').display)
+            return bool(tui.query_one('_Panel.-active _Parameters').display)
 
     assert not asyncio.run(drive())
 
 
-def test_collapsed_parameters_stay_collapsed_and_show_the_command_line(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> tuple[bool, str]:
+def test_hidden_parameters_stay_hidden_for_the_next_command(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> bool:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await pilot.press(*'SEC', 'enter')
             await _settle(tui, pilot)
-            await pilot.click('#parameters CollapsibleTitle')
-            await pilot.press('f2', *'ACCT', 'enter')
+            await pilot.press('f3', 'f2', *'ACCT', 'enter')
             await _settle(tui, pilot)
-            return tui.query_one('#parameters', Collapsible).collapsed, _line(tui)
+            return not tui.query_one('_Panel.-active _Parameters').display
 
-    is_collapsed, line = asyncio.run(drive())
-
-    assert is_collapsed
-    assert line == 'view accounts'
+    assert asyncio.run(drive())
 
 
 def test_commands_run_while_the_validation_is_pending(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -501,7 +499,7 @@ def test_cleared_parameter_shows_the_default_then_in_use(request: TopRequest) ->
             await _settle(tui, pilot)
             await pilot.press(*'simulate vap --year 2023 --tax-rate 25', 'enter')
             await _settle(tui, pilot)
-            tax_rate = next(row.query_one(Input) for row in tui.query('#parameters Horizontal') if str(row.query_one(Label).render()) == 'Tax rate')
+            tax_rate = next(row.query_one(Input) for row in tui.query('_Panel.-active _Parameters Horizontal') if str(row.query_one(Label).render()) == 'Tax rate')
             tax_rate.focus()
             tax_rate.clear()
             await pilot.press('enter')
@@ -543,7 +541,7 @@ def test_untouched_parameter_does_not_rerun_a_command_with_a_preset_choice(tui: 
             await pilot.press(*'SEC', 'enter')
             await _settle(tui, pilot)
             await _choose_row(tui, pilot, 'Mercedes')
-            tui.query('#parameters Input').first(Input).focus()
+            tui.query('_Panel.-active _Parameters Input').first(Input).focus()
             await pilot.press('enter')
             await _settle(tui, pilot)
 
@@ -646,7 +644,7 @@ def test_fields_of_the_start_are_chosen_from_the_list_once_listed(tui: Portfolio
     async def drive() -> int:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            return len(tui.query('#parameters Button'))
+            return len(tui.query('_Panel.-active _Parameters Button'))
 
     assert asyncio.run(drive()) == 1
 
@@ -867,7 +865,7 @@ def test_enter_on_a_row_drills_down_from_the_command_shown_not_the_one_queued(tu
     async def drive() -> str:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            setattr(_output(tui), 'line', 'view securities "unbalanced')  # queued while another panel runs, the accounts are still shown
+            setattr(_panel(tui), 'line', 'view securities "unbalanced')  # queued while another panel runs, the accounts are still shown
             await _choose_row(tui, pilot, 'Tagesgeld')
             return _text(_output(tui))
 

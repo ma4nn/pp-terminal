@@ -59,7 +59,7 @@ Started without a command, _pp-terminal_ opens an interactive terminal user inte
 pp-terminal --file depot.xml
 ```
 - **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field.
-- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values entered last per command and the open panels are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
+- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
 - **Compare in panels:** `F6` splits off a new panel with the current command, up to four. Each panel keeps its own command line and is updated live, e.g. withdrawal plans with different end dates side by side.
 - **Drill down:** press Enter on a row, e.g. a security leads to its share sale simulation, a withdrawal plan to its outlook. With several panels, the result opens in the next panel, so the row you chose stays in view.
 - **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).

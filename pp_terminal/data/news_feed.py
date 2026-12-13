@@ -18,6 +18,7 @@
 """
 
 import logging
+from http.client import HTTPException
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
@@ -69,7 +70,10 @@ def _atom_date(text: str | None) -> datetime | None:
 def _plain_text(markup: str | None) -> str | None:
     if not markup or not markup.strip():
         return None
-    return ' '.join(lxml.html.fromstring(markup).text_content().split())
+    try:
+        return ' '.join(lxml.html.fromstring(markup).text_content().split())
+    except ET.ParserError:  # e.g. only a comment  # pylint: disable=c-extension-no-member
+        return None
 
 
 def _atom_link(entry: ET._Element) -> str | None:  # pylint: disable=c-extension-no-member,protected-access
@@ -106,7 +110,7 @@ def load_news(urls: list[str]) -> DataFrame[NewsSchema]:
     for url in urls:
         try:
             feeds.append(parse_feed(fetch_feed(url), url))
-        except (OSError, InputError) as e:  # a feed that is down must not hide the others
+        except (OSError, ValueError, HTTPException, InputError) as e:  # a feed that is down must not hide the others
             log.warning('News feed "%s" could not be loaded: %s', url, e)
 
     if not feeds:

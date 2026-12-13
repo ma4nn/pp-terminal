@@ -18,8 +18,10 @@
 """
 
 from datetime import datetime
+from http.client import IncompleteRead
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 
 from pp_terminal.data.news_feed import fetch_feed, load_news, parse_feed
@@ -62,6 +64,16 @@ def test_parse_feed_leaves_an_invalid_date_empty() -> None:
     assert news['date'].isna().iloc[2]
 
 
+def test_parse_feed_leaves_a_description_without_text_empty() -> None:
+    content = b"""<?xml version="1.0"?><rss><channel><title>Example</title>
+<item><title>Article</title><description><![CDATA[<!-- ad -->]]></description></item></channel></rss>"""
+
+    news = parse_feed(content, 'https://example.com/rss.xml')
+
+    assert news['title'].iloc[0] == 'Article'
+    assert pd.isna(news['description'].iloc[0])
+
+
 def test_parse_feed_reads_atom_entries() -> None:
     news = parse_feed(ATOM, 'https://example.org/atom.xml')
 
@@ -97,10 +109,11 @@ def test_load_news_merges_the_feeds_newest_first() -> None:
     assert list(news['title']) == ['Atom article', 'Newer article', 'Older article', 'Undated article']
 
 
-def test_load_news_warns_about_a_failing_feed_and_keeps_the_others(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize('error', [OSError('connection refused'), ValueError('invalid url'), IncompleteRead(b'')])
+def test_load_news_warns_about_a_failing_feed_and_keeps_the_others(error: Exception, caplog: pytest.LogCaptureFixture) -> None:
     def fetch(url: str) -> bytes:
         if url == 'https://example.com/down':
-            raise OSError('connection refused')
+            raise error
         return ATOM
 
     with patch('pp_terminal.data.news_feed.fetch_feed', side_effect=fetch):

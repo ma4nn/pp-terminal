@@ -65,6 +65,7 @@ from pp_terminal.tui.widgets import Fields, FieldsDialog, ResultTable
 from pp_terminal.validation.engine import validate_accounts, validate_securities
 
 _MAX_PANELS = 4
+_MAX_HISTORY = 50
 _PANEL_MIN_WIDTH = 80
 _INPUT_WIDTH = 14
 _CHOICE_WIDTH = 24
@@ -377,6 +378,7 @@ class _Panel(Vertical):
         self.shown_line = ''  # of the output shown, the line may be queued meanwhile
         self.heading = ''  # the title of its command
         self.messages: list[str] = []
+        self.history: list[str] = []  # the lines left by a drill-down or by opening another command, for going back
 
     def compose(self) -> ComposeResult:
         yield self.parameters
@@ -436,6 +438,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         Binding('f8', 'close', 'Close'),
         Binding('f9', 'next', 'Next'),
         Binding('f10', 'quit', 'Quit'),
+        Binding('backspace', 'back', 'Back'),  # not while typing, the inputs delete with it
         Binding('ctrl+w', 'wide', 'Wide', show=False),  # not while typing, the inputs edit words with these keys
         Binding('ctrl+left', 'move(-1)', 'Move left', show=False),
         Binding('ctrl+right', 'move(1)', 'Move right', show=False),
@@ -576,6 +579,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         panel = self._new_panel(self._active.line, self._active.parameters.collapsed)
+        panel.history = list(self._active.history)
         await self.query_one('#results').mount(panel, after=self._active)
         self._activate(panel)
         self._layout()
@@ -618,6 +622,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return not self._active.parameters.is_empty or None  # None dims the key
         if action == 'fields':
             return self._active.parameters.fields_button is not None or None
+        if action == 'back':
+            return bool(self._active.history) or None
         return True
 
     def action_go(self) -> None:
@@ -638,6 +644,13 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def action_fields(self) -> None:
         if (fields := self._active.parameters.fields_button) is not None:
             self._choose_fields(fields)
+
+    def action_back(self) -> None:
+        if not self._active.history:
+            self.bell()
+            return
+
+        self.action_execute(self._active.history.pop(), is_back=True)
 
     def action_rerun(self) -> None:
         self.action_execute(self._active.line)
@@ -815,8 +828,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         else:
             parameters.show(path, command, values, defaults)
 
-    def action_execute(self, line: str, from_parameters: bool = False, panel: _Panel | None = None, by_user: bool = False) -> None:
+    def action_execute(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+            self, line: str, from_parameters: bool = False, panel: _Panel | None = None, by_user: bool = False, is_back: bool = False
+    ) -> None:
         panel = panel or self._active
+        if not (from_parameters or is_back) and panel.line and line != panel.line:  # going back skips the values tried out in the parameters
+            panel.history = [*panel.history, panel.line][-_MAX_HISTORY:]
         panel.path, command, _, _ = self._resolve(line)
         panel.line, panel.heading = line, _title(command) if isinstance(command, TyperCommand) else ''
         panel.parameters.is_empty = not isinstance(command, TyperCommand) or all(parameter.hidden for parameter in cast(list[TyperArgument | TyperOption], command.params))

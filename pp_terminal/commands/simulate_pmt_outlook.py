@@ -184,11 +184,15 @@ def _print_comparison(output: OutputStrategy, comparison: pd.DataFrame, title: s
 
 def _drill_down(drill_down: DrillDown) -> list[str] | None:
     assumed_return = drill_down.row.get('assumedReturn')
-    if drill_down.source_path != 'simulate pmt' or pd.isna(assumed_return):
+    if pd.isna(assumed_return):
         return None
 
-    # the plan's allowance is this year's rest, the outlook's one per year
-    return [*drill_down.source_args_without('--return', '--allowance'), '--return', f'{assumed_return:g}']
+    if drill_down.source_path == 'simulate pmt':
+        # the plan's allowance is this year's rest, the outlook's one per year
+        return [*drill_down.source_args_without('--return', '--allowance'), '--return', f'{assumed_return:g}']
+    if drill_down.source_path == 'simulate pmt-outlook':
+        return [*drill_down.source_args_without('--return', '--per-year'), '--return', f'{assumed_return:g}', '--per-year']
+    return None
 
 
 @app.command(name="pmt-outlook")

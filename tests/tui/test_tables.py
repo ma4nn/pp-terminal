@@ -26,7 +26,7 @@ from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.utils.helper import format_money
 
 from tests.data.test_news_feed import RSS
-from tests.tui.helpers import _tui, _output_text, _table, _line, _panel, _settle, _enter, _choose_row, _run
+from tests.tui.helpers import _tui, _output_text, _table, _line, _panel, _settle, _enter, _choose_row, _press, _run
 
 
 def test_prices_are_marked_with_their_freshness(tui: PortfolioTerminalApp) -> None:
@@ -156,6 +156,20 @@ def test_enter_on_a_withdrawal_plan_shows_the_outlook_of_its_return(tui: Portfol
     assert 'Missing: Expected Annual Real Return of the Market (%)' in output  # nothing configured for the market
 
 
+def test_enter_on_an_outlook_row_shows_the_course_of_its_return(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'OUTL --return 3 --return 5 --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10')
+            await _choose_row(tui, pilot, '5.00')
+            return _line(tui), _output_text(tui)
+
+    line, output = asyncio.run(drive())
+
+    assert line == 'simulate pmt-outlook --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10 --return 5 --per-year'
+    assert 'PER YEAR AT 5.00% ASSUMED RETURN' in output
+
+
 def test_enter_on_a_row_below_a_left_out_one_takes_its_own_account() -> None:
     tui = _tui(xml_file='transaction_types.ids.xml')
 
@@ -192,3 +206,47 @@ def test_choosing_a_news_article_opens_it_in_the_browser(tui: PortfolioTerminalA
             return [call.args[0] for call in open_url.call_args_list]
 
     assert asyncio.run(drive()) == ['https://example.com/older']
+
+
+def test_back_returns_from_a_drill_down_to_the_command_left(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'PMT --return=3 --return=5 --end-date 2060-01-01 --tax-rate 25')
+            plan = _line(tui)
+            await _choose_row(tui, pilot, '5.00')
+            await _press(tui, pilot, 'backspace')
+            return plan, _line(tui), _output_text(tui)
+
+    plan, line, output = asyncio.run(drive())
+
+    assert line == plan
+    assert 'AMORTIZATION WITHDRAWAL ON' in output
+
+
+def test_back_skips_the_values_tried_out_in_the_parameters(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            first = _line(tui)
+            await _enter(tui, pilot, 'VAP --tax-rate 25')
+            tui.action_execute('simulate vap --tax-rate 30', from_parameters=True, by_user=True)
+            await _settle(tui, pilot)
+            _table(tui).focus()
+            await _press(tui, pilot, 'backspace')
+            return first, _line(tui)
+
+    first, line = asyncio.run(drive())
+
+    assert line == first
+
+
+def test_backspace_while_typing_does_not_go_back(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> str:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'VAP --tax-rate 25')
+            await _press(tui, pilot, 'x', 'backspace')  # the command line keeps the focus
+            return _line(tui)
+
+    assert asyncio.run(drive()) == 'simulate vap --tax-rate 25'

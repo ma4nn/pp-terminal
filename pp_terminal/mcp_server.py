@@ -31,6 +31,7 @@ from mcp.server.fastmcp import FastMCP
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
+from pp_terminal.commands.view_prices import prepare_prices_df, resolve_security
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.data.filters import clean_for_display
@@ -38,7 +39,6 @@ from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
-from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
@@ -63,6 +63,7 @@ Tool selection guide:
 - "Sell X EUR worth" / "Liquidate X of market value" / "Realize X gross" / "Withdraw grossPerYear from a plan" → simulate_sell_target_gross
 - "What if I sell N shares of X?" → simulate_sell_shares
 - "Show FIFO lots for X" / "Purchase history for X" → query_fifo_lots
+- "Show historical prices for X" / "Price history of X" → query_security_prices
 - "Calculate Vorabpauschale" / "VAP for year X" → simulate_vap
 
 The sell/FIFO tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
@@ -72,6 +73,7 @@ All dates are ISO format strings (e.g. '2025-06-15'). All monetary amounts are i
 native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteuer + Soli).
 """
 
+_DEFAULT_PRICE_LIMIT = 250
 _SUMMARY_COLUMNS = ['securityName', 'account', 'currency', 'shares', 'salePrice', 'costBasis',
                     'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
                     'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
@@ -91,24 +93,6 @@ def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
         {k: v for k, v in record.items() if not _is_empty(v)}
         for record in records
     ]
-
-def _resolve_security(portfolio: Portfolio, security: str) -> str:
-    if security in portfolio.securities.index:
-        return security
-
-    isin_matches = portfolio.securities.index[portfolio.securities['isin'] == security]
-    if len(isin_matches) == 1:
-        return str(isin_matches[0])
-    if len(isin_matches) > 1:
-        raise InputError(f"ISIN '{security}' matches multiple securities: {list(isin_matches)}")
-
-    wkn_matches = portfolio.securities.index[portfolio.securities['wkn'] == security]
-    if len(wkn_matches) == 1:
-        return str(wkn_matches[0])
-    if len(wkn_matches) > 1:
-        raise InputError(f"WKN '{security}' matches multiple securities: {list(wkn_matches)}")
-
-    raise InputError(f"Security '{security}' not found by ID or ISIN OR WKN")
 
 
 def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: disable=too-many-locals,too-many-statements
@@ -174,6 +158,34 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         by_date = datetime.fromisoformat(date) if date else datetime.now()
         df = prepare_securities_df(portfolio, config, output, by_date, include_inactive, in_stock_only)
+        return _clean_records(df)
+
+    @mcp.tool()
+    def query_security_prices(
+        security: str,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        limit: int | None = _DEFAULT_PRICE_LIMIT,
+    ) -> list[dict[str, Any]]:
+        """List historical prices for a security in chronological order.
+
+        Returns up to `limit` most recent entries, still ordered chronologically (oldest to newest).
+        Defaults to 250 entries (approx. one trading year) to keep responses concise; pass `null` to
+        return all matching prices. Each row shows: date (ISO string 'YYYY-MM-DD'), price (in the
+        security's native currency), and currency (when set on the security).
+        Use query_securities first to discover ISINs or securityId UUIDs.
+
+        Args:
+            security: ISIN (e.g. 'IE00B4L5Y983'), WKN, or securityId UUID (required)
+            from_date: Inclusive start date as ISO string, e.g. '2024-01-01' (defaults to earliest available)
+            to_date: Inclusive end date as ISO string, e.g. '2025-12-31' (defaults to latest available)
+            limit: Maximum number of most recent entries to return in chronological order (defaults to 250; pass null for all)
+        """
+        portfolio = _ensure_fresh_portfolio()
+        security_id = resolve_security(portfolio, security)
+        parsed_from = datetime.fromisoformat(from_date) if from_date else None
+        parsed_to = datetime.fromisoformat(to_date) if to_date else None
+        df = prepare_prices_df(portfolio, security_id, parsed_from, parsed_to, limit)
         return _clean_records(df)
 
     @mcp.tool()
@@ -302,7 +314,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security) if security else None
+        security_id = resolve_security(portfolio, security) if security else None
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,
@@ -368,7 +380,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security)
+        security_id = resolve_security(portfolio, security)
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,
@@ -416,7 +428,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security) if security else None
+        security_id = resolve_security(portfolio, security) if security else None
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,
@@ -463,7 +475,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security) if security else None
+        security_id = resolve_security(portfolio, security) if security else None
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,

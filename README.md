@@ -70,6 +70,7 @@ pp-terminal mcp
 |--------------------|----------------------------------------------------------------------------------------|
 | `view accounts`    | Get detailed information about the balances per each deposit and/or securities account |
 | `view cash-flows`  | Get the cumulative deposits, withdrawals and net contributions per currency            |
+| `view prices`      | Get historical prices for a security, optionally filtered by date range and limit      |
 | `view securities`  | Get detailed information about the securities                                          |
 | `view taxonomies`  | Get detailed information about the taxonomies                                          |
 

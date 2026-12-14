@@ -81,3 +81,56 @@ def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
     accounts = json.loads(next(iter(contents)).content)
 
     assert {account['name']: account.get('Gültig Bis') for account in accounts}['Girokonto'] == '2025-12-31'
+
+
+def test_query_security_prices_defaults_to_latest_250_entries_in_chronological_order(mcp: FastMCP) -> None:
+    prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51'})
+
+    assert len(prices) == 250
+    assert prices[0]['date'] < prices[-1]['date']
+    assert prices[-1] == {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'}
+
+
+def test_query_security_prices_returns_full_history_with_null_limit(mcp: FastMCP) -> None:
+    prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51', 'limit': None})
+
+    assert len(prices) == 1523
+    assert prices[0] == {'date': '2018-12-28', 'price': 21.06, 'currency': 'EUR'}
+    assert prices[-1] == {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'}
+
+
+def test_query_security_prices_filters_by_date_range_and_limit_with_currency(mcp: FastMCP) -> None:
+    prices = _call(mcp, 'query_security_prices', {
+        'security': 'DE0007100000',
+        'from_date': '2025-01-15',
+        'to_date': '2025-01-20',
+        'limit': 2,
+    })
+
+    assert len(prices) == 2
+    assert prices[-1] == {'date': '2025-01-20', 'price': 56.37, 'currency': 'EUR'}
+    assert prices[0]['date'] < prices[1]['date']
+
+    usd_prices = _call(mcp, 'query_security_prices', {'security': 'US0231351067', 'limit': 1})
+    assert usd_prices == [{'date': '2025-01-21', 'price': 228.345, 'currency': 'USD'}]
+
+    index_prices = _call(mcp, 'query_security_prices', {'security': 'f52d3250-9a9f-4fd5-b4e4-5bcf705e0a15', 'limit': 1})
+    assert index_prices == [{'date': '2025-01-21', 'price': 21000.6895}]
+
+
+def test_query_security_prices_handles_empty_prices_and_invalid_inputs(mcp: FastMCP) -> None:
+    assert _call(mcp, 'query_security_prices', {'security': 'dfd4a396-34fe-484c-8130-4fecde91039d'}) == []
+
+    with pytest.raises(ToolError, match="not found"):
+        _call(mcp, 'query_security_prices', {'security': 'UNKNOWN'})
+    with pytest.raises(ToolError, match="from_date must not be after to_date"):
+        _call(mcp, 'query_security_prices', {'security': 'DE0007100000', 'from_date': '2025-02-01', 'to_date': '2025-01-01'})
+    with pytest.raises(ToolError, match="limit must be at least 1"):
+        _call(mcp, 'query_security_prices', {'security': 'DE0007100000', 'limit': 0})
+
+
+def test_query_security_prices_is_offered_to_the_model(mcp: FastMCP) -> None:
+    tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+    assert 'query_security_prices' in tools
+    assert set(tools['query_security_prices'].inputSchema['properties']) == {'security', 'from_date', 'to_date', 'limit'}

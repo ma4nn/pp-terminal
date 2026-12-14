@@ -68,6 +68,7 @@ make                    # Full build: install, check, test, build
 make install            # Install dependencies via uv and apply ppxml2db patch
 make build              # Install dependencies, then build the distribution (no checks/tests)
 make clean              # Remove build artifacts
+make screenshots        # Regenerate the README screenshots (docs/*.svg) from the test fixtures
 ```
 
 The install step applies a patch (`patch_ppxml2db.diff`) to the ppxml2db submodule (the module itself is still under heavy development).  

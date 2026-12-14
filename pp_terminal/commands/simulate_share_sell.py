@@ -57,18 +57,24 @@ class ShareSellConfig(ConfigModel):
 
 _RESULT_COLUMNS = ['securityName', 'isin', 'account', 'date', 'shares', 'currency', 'purchasePrice', 'costBasis',
                    'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                   'taxableGain', 'totalTax', 'netProceeds']
+                   'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 _PLAN_GROUP = ['securityName', 'isin', 'account', 'currency']
 _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
                      'taxableGain', 'totalTax', 'netProceeds']
 _PLAN_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'purchasePrice', 'costBasis',
                  'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                 'taxableGain', 'totalTax', 'netProceeds']
+                 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 # lean plan for the CLI: identity + order + gain/tax outcome; the cost-basis/tax mechanics stay in the per-lot detail
 _PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'salePrice', 'salePriceDate',
-                         'grossProceeds', 'capitalGain', 'totalTax', 'netProceeds']
+                         'grossProceeds', 'capitalGain', 'totalTax', 'taxRatio', 'netProceeds']
+
+_TAX_RATIO = ('totalTax', 'grossProceeds')
+
+
+def tax_ratio(df: pd.DataFrame) -> pd.Series:
+    return df['totalTax'] / df['grossProceeds']
 
 
 def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
@@ -86,6 +92,7 @@ def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
     grouped = lots.assign(weightedCost=lots['purchasePrice'] * lots['shares']).groupby(group, sort=False, dropna=False)
     plan = grouped.agg({**aggregations, 'weightedCost': 'sum'})
     plan['purchasePrice'] = plan['weightedCost'] / plan['shares']
+    plan['taxRatio'] = tax_ratio(plan)
     return plan.reset_index()[columns]
 
 
@@ -94,7 +101,7 @@ def get_today() -> datetime:
 
 
 def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name == 'classShare':
+    if column_name in ('classShare', 'taxRatio'):
         return format_percent(value) if isinstance(value, float) else ''
     return format_value(value, column_name, row)
 
@@ -177,6 +184,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
         )
 
     result = result.reset_index()
+    result['taxRatio'] = tax_ratio(result)
     security_info = portfolio.securities.reindex(columns=['name', 'isin'])
     result['securityName'] = result['securityId'].map(security_info['name'])
     result['isin'] = result['securityId'].map(security_info['isin'])
@@ -270,7 +278,8 @@ def _sell_introduction(  # pylint: disable=too-many-arguments,too-many-positiona
     return (
         f'{selection} Each lot is taxed at {tax_rate:g}% on its taxable gain over the [bold]FIFO cost basis[/bold], '
         'crediting any Vorabpauschale already paid; the Sparerpauschbetrag is '
-        '[bold]not[/bold] applied, so gains are shown fully taxed. [bold]Net Proceeds[/bold] is what reaches '
+        '[bold]not[/bold] applied, so gains are shown fully taxed. [bold]Tax Ratio[/bold] is the share of the gross proceeds '
+        'that goes to tax, [bold]Net Proceeds[/bold] is what reaches '
         'your account after fees and tax.'
     )
 
@@ -340,7 +349,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         result,
         TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate',),
                      value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
-                     non_summable_columns=('classShare',))
+                     non_summable_columns=('classShare',), ratio_columns={'taxRatio': _TAX_RATIO})
     ))
 
     console.print(output.warning('Multi-currency totals are not meaningful.'))

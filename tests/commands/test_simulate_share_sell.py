@@ -125,6 +125,21 @@ def test_summarize_sell_plan_aggregates_lots_per_security() -> None:
     assert etf_a['purchasePrice'] == pytest.approx(106.0)          # (4*100 + 6*110) / 10 weighted
 
 
+def test_summarize_sell_plan_weights_tax_ratio_by_gross_proceeds() -> None:
+    lots = _sell_lots([
+        {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 1.0, 'purchasePrice': 100.0,
+         'salePrice': 200.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 100.0, 'fees': 0.0, 'grossProceeds': 200.0, 'capitalGain': 100.0,
+         'deemedIncome': 0.0, 'taxableGain': 100.0, 'totalTax': 20.0, 'netProceeds': 180.0},
+        {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 3.0, 'purchasePrice': 200.0,
+         'salePrice': 200.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 600.0, 'fees': 0.0, 'grossProceeds': 600.0, 'capitalGain': 0.0,
+         'deemedIncome': 0.0, 'taxableGain': 0.0, 'totalTax': 0.0, 'netProceeds': 600.0},
+    ])
+
+    plan = summarize_sell_plan(lots)
+
+    assert plan['taxRatio'].iloc[0] == pytest.approx(20.0 / 800.0)  # not the mean of the lot ratios (5%)
+
+
 def test_summarize_sell_plan_splits_same_security_across_accounts() -> None:
     """The same security held in two depots yields two order tickets, not one merged row."""
     lots = _sell_lots([
@@ -263,6 +278,13 @@ def test_sale_at_the_latest_price_carries_its_date(portfolio_with_purchases: Por
     result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375)
 
     assert set(result['salePriceDate']) == {pd.Timestamp(2024, 12, 31)}
+
+
+def test_tax_ratio_is_tax_share_of_gross_proceeds(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375)
+
+    assert list(result['taxRatio']) == pytest.approx(list(result['totalTax'] / result['grossProceeds']))
+    assert (result['taxRatio'] > 0).any()
 
 
 def test_sale_at_a_given_price_has_no_date(portfolio_with_purchases: Portfolio) -> None:

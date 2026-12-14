@@ -21,10 +21,11 @@ import heapq
 from abc import ABC, abstractmethod
 from typing import cast
 
+import numpy as np
 import pandas as pd
 from pandera.typing import DataFrame
 
-from pp_terminal.domain.cost_basis import finalize_sell_lots
+from pp_terminal.domain.cost_basis import finalize_sell_lots, signed_taxable_gain
 from pp_terminal.domain.schemas import TaxLotSellSchema, Money
 from pp_terminal.exceptions import InputError
 
@@ -105,6 +106,17 @@ def _consume_lots_to_gross(df: pd.DataFrame, target_gross: float) -> pd.DataFram
     result = df.loc[list(taken.keys())].copy()
     result['shares'] = list(taken.values())
     return result
+
+
+def _fifo_tax_ratio(lots: pd.DataFrame, gross: float) -> float:
+    """Tax per unit of net proceeds when an order sells `gross` of its lots (date-sorted), oldest first,
+    gains and losses netted."""
+    lot_gross = lots['grossProceeds'].to_numpy()
+    taken = np.clip(gross - (np.cumsum(lot_gross) - lot_gross), 0, lot_gross)
+    taxable = max(float((signed_taxable_gain(lots).to_numpy() * taken / lot_gross).sum()), 0.0)
+    tax = taxable * float(lots['taxRate'].iloc[0]) / 100
+    net = float(taken.sum()) - tax
+    return tax / net if net > 0 else float('inf')
 
 
 def _consume_group_lots(group: pd.DataFrame, target_gross: float) -> pd.DataFrame:
@@ -302,40 +314,28 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
     @staticmethod
     def _consume_group_with_floor(group: pd.DataFrame, target_gross: float, floor: float) -> pd.DataFrame:
         """Fill a group's quota consolidating onto whole orders that each clear the per-order floor."""
-        keys = AllocationPreservingStrategy._order_keys_by_tax(group)
-        allocations = AllocationPreservingStrategy._allocate_gross(keys, target_gross, floor)
-        lots_by_key = {key: fifo_idx for key, _capacity, _priority, fifo_idx in keys}
-        parts = [AllocationPreservingStrategy._consume_key_fifo(group, lots_by_key[key], gross)
+        orders = {cast(tuple[str, str], key): sub.sort_values('date')
+                  for key, sub in group.groupby(['accountId', 'securityId'], sort=False)}
+        allocations = AllocationPreservingStrategy._allocate_gross(orders, target_gross, floor)
+        parts = [AllocationPreservingStrategy._consume_key_fifo(group, list(orders[key].index), gross)
                  for key, gross in allocations.items()]
         return pd.concat(parts) if parts else group.iloc[0:0].copy()
 
     @staticmethod
-    def _order_keys_by_tax(group: pd.DataFrame) -> list[tuple[tuple[str, str], float, float, list[int]]]:
-        """One entry per order (accountId, securityId): its gross capacity, blended tax priority and FIFO lots."""
-        keys: list[tuple[tuple[str, str], float, float, list[int]]] = []
-        for key, sub in group.groupby(['accountId', 'securityId'], sort=False):
-            sold = finalize_sell_lots(sub)  # losing lots offset the gaining lots of the order
-            net = sold['netProceeds'].sum()
-            priority = sold['totalTax'].sum() / net if net > 0 else float('inf')
-            fifo_idx = list(sub.sort_values('date').index)
-            keys.append((cast(tuple[str, str], key), sub['grossProceeds'].sum(), priority, fifo_idx))
-        keys.sort(key=lambda item: (item[2], -item[1]))
-        return keys
-
-    @staticmethod
-    def _allocate_gross(
-            keys: list[tuple[tuple[str, str], float, float, list[int]]], target_gross: float, floor: float
-    ) -> dict[tuple[str, str], float]:
+    def _allocate_gross(orders: dict[tuple[str, str], pd.DataFrame], target_gross: float, floor: float) -> dict[tuple[str, str], float]:
+        """Fill the quota order by order, each time with the order whose sale of the amount still needed costs the
+        least tax; a holding whose full sale stays below the floor is never a valid order."""
+        capacities = {key: float(lots['grossProceeds'].sum()) for key, lots in orders.items()}
+        candidates = [key for key, capacity in capacities.items() if capacity >= floor - 0.005]
         remaining = target_gross
         allocations: dict[tuple[str, str], float] = {}
-        for key, capacity, _priority, _fifo_idx in keys:
-            if remaining <= 0.005:
-                break
-            if capacity < floor - 0.005:
-                continue  # even a full sale of this holding stays below the floor -> never a valid order
-            take = min(capacity, remaining)
-            allocations[key] = take
-            remaining -= take
+        while remaining > 0.005 and candidates:
+            best = min(candidates, key=lambda key: (
+                _fifo_tax_ratio(orders[key], min(capacities[key], remaining)), -capacities[key]
+            ))
+            allocations[best] = min(capacities[best], remaining)
+            remaining -= allocations[best]
+            candidates.remove(best)
         AllocationPreservingStrategy._raise_marginal_to_floor(allocations, floor)
         return allocations
 

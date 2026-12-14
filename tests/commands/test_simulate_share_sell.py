@@ -97,7 +97,7 @@ def test_warns_about_held_but_unclassified_securities(warning_log: pytest.LogCap
 
 def _sell_lots(rows: list[dict[str, Any]]) -> pd.DataFrame:
     """Minimal per-lot sell result as produced by prepare_share_sell_df (one row per FIFO lot)."""
-    return pd.DataFrame(rows)
+    return pd.DataFrame([{'accountId': row['account'], 'securityId': row['securityName'], **row} for row in rows])
 
 
 def test_summarize_sell_plan_aggregates_lots_per_security() -> None:
@@ -156,6 +156,18 @@ def test_summarize_sell_plan_splits_same_security_across_accounts() -> None:
     assert set(plan['account']) == {'Depot', 'Zweitdepot'}
     assert plan[plan['account'] == 'Depot'].iloc[0]['shares'] == pytest.approx(4.0)
     assert plan[plan['account'] == 'Zweitdepot'].iloc[0]['shares'] == pytest.approx(6.0)
+
+
+def test_summarize_sell_plan_splits_accounts_of_the_same_name() -> None:
+    lot = {'securityName': 'ETF A', 'isin': 'W1', 'account': 'Depot', 'currency': 'EUR', 'shares': 4.0, 'purchasePrice': 100.0,
+           'salePrice': 120.0, 'salePriceDate': pd.Timestamp('2025-01-20'), 'costBasis': 400.0, 'fees': 2.0, 'grossProceeds': 480.0,
+           'capitalGain': 80.0, 'deemedIncome': 1.0, 'taxableGain': 79.0, 'totalTax': 20.0, 'netProceeds': 460.0}
+    lots = _sell_lots([{'accountId': 'acc-1', **lot}, {'accountId': 'acc-2', **lot}])
+
+    plan = summarize_sell_plan(lots)
+
+    assert list(plan['account']) == ['Depot', 'Depot']
+    assert list(plan['shares']) == pytest.approx([4.0, 4.0])
 
 
 def test_summarize_sell_plan_carries_asset_class_when_present() -> None:

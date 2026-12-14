@@ -799,9 +799,10 @@ class TestOrderNetting:
 
         assert result['netProceeds'].sum() == pytest.approx(1800.0, abs=0.01)
 
-    def test_floor_ranks_orders_by_their_netted_tax(self) -> None:
+    @pytest.mark.parametrize('gain_lot_year, loss_lot_year, expected', [(2020, 2021, 'sec-2'), (2021, 2020, 'sec-1')])
+    def test_floor_ranks_orders_by_the_netted_tax_of_the_lots_sold(self, gain_lot_year: int, loss_lot_year: int, expected: str) -> None:
         portfolio = _make_portfolio(
-            [_buy(datetime(2020, 1, 1), 1000.0, 20.0, 'sec-1'), _buy(datetime(2021, 1, 1), 1900.0, 10.0, 'sec-1'),
+            [_buy(datetime(gain_lot_year, 1, 1), 1000.0, 20.0, 'sec-1'), _buy(datetime(loss_lot_year, 1, 1), 1900.0, 10.0, 'sec-1'),
              _buy(datetime(2020, 1, 1), 700.0, 10.0, 'sec-2')],
             securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']],
         )
@@ -810,5 +811,5 @@ class TestOrderNetting:
 
         result = strategy.select_lots(_enrich_multi(portfolio, sell_price=100.0))
 
-        # sec-1 realizes +1000 and -900, so its netted tax undercuts the +300 of sec-2
-        assert result.reset_index()['securityId'].unique().tolist() == ['sec-1']
+        # a sale of 500 from sec-1 only reaches its oldest lot: a loss beats sec-2, a gain of 50% does not
+        assert result.reset_index()['securityId'].unique().tolist() == [expected]

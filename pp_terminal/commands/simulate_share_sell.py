@@ -59,7 +59,7 @@ _RESULT_COLUMNS = ['securityName', 'isin', 'account', 'date', 'shares', 'currenc
                    'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
                    'exemptRate', 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds', 'accountId', 'securityId']
 
-_PLAN_GROUP = ['securityName', 'isin', 'account', 'currency']
+_PLAN_GROUP = ['accountId', 'securityId']
 _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
                      'taxableGain', 'totalTax', 'netProceeds']
 _PLAN_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'purchasePrice', 'costBasis',
@@ -78,18 +78,18 @@ def tax_ratio(df: pd.DataFrame) -> pd.Series:
 
 
 def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
-    """Collapse the per-lot sell rows into one actionable order per security."""
+    """Collapse the per-lot sell rows into one actionable order per account and security."""
     with_class = 'assetClass' in lots.columns
     with_share = 'classShare' in lots.columns
     group = ['assetClass', *_PLAN_GROUP] if with_class else _PLAN_GROUP
     columns = ['assetClass', *_PLAN_COLUMNS] if with_class else list(_PLAN_COLUMNS)
     aggregations: dict[str, str] = {column: 'sum' for column in _PLAN_SUM_COLUMNS}
-    aggregations['salePrice'] = aggregations['salePriceDate'] = 'first'  # constant across a security's lots
+    for column in ('securityName', 'isin', 'account', 'currency', 'salePrice', 'salePriceDate'):
+        aggregations[column] = 'first'  # constant across the lots of an order
     if with_share:
         aggregations['classShare'] = 'first'  # constant across an asset class
         columns = [*columns, 'classShare']
-    # dropna=False keeps securities without an ISIN (e.g. crypto), otherwise their proceeds vanish from the total
-    grouped = lots.assign(weightedCost=lots['purchasePrice'] * lots['shares']).groupby(group, sort=False, dropna=False)
+    grouped = lots.assign(weightedCost=lots['purchasePrice'] * lots['shares']).groupby(group, sort=False)
     plan = grouped.agg({**aggregations, 'weightedCost': 'sum'})
     plan['purchasePrice'] = plan['weightedCost'] / plan['shares']
     plan['taxRatio'] = tax_ratio(plan)

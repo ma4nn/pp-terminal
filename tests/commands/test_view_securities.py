@@ -314,12 +314,19 @@ def test_latest_price_date_is_shown_when_asked_for(securities_portfolio: Portfol
     assert 'LATEST PRICE DATE' in capsys.readouterr().out
 
 
-def test_latest_price_comes_with_its_date_in_json(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+def test_json_contains_only_the_requested_fields(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1))
 
     records = json.loads(capsys.readouterr().out)
 
-    assert list(records[0]) == ['currency', 'name', 'latestPrice', 'latestPriceDate', 'securityId']
+    assert list(records[0]) == ['currency', 'name', 'latestPrice']
+
+
+def test_latest_price_date_is_in_json_when_asked_for(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1), 'Name,LatestPrice,LatestPriceDate')
+
+    records = json.loads(capsys.readouterr().out)
+
     assert {pd.to_datetime(record['latestPriceDate'], unit='ms') for record in records} == {pd.Timestamp(2024, 12, 31)}
 
 

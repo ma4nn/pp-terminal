@@ -170,11 +170,11 @@ async def _press(tui: PortfolioTerminalApp, pilot: Pilot[None], *keys: str) -> N
         await _settle(tui, pilot)
 
 
-def _regions(tui: PortfolioTerminalApp, *keys: str, width: int = 200) -> list[tuple[int, int, int]]:
-    async def drive() -> list[tuple[int, int, int]]:
+def _regions(tui: PortfolioTerminalApp, *keys: str, width: int = 200) -> list[tuple[int, int, int, int]]:
+    async def drive() -> list[tuple[int, int, int, int]]:
         async with tui.run_test(size=(width, 44)) as pilot:
             await _press(tui, pilot, *keys)
-            return [(panel.region.x, panel.region.y, panel.region.width) for panel in tui.query('_Panel')]
+            return [(panel.region.x, panel.region.y, panel.region.width, panel.region.height) for panel in tui.query('_Panel')]
 
     return asyncio.run(drive())
 

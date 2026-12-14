@@ -18,6 +18,7 @@
 """
 
 import asyncio
+import sys
 
 import pytest
 from textual.widgets import Input
@@ -137,3 +138,12 @@ def test_function_key_shows_and_hides_the_keys(tui: PortfolioTerminalApp) -> Non
             return shown
 
     assert asyncio.run(drive()) == [1, 0]
+
+
+def test_command_chosen_while_another_one_runs_follows_it(tui: PortfolioTerminalApp) -> None:
+    stdin = sys.stdin
+
+    output = _run(tui, overlapping_commands=('view accounts', 'view securities'))
+
+    assert 'ACTIVE SECURITIES' in output
+    assert sys.stdin is stdin

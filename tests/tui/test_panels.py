@@ -18,11 +18,12 @@
 """
 
 import asyncio
-import sys
+
+import pytest
 
 from pp_terminal.tui import PortfolioTerminalApp
 
-from tests.tui.helpers import _tui, _text, _line, _output, _titles, _active_tab, _settle, _enter, _choose_row, _run, _run_panels, _regions
+from tests.tui.helpers import _tui, _text, _line, _output, _titles, _active_tab, _settle, _enter, _choose_row, _run_panels, _regions, _press
 
 
 def test_split_panel_keeps_its_result_beside_the_following_ones(tui: PortfolioTerminalApp) -> None:
@@ -95,18 +96,6 @@ def test_activated_panel_without_a_table_takes_the_focus(tui: PortfolioTerminalA
     assert asyncio.run(drive())
 
 
-def test_panels_are_stacked_on_a_narrow_screen(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> bool:
-        async with tui.run_test(size=(150, 44)) as pilot:
-            await _settle(tui, pilot)
-            await pilot.press('f6')
-            await _settle(tui, pilot)
-            first, second = tui.query('_Panel')
-            return first.region.x == second.region.x and first.region.y < second.region.y
-
-    assert asyncio.run(drive())
-
-
 def test_clicked_panel_shows_its_parameters(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[str, str]:
         async with tui.run_test(size=(200, 44)) as pilot:
@@ -138,23 +127,24 @@ def test_chosen_row_is_shown_in_its_own_panel_and_the_others_are_kept(tui: Portf
     assert line.startswith('view cash-flows --account')
 
 
-def test_next_panel_follows_the_last_one_with_the_first(tui: PortfolioTerminalApp) -> None:
-    _, _, active = _run_panels(tui, 'f6', 'f6', 'f9')
-
-    assert active == 1
-
-
-def test_panel_number_activates_its_panel(tui: PortfolioTerminalApp) -> None:
-    _, _, active = _run_panels(tui, 'f6', 'f6', 'alt+2')
-
-    assert active == 2
+@pytest.mark.parametrize('keys, active', [
+    (('f6', 'f6', 'f9'), 1),  # the next one after the last one
+    (('f6', 'f6', 'alt+2'), 2),
+])
+def test_panel_is_activated_by_the_next_one_or_its_number(tui: PortfolioTerminalApp, keys: tuple[str, ...], active: int) -> None:
+    assert _run_panels(tui, *keys)[2] == active
 
 
 def test_number_of_panels_is_limited(tui: PortfolioTerminalApp) -> None:
-    titles, _, active = _run_panels(tui, *['f6'] * 5)
+    titles, _, _ = _run_panels(tui, *['f6', 'shift+f6', 'f9'] * 6, width=400)
 
-    assert len(titles) == 4
-    assert active == 4
+    assert len(titles) == 8
+
+
+def test_panel_is_not_split_into_too_narrow_ones(tui: PortfolioTerminalApp) -> None:
+    titles, _, _ = _run_panels(tui, 'f6', 'f6', 'f6')
+
+    assert len(titles) == 3
 
 
 def test_closed_panel_is_removed_and_the_last_one_is_kept(tui: PortfolioTerminalApp) -> None:
@@ -172,13 +162,20 @@ def test_zoom_shows_only_the_active_panel(tui: PortfolioTerminalApp) -> None:
 
 
 def test_panels_are_restored_on_the_next_start() -> None:
-    _run_panels(_tui(), 'f6', *'SEC', 'enter')
+    async def drive(tui: PortfolioTerminalApp, *keys: str) -> tuple[list[str], str, int, list[tuple[int, int, int, int]]]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _press(tui, pilot, *keys)
+            panels = tui.query('_Panel')
+            return (_titles(tui), _text(_output(tui, 2)), [panel.has_class('-active') for panel in panels].index(True) + 1,
+                    [(panel.region.x, panel.region.y, panel.region.width, panel.region.height) for panel in panels])
 
-    titles, outputs, active = _run_panels(_tui())
+    _, _, _, arranged = asyncio.run(drive(_tui(), 'f6', *'SEC', 'enter', 'shift+f6', 'ctrl+w', 'up', 'escape', 'alt+1', 'ctrl+w', 'right', 'escape', 'alt+2'))
+    titles, output, active, regions = asyncio.run(drive(_tui()))
 
-    assert titles == ['1 │ ACCOUNTS', '2 │ SECURITIES']
-    assert 'ACTIVE SECURITIES' in outputs[1]
+    assert titles == ['1 │ ACCOUNTS', '2 │ SECURITIES', '3 │ SECURITIES']
+    assert 'ACTIVE SECURITIES' in output
     assert active == 1
+    assert regions == arranged
 
 
 def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start() -> None:
@@ -197,60 +194,93 @@ def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start() -> N
     assert asyncio.run(drive(_tui(), False)) == [True, True]
 
 
-def test_command_chosen_while_another_one_runs_follows_it(tui: PortfolioTerminalApp) -> None:
-    stdin = sys.stdin
-
-    output = _run(tui, overlapping_commands=('view accounts', 'view securities'))
-
-    assert 'ACTIVE SECURITIES' in output
-    assert sys.stdin is stdin
-
-
 def test_split_panel_shows_the_help_of_a_command(tui: PortfolioTerminalApp) -> None:
     _, outputs, _ = _run_panels(tui, *'view accounts --help', 'enter', 'f6')
 
     assert 'Usage' in outputs[1]
 
 
+def test_panels_are_arranged_in_nested_columns_and_rows(tui: PortfolioTerminalApp) -> None:
+    left_top, left_bottom, middle, bottom, right = _regions(tui, 'f6', 'alt+1', 'shift+f6', 'alt+1', 'f6', 'alt+1', 'shift+f6')
 
-def test_wide_panel_spans_all_columns_above_the_others(tui: PortfolioTerminalApp) -> None:
-    wide, second, third = _regions(tui, 'f6', 'f6', 'alt+1', 'ctrl+w')
-
-    assert wide[1] < second[1] == third[1]
-    assert wide[0] == second[0]
-    assert wide[2] == second[2] + third[2]
-
-
-def test_wide_panel_between_others_fills_the_row_before_it(tui: PortfolioTerminalApp) -> None:
-    first, wide, last = _regions(tui, 'f6', 'f6', 'alt+2', 'ctrl+w')
-
-    assert first[1] < wide[1] < last[1]
-    assert first[2] == wide[2] == last[2]
+    assert left_top[0] == left_bottom[0] == bottom[0] == 0
+    assert left_top[1] == middle[1] == right[1] < left_bottom[1] < bottom[1]
+    assert left_top[2] + middle[2] == bottom[2] == right[2] == 100
+    assert left_top[3] + left_bottom[3] == middle[3]
+    assert middle[3] + bottom[3] == right[3]
 
 
 def test_moved_panel_takes_the_place_of_its_neighbour(tui: PortfolioTerminalApp) -> None:
-    titles, _, active = _run_panels(tui, *'SEC', 'enter', 'f6', *'ACCT', 'enter', 'alt+2', 'ctrl+left', 'ctrl+left')
+    titles, _, active = _run_panels(tui, 'f6', *'SEC', 'enter', 'shift+f6', 'alt+3', 'ctrl+w', 'shift+left', 'shift+left', 'escape')
 
-    assert titles == ['1 │ ACCOUNTS', '2 │ SECURITIES']
+    assert titles == ['1 │ SECURITIES', '2 │ SECURITIES', '3 │ ACCOUNTS']
     assert active == 1
 
 
-def test_panel_keys_leave_the_command_line_to_editing(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> tuple[str, int]:
+def test_arrows_edit_the_command_line_and_resize_in_the_panel_mode(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, list[tuple[int, int]], str]:
         async with tui.run_test(size=(200, 44)) as pilot:
             await _settle(tui, pilot)
-            await pilot.press('f6', *'view accounts', 'ctrl+w')
-            return str(getattr(tui.query_one('#command'), 'value')), tui.query_one('_Panel.-active').region.width
+            await pilot.press('f6', *'view accounts', 'shift+left', 'ctrl+left', 'ctrl+w', 'left', 'escape', 'x')
+            return str(getattr(tui.query_one('#command'), 'value')), [(panel.region.x, panel.region.width) for panel in tui.query('_Panel')], type(tui.screen).__name__
 
-    value, width = asyncio.run(drive())
+    value, regions, screen = asyncio.run(drive())
 
-    assert value == 'view '
-    assert width < 200
+    assert value == 'view xaccounts'  # the cursor jumped a word, the key after the panel mode is typed again
+    assert regions == [(0, 110), (110, 90)]  # the neighbour takes the place
+    assert screen == 'Screen'
 
 
-def test_wide_panels_are_restored_on_the_next_start() -> None:
-    _run_panels(_tui(), 'f6', 'alt+1', 'ctrl+w')
+def test_restored_panels_run_their_commands_in_their_own_width() -> None:
+    _run_panels(_tui(), *'view accounts --help', 'enter', 'f6')
 
-    first, second = _regions(_tui())
+    async def drive() -> tuple[int, int]:
+        tui = _tui()
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _settle(tui, pilot)
+            output = _output(tui, 1)
+            return max(len(line) for line in _text(output).splitlines()), getattr(output, 'region').width
 
-    assert first[1] < second[1]
+    longest, width = asyncio.run(drive())
+
+    assert longest <= width
+
+
+def test_panel_mode_takes_only_its_keys_and_is_shown_until_it_is_left(tui: PortfolioTerminalApp) -> None:
+    def shown_keys() -> set[str]:
+        return {binding.description for _, binding, enabled, _ in tui.screen.active_bindings.values() if enabled and binding.show}
+
+    async def drive() -> tuple[list[str], set[str], int, str, list[str], set[str]]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _press(tui, pilot, 'f6', 'ctrl+w')
+            arranging, arranging_keys = _titles(tui), shown_keys()
+            await _press(tui, pilot, 'v', 'a', 'f8', 'escape')
+            return arranging, arranging_keys, len(tui.query('_Panel')), str(getattr(tui.query_one('#command'), 'value')), _titles(tui), shown_keys()
+
+    arranging, arranging_keys, panels, value, left, usual_keys = asyncio.run(drive())
+
+    assert arranging == ['1 │ ACCOUNTS', '2 │ ACCOUNTS │ ARRANGE']
+    assert arranging_keys == {'Done', 'Wider', 'Narrower', 'Taller', 'Shorter', 'Swap ⇧+←↑↓→', 'Split beside', 'Split below', 'Zoom', 'Next'}
+    assert panels == 3  # split, but neither typed nor closed
+    assert not value
+    assert left == ['1 │ ACCOUNTS', '2 │ ACCOUNTS', '3 │ ACCOUNTS']
+    assert {'Keys', 'Go', 'Split', 'Quit'} <= usual_keys
+
+
+def test_panel_to_arrange_is_chosen_in_the_panel_mode(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> list[list[str]]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _press(tui, pilot, 'f6', 'f6', 'ctrl+w', 'alt+1')
+            chosen = [_titles(tui)]
+            await _press(tui, pilot, 'tab')
+            chosen.append(_titles(tui))
+            await pilot.click(tui.query('_Panel')[2])
+            await _settle(tui, pilot)
+            chosen.append(_titles(tui))
+            return chosen
+
+    by_number, by_tab, by_click = asyncio.run(drive())
+
+    assert by_number == ['1 │ ACCOUNTS │ ARRANGE', '2 │ ACCOUNTS', '3 │ ACCOUNTS']
+    assert by_tab == ['1 │ ACCOUNTS', '2 │ ACCOUNTS │ ARRANGE', '3 │ ACCOUNTS']
+    assert by_click == ['1 │ ACCOUNTS', '2 │ ACCOUNTS', '3 │ ACCOUNTS │ ARRANGE']

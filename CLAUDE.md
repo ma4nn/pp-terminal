@@ -28,6 +28,7 @@ In this repo, after every code edit you make, run `make check` and at least any 
 - Only fix (and report in reviews) cases that realistically occur in data created with Portfolio Performance, not constructed ones (e.g. chained depot transfers at the identical timestamp)
 - NEVER commit any private data (names, bank statements, etc.) and alert in case of any observed potential privacy issues
 - Use obvious test data in test fixtures (no real ones)
+- The output formats in focus are the TUI and the MCP
 
 ### DataFrame Handling
 

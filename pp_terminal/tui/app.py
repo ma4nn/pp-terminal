@@ -42,7 +42,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
-from textual.events import Mount, Resize
+from textual.events import Mount
+from textual.geometry import Region
 from textual.message import Message
 from textual.suggester import Suggester
 from textual.theme import Theme
@@ -61,12 +62,15 @@ from pp_terminal.output.strategy import AMBER, RED, THEME, RichOutputStrategy
 from pp_terminal.output.table_decorator import TableOptions, camel_case_to_title
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import footer
+from pp_terminal.tui.layout import MAX_PANELS, Layout
+from pp_terminal.tui.panel_mode import PanelMode
 from pp_terminal.tui.widgets import Fields, FieldsDialog, ResultChart, ResultTable
 from pp_terminal.validation.engine import validate_accounts, validate_securities
 
-_MAX_PANELS = 4
 _MAX_HISTORY = 50
-_PANEL_MIN_WIDTH = 80
+_RESIZE_STEP = .05
+_PANEL_MIN_WIDTH = 40
+_PANEL_MIN_HEIGHT = 6
 _INPUT_WIDTH = 14
 _CHOICE_WIDTH = 24
 _PARAMETER_GUTTER = 2
@@ -369,8 +373,8 @@ class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
             super().__init__()
             self.panel = panel
 
-    def __init__(self, line: str, parameters: _Parameters, is_wide: bool = False) -> None:
-        super().__init__(classes='-wide' if is_wide else '')  # spans all columns
+    def __init__(self, line: str, parameters: _Parameters) -> None:
+        super().__init__()
         self.parameters = parameters
         self.output = _Output()
         self.line = line
@@ -386,6 +390,25 @@ class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
 
     def on_click(self) -> None:
         self.post_message(self.Chosen(self))
+
+
+class _Results(Widget):
+    def __init__(self, panels: Layout[_Panel]) -> None:
+        super().__init__(*panels.leaves(), id='results')
+        self.panels = panels
+
+    def on_resize(self) -> None:
+        self.place()
+
+    def place(self) -> None:
+        if not self.content_size.area:
+            return
+
+        region = Region(0, 0, *self.content_size)
+        placed = [(panel, region) for panel in self.query('_Panel.-active').results(_Panel)] if self.has_class('-zoomed') else self.panels.regions(region)
+        for panel, panel_region in placed:
+            panel.styles.offset = panel_region.offset
+            panel.styles.width, panel.styles.height = panel_region.width, panel_region.height
 
 
 class _DefaultStdin(io.StringIO):
@@ -415,10 +438,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     _Parameters Fields { background: $panel; text-align: left; content-align: left middle; text-style: none; text-wrap: nowrap; text-overflow: ellipsis; }
     _Parameters Label { width: auto; margin-right: 1; color: $text-muted; }
     _Parameters Input, _Parameters SelectCurrent { background: $panel; }
-    #results { height: 1fr; grid-gutter: 0; }
+    #results { height: 1fr; overflow: hidden; }
+    _Panel { position: absolute; }
     _Output { scrollbar-gutter: stable; padding: 0 1; }
     #results.-split _Panel { border: solid $border-blurred; border-title-color: $text-muted; border-subtitle-color: $text-muted; }
     #results.-split _Panel.-active { border: solid $border; border-title-color: $primary; border-title-style: bold; }
+    #results.-arranging _Panel.-active { border: double $accent; border-title-color: $accent; border-title-style: bold; }
     #results.-zoomed _Panel { display: none; }
     #results.-zoomed _Panel.-active { display: block; }
     #results ResultTable { height: auto; }
@@ -435,15 +460,14 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         Binding('f4', 'fields', 'Fields'),
         Binding('f5', 'rerun', 'Rerun'),
         Binding('f6', 'split', 'Split'),
+        Binding('shift+f6', 'split(True)', 'Split below', show=False),
         Binding('f7', 'zoom', 'Zoom'),
         Binding('f8', 'close', 'Close'),
         Binding('f9', 'next', 'Next'),
         Binding('f10', 'quit', 'Quit'),
         Binding('backspace', 'drill_up', 'Back'),  # not while typing, the inputs delete with it
-        Binding('ctrl+w', 'wide', 'Wide', show=False),  # not while typing, the inputs edit words with these keys
-        Binding('ctrl+left', 'move(-1)', 'Move left', show=False),
-        Binding('ctrl+right', 'move(1)', 'Move right', show=False),
-        *(Binding(f'alt+{number}', f'activate({number})', f'Panel {number}', show=False) for number in range(1, _MAX_PANELS + 1)),
+        Binding('ctrl+w', 'panel_mode', 'Arrange panels', show=False, priority=True),  # also while typing, unlike the arrows that edit there
+        *(Binding(f'alt+{number}', f'activate({number})', f'Panel {number}', show=False) for number in range(1, MAX_PANELS + 1)),
     ]
 
     def __init__(self, ctx: typer.Context) -> None:
@@ -482,12 +506,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         with Horizontal(id='navigation'):
             yield _Menu(self._commands)
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
-        with Grid(id='results'):
-            saved = _saved_state().get(self._portfolio_key, {})
-            panels = [panel for panel in saved.get('panels', []) if isinstance(panel, dict)][:_MAX_PANELS]
-            is_collapsed, start = bool(saved.get('parametersCollapsed', False)), _menu(self._commands)[0][0]
-            for panel in panels or [{'line': self._last_lines.get(start, start)}]:
-                yield self._new_panel(str(panel['line']), is_collapsed, bool(panel.get('wide', False)))
+        yield _Results(self._saved_panels())
+        yield PanelMode(fallback='#command')
         with Collapsible(id='notes', collapsed=False):
             with TabbedContent():
                 with TabPane('MESSAGES', id='messages'):
@@ -497,12 +517,33 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         yield Static(footer(), id='disclaimer')
         yield Footer()
 
-    def _new_panel(self, line: str, is_collapsed: bool, is_wide: bool = False) -> _Panel:
-        return _Panel(line, _Parameters(self._choices, is_collapsed), is_wide)  # the panels share the choices
+    def _saved_panels(self) -> Layout[_Panel]:
+        saved = _saved_state().get(self._portfolio_key, {})
+        is_collapsed, start = bool(saved.get('parametersCollapsed', False)), _menu(self._commands)[0][0]
+
+        def panel(data: dict[str, Any]) -> _Panel:
+            if not isinstance(data.get('line'), str):
+                raise ValueError(f'a panel needs a command line: {data}')
+            return self._new_panel(data['line'], is_collapsed)
+
+        try:
+            panels = Layout.from_dict(saved['panels'], panel)
+            if len(panels.leaves()) <= MAX_PANELS:
+                return panels
+        except (KeyError, ValueError):  # e.g. edited by hand
+            pass
+        return Layout(self._new_panel(self._last_lines.get(start, start), is_collapsed))
+
+    def _new_panel(self, line: str, is_collapsed: bool) -> _Panel:
+        return _Panel(line, _Parameters(self._choices, is_collapsed))  # the panels share the choices
+
+    @property
+    def _results(self) -> _Results:
+        return self.query_one(_Results)
 
     @property
     def _panels(self) -> list[_Panel]:
-        return list(self.query(_Panel).results(_Panel))
+        return self._results.panels.leaves()
 
     @property
     def _active(self) -> _Panel:
@@ -522,27 +563,13 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         for panel in self._panels:
             self.action_execute(panel.line, panel=panel)
 
-    def on_resize(self, _: Resize) -> None:
-        self._layout()
-
     def _layout(self) -> None:
-        results, panels = self.query_one('#results'), self._panels
-        is_zoomed = results.has_class('-zoomed')
-        columns = 1 if is_zoomed else max(1, min(len(panels), self.size.width // _PANEL_MIN_WIDTH))
+        results, panels = self._results, self._panels
         results.set_class(len(panels) > 1, '-split')
-        rows, column = 0, 0  # of the next panel
         for number, panel in enumerate(panels, 1):
-            panel.border_title = Content(f'{number} │ {(panel.heading or panel.line).upper()}')
-            is_wide = panel.has_class('-wide') and not is_zoomed
-            if column and is_wide:
-                panels[number - 2].styles.column_span += columns - column  # fills the row
-                column = 0
-            rows += not column
-            panel.styles.column_span = columns if is_wide else 1
-            column = (column + panel.styles.column_span) % columns
-        if column and not is_zoomed:
-            panels[-1].styles.column_span += columns - column
-        results.styles.grid_size_columns, results.styles.grid_size_rows = columns, 1 if is_zoomed else rows
+            mode = ' │ ARRANGE' if panel.has_class('-active') and self.query_one(PanelMode).is_on else ''
+            panel.border_title = Content(f'{number} │ {(panel.heading or panel.line).upper()}{mode}')
+        results.place()
 
     def _activate(self, panel: _Panel) -> None:
         if panel is self._active:
@@ -550,6 +577,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
         self._active.remove_class('-active')
         panel.add_class('-active')
+        self._layout()  # a zoomed one takes the whole place, the panel mode is shown on it
         self._show_parameters()
         messages = self.query_one('#messages VerticalScroll')
         messages.remove_children()
@@ -558,7 +586,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     @on(_Panel.Chosen)
     def choose_panel(self, event: _Panel.Chosen) -> None:
-        self._activate(event.panel)
+        self._activate(event.panel)  # also the one to arrange in the panel mode
 
     def action_activate(self, number: int) -> None:
         panels = self._panels
@@ -567,21 +595,37 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         self._activate(panels[number - 1])
-        tables = self._active.query(ResultTable)
-        (tables.first() if tables else self._active.output).focus()
+        if not self.query_one(PanelMode).is_on:  # which keeps the keys
+            tables = self._active.query(ResultTable)
+            (tables.first() if tables else self._active.output).focus()
 
     def action_next(self) -> None:
         panels = self._panels
         self.action_activate((panels.index(self._active) + 1) % len(panels) + 1)
 
-    async def action_split(self) -> None:
-        if len(self._panels) >= _MAX_PANELS:
+    def action_panel_mode(self) -> None:
+        mode = self.query_one(PanelMode)
+        if mode.is_on:
+            mode.leave()
+        else:
+            mode.enter()
+
+    @on(PanelMode.Changed)
+    def show_panel_mode(self, event: PanelMode.Changed) -> None:
+        self._results.set_class(event.is_on, '-arranging')
+        self._layout()
+        self.refresh_bindings()
+
+    async def action_split(self, is_below: bool = False) -> None:
+        region = self._active.region
+        if len(self._panels) >= MAX_PANELS or (region.height // 2 < _PANEL_MIN_HEIGHT if is_below else region.width // 2 < _PANEL_MIN_WIDTH):
             self.bell()
             return
 
         panel = self._new_panel(self._active.line, self._active.parameters.collapsed)
         panel.history = list(self._active.history)
-        await self.query_one('#results').mount(panel, after=self._active)
+        self._results.panels.split(self._active, panel, is_below)
+        await self._results.mount(panel, after=self._active)  # in the order of their numbers
         self._activate(panel)
         self._layout()
         self.action_execute(panel.line, panel=panel)
@@ -595,30 +639,35 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         panel = self._active
         self._activate(panels[max(panels.index(panel) - 1, 0)] if panel is not panels[0] else panels[1])
         self._queue = self._queue[:1] + [queued for queued in self._queue[1:] if queued is not panel]
+        self._results.panels.remove(panel)
         await panel.remove()
         self._layout()
         self._save()
 
-    def action_wide(self) -> None:
-        self._active.toggle_class('-wide')
-        self._layout()
-        self._save()
-
-    def action_move(self, offset: int) -> None:
-        panels, panel = self._panels, self._active
-        index = panels.index(panel) + offset
-        if not 0 <= index < len(panels):
+    def action_resize(self, is_vertical: bool, direction: int) -> None:
+        if self._results.has_class('-zoomed') or not self._results.panels.resize(self._active, is_vertical, direction * _RESIZE_STEP):
             self.bell()
             return
 
-        if offset < 0:
-            self.query_one('#results').move_child(panel, before=panels[index])
-        else:
-            self.query_one('#results').move_child(panel, after=panels[index])
+        self._layout()
+        self._save()
+
+    def action_swap(self, x: int, y: int) -> None:
+        results, panel = self._results, self._active
+        other = None if results.has_class('-zoomed') else results.panels.neighbour(panel, Region(0, 0, *results.content_size), (x, y))
+        if other is None:
+            self.bell()
+            return
+
+        results.panels.swap(panel, other)
+        for previous, following in zip(self._panels, self._panels[1:]):  # in the order of their numbers
+            results.move_child(following, after=previous)
         self._layout()
         self._save()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action != 'panel_mode' and any(mode.is_on and not mode.is_arranging for mode in self.query(PanelMode)):
+            return False  # hidden in the footer as well
         if action == 'parameters':
             return not self._active.parameters.is_empty or None  # None dims the key
         if action == 'fields':
@@ -663,7 +712,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             self.action_show_help_panel()
 
     def action_zoom(self) -> None:
-        self.query_one('#results').toggle_class('-zoomed')
+        self._results.toggle_class('-zoomed')
         self._layout()
 
     def _save(self) -> None:
@@ -671,7 +720,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         state_file = _state_file()
-        state = {'lines': self._last_lines, 'panels': [{'line': panel.line, 'wide': panel.has_class('-wide')} for panel in self._panels], 'parametersCollapsed': self._active.parameters.collapsed}
+        state = {'lines': self._last_lines, 'panels': self._results.panels.to_dict(lambda panel: {'line': panel.line}), 'parametersCollapsed': self._active.parameters.collapsed}
         try:
             state_file.parent.mkdir(parents=True, exist_ok=True)
             # replaced in one go, so another instance never reads it cut off and drops the other portfolios

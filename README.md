@@ -60,7 +60,7 @@ pp-terminal --file depot.xml
 ```
 - **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field
 - **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values you enter or type are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
-- **Compare in panels:** `F6` splits off a new panel with the current command, up to four. Each panel keeps its own command line and is updated live, e.g. withdrawal plans with different end dates side by side.
+- **Compare in panels:** split off new panels with the current command beside or below the active one, up to eight.
 - **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook and an outlook row to its course over the years, charted for the net withdrawal and the capital.
 - **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
 
@@ -97,8 +97,7 @@ The displayed columns are configurable via `[commands.view.accounts]` / `[comman
 
 A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
 counted in trading days (Monday to Friday, without public holidays) before the reporting date:
-green for the last trading day, yellow for the last week and red for older prices. In the CSV and JSON output, the
-price date is given instead (`latestPriceDate` / `salePriceDate`).
+green for the last trading day, yellow for the last week and red for older prices.
 
 ### Simulate Scenarios
 

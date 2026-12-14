@@ -24,6 +24,7 @@ from typing import cast
 import pandas as pd
 from pandera.typing import DataFrame
 
+from pp_terminal.domain.cost_basis import finalize_sell_lots
 from pp_terminal.domain.schemas import TaxLotSellSchema, Money
 from pp_terminal.exceptions import InputError
 
@@ -69,41 +70,37 @@ def _build_fifo_queues(df: pd.DataFrame) -> dict[tuple[str, str], list[int]]:
     return groups
 
 
-def _consume_lots_by_measure(  # pylint: disable=too-many-locals
-        df: pd.DataFrame, value_col: str, per_share_col: str, target: float, skip_worthless: bool = False
-) -> pd.DataFrame:
-    """Fill `target`, measured in `value_col` (grossProceeds or netProceeds), drawing the most tax-efficient
-    lots first and FIFO within each (account, security). With `skip_worthless`, lots whose `per_share_col`
-    is non-positive are never sold (they cannot bring a net target closer)."""
+def _net_proceeds(selected: pd.DataFrame) -> float:
+    """Net proceeds of the selected shares, with gains and losses netted within each sale order."""
+    return float(finalize_sell_lots(selected)['netProceeds'].sum()) if not selected.empty else 0.0
+
+
+def _consume_lots_to_gross(df: pd.DataFrame, target_gross: float) -> pd.DataFrame:
+    """Fill `target_gross` drawing the most tax-efficient lots first and FIFO within each (account, security)."""
     queues = _build_fifo_queues(df)
     heap: list[tuple[float, int, int]] = []
-    tie = 0
-    for queue in queues.values():
-        head = df.loc[queue[0]]
-        if not skip_worthless or head[per_share_col] > 0:
-            heapq.heappush(heap, (_tax_priority(head), tie, queue[0]))
-            tie += 1
+    for tie, queue in enumerate(queues.values()):
+        heapq.heappush(heap, (_tax_priority(df.loc[queue[0]]), tie, queue[0]))
+    tie = len(heap)
 
     taken: dict[int, float] = {}
-    remaining = target
+    remaining = target_gross
     while remaining > 0.005 and heap:
         _priority, _tie, row_idx = heapq.heappop(heap)
         row = df.loc[row_idx]
 
-        if row[value_col] <= remaining + 0.005:
+        if row['grossProceeds'] <= remaining + 0.005:
             taken[row_idx] = row['shares']
-            remaining -= row[value_col]
+            remaining -= row['grossProceeds']
         else:
-            taken[row_idx] = min(remaining / row[per_share_col], row['shares'])
+            taken[row_idx] = min(remaining / row['salePrice'], row['shares'])
             remaining = 0.0
 
         queue = queues[(row['accountId'], row['securityId'])]
         pos = queue.index(row_idx)
         if pos + 1 < len(queue):
-            next_row = df.loc[queue[pos + 1]]
-            if not skip_worthless or next_row[per_share_col] > 0:
-                heapq.heappush(heap, (_tax_priority(next_row), tie, queue[pos + 1]))
-                tie += 1
+            heapq.heappush(heap, (_tax_priority(df.loc[queue[pos + 1]]), tie, queue[pos + 1]))
+            tie += 1
 
     result = df.loc[list(taken.keys())].copy()
     result['shares'] = list(taken.values())
@@ -112,10 +109,13 @@ def _consume_lots_by_measure(  # pylint: disable=too-many-locals
 
 def _consume_group_lots(group: pd.DataFrame, target_gross: float) -> pd.DataFrame:
     """Fill a group's gross quota drawing the most tax-efficient lots first (lot-level, no order floor)."""
-    return _consume_lots_by_measure(group, 'grossProceeds', 'salePrice', target_gross)
+    return _consume_lots_to_gross(group, target_gross)
 
 
 class MinTaxStrategy(SellStrategy):  # pylint: disable=too-few-public-methods
+    """Reach a target net proceeds amount, drawing the most tax-efficient lots first (FIFO within each holding).
+    The gross proceeds to realize are searched, as losses offset gains within an order and so lower the tax."""
+
     def __init__(self, target_net: Money):
         self.target_net = target_net
 
@@ -125,13 +125,23 @@ class MinTaxStrategy(SellStrategy):  # pylint: disable=too-few-public-methods
 
         df = lots.reset_index()
 
-        max_achievable = df.loc[df['netProceedsPerShare'] > 0, 'netProceeds'].sum()
+        max_achievable = _net_proceeds(df)
         if self.target_net > max_achievable + 0.005:
             raise InputError(
                 f"Target net {self.target_net:.2f} exceeds maximum achievable {max_achievable:.2f}"
             )
 
-        selected = _consume_lots_by_measure(df, 'netProceeds', 'netProceedsPerShare', self.target_net, skip_worthless=True)
+        low, high = 0.0, float(df['grossProceeds'].sum())
+        for _ in range(60):
+            if high - low < 0.001:
+                break
+            mid = (low + high) / 2
+            if _net_proceeds(_consume_lots_to_gross(df, mid)) < self.target_net:
+                low = mid
+            else:
+                high = mid
+
+        selected = _consume_lots_to_gross(df, high)
         return TaxLotSellSchema.validate(
             selected.set_index(['date', 'accountId', 'securityId'])
         )
@@ -154,7 +164,7 @@ class TargetGrossStrategy(SellStrategy):  # pylint: disable=too-few-public-metho
                 f"Target gross {self.target_gross:.2f} exceeds maximum achievable {max_achievable:.2f}"
             )
 
-        selected = _consume_lots_by_measure(df, 'grossProceeds', 'salePrice', self.target_gross)
+        selected = _consume_lots_to_gross(df, self.target_gross)
         return TaxLotSellSchema.validate(
             selected.set_index(['date', 'accountId', 'securityId'])
         )
@@ -201,8 +211,9 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
 
     def _achieved(self, selected: pd.DataFrame) -> float:
         """Amount the selection realizes, in the active target's units (gross proceeds or net proceeds)."""
-        per_share = selected['salePrice'] if self._by_gross else selected['netProceedsPerShare']
-        return float((selected['shares'] * per_share).sum())
+        if self._by_gross:
+            return float((selected['shares'] * selected['salePrice']).sum())
+        return _net_proceeds(selected)
 
     def select_lots(self, lots: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
         if lots.empty:

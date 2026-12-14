@@ -149,13 +149,13 @@ class TaxLotSchema(_CoercingSchema):
 
 class TaxLotSellSchema(TaxLotSchema):
     salePrice: Series[Money]
+    taxRate: Series[Percent]
     exemptRate: Series[Percent]
     capitalGain: Series[Money]
     grossProceeds: Series[Money]
     deemedIncome: Series[Money]
     feePerShare: Series[Money]
     deemedIncomePerShare: Series[Money]
-    netProceedsPerShare: Series[Money]
     taxableGain: Series[Money] = pa.Field(ge=0)
     totalTax: Series[Money]
     netProceeds: Series[Money]

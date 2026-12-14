@@ -98,7 +98,7 @@ class TestFixedSharesStrategy:
         ])
         enriched = _enrich(portfolio, sell_price=150.0)
         result = FixedSharesStrategy(30.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert len(result) == 1
         assert result.iloc[0]['shares'] == pytest.approx(30.0)
@@ -111,7 +111,7 @@ class TestFixedSharesStrategy:
         ])
         enriched = _enrich(portfolio, sell_price=160.0)
         result = FixedSharesStrategy(70.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert len(result) == 2
         assert result.iloc[0]['shares'] == pytest.approx(50.0)
@@ -155,7 +155,7 @@ class TestMinTaxStrategy:
 
         # Target net small enough to be satisfied by sec-2 alone
         result = MinTaxStrategy(500.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         # Should pick sec-2 (lower tax rate) first
         sec_ids = result.reset_index()['securityId'].unique()
@@ -176,7 +176,7 @@ class TestMinTaxStrategy:
 
         # sec-2 has 0 tax -> effective rate 0 -> should be picked first
         result = MinTaxStrategy(500.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         sec_ids = result.reset_index()['securityId'].unique().tolist()
         assert sec_ids == ['sec-2']
@@ -218,7 +218,7 @@ class TestMinTaxStrategy:
         # Target large enough to require both securities
         max_net = enriched['netProceeds'].sum()
         result = MinTaxStrategy(max_net - 1.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         sec_ids = result.reset_index()['securityId'].unique()
         assert len(sec_ids) == 2
@@ -249,11 +249,11 @@ class TestMinTaxStrategy:
         with pytest.raises(InputError, match="exceeds maximum achievable"):
             MinTaxStrategy(999999.0).select_lots(enriched)
 
-    def test_skips_lots_with_zero_net_proceeds_per_share(self) -> None:
-        """Lots where netProceedsPerShare <= 0 should be skipped."""
+    def test_draws_lots_without_proceeds_last(self) -> None:
+        """Lots without proceeds are drawn last, so they are not sold while other lots can reach the target."""
         portfolio = _make_portfolio(
             transactions_data=[
-                # sec-1 sells at price 0 -> grossProceeds = 0 -> netProceedsPerShare = 0
+                # sec-1 sells at price 0 -> grossProceeds = 0
                 [datetime(2020, 1, 1), 'acc-1', 'sec-1', TransactionType.BUY.value, 10000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
                 [datetime(2020, 1, 1), 'acc-1', 'sec-2', TransactionType.BUY.value, 5000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
             ],
@@ -297,7 +297,7 @@ class TestTargetGrossStrategy:
         enriched = _enrich(portfolio, sell_price=100.0)  # max gross 10000
 
         result = TargetGrossStrategy(4000.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert result['grossProceeds'].sum() == pytest.approx(4000.0, abs=0.5)
 
@@ -316,7 +316,7 @@ class TestTargetGrossStrategy:
 
         # 5000 gross fits inside sec-2 alone -> the cheaper one is taken first
         result = TargetGrossStrategy(5000.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert result.reset_index()['securityId'].unique().tolist() == ['sec-2']
 
@@ -332,7 +332,7 @@ class TestTargetGrossStrategy:
         enriched = _enrich(portfolio, sell_price=100.0)  # each lot holds 1000 gross
 
         result = TargetGrossStrategy(1500.0).select_lots(enriched)  # spills from lot 1 into lot 2
-        result = finalize_sell_lots(result, TAX_RATE).reset_index().sort_values('date')
+        result = finalize_sell_lots(result).reset_index().sort_values('date')
 
         assert len(result) == 2
         assert result.iloc[0]['shares'] == pytest.approx(10.0)      # older lot fully consumed first
@@ -345,7 +345,7 @@ class TestTargetGrossStrategy:
         enriched = _enrich(portfolio, sell_price=150.0)  # max gross 15000
 
         result = TargetGrossStrategy(3000.0).select_lots(enriched)  # 20 shares @ 150
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert len(result) == 1
         assert result.iloc[0]['shares'] == pytest.approx(20.0)
@@ -395,7 +395,7 @@ class TestAllocationPreservingStrategy:
         enriched = _enrich_multi(portfolio, sell_price=100.0)
 
         result = AllocationPreservingStrategy(5000.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         shares_by_security = result.reset_index().groupby('securityId')['shares'].sum()
         assert shares_by_security['sec-1'] == pytest.approx(shares_by_security['sec-2'])
@@ -429,7 +429,7 @@ class TestAllocationPreservingStrategy:
         enriched = _enrich_multi(portfolio, sell_price=100.0)
 
         result = AllocationPreservingStrategy(4000.0).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert result['netProceeds'].sum() == pytest.approx(4000.0, abs=0.5)
 
@@ -488,7 +488,7 @@ class TestAllocationPreservingStrategyByCategory:
         enriched = _enrich_multi(self._portfolio(), sell_price=100.0)
 
         result = AllocationPreservingStrategy(8000.0, self.CATEGORY_MAP).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         sec_ids = set(result.reset_index()['securityId'].unique())
         assert sec_ids == {'sec-2', 'sec-3'}  # sec-1 (high tax) consolidated away
@@ -498,7 +498,7 @@ class TestAllocationPreservingStrategyByCategory:
         enriched = _enrich_multi(self._portfolio(), sell_price=100.0)
 
         result = AllocationPreservingStrategy(8000.0, self.CATEGORY_MAP).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         sold = result.reset_index()
         sold['cls'] = sold['securityId'].map(self.CATEGORY_MAP)
@@ -511,7 +511,7 @@ class TestAllocationPreservingStrategyByCategory:
         enriched = _enrich_multi(self._portfolio(), sell_price=100.0)
 
         result = AllocationPreservingStrategy(20000.0, self.CATEGORY_MAP).select_lots(enriched)
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         shares_by_security = result.reset_index().groupby('securityId')['shares'].sum()
         assert shares_by_security['sec-2'] == pytest.approx(100.0)  # cheaper equity fully consumed first
@@ -537,14 +537,14 @@ class TestAllocationPreservingStrategyGrossTarget:
 
     def test_hits_requested_gross(self) -> None:
         result = AllocationPreservingStrategy(category_by_security=self.CATEGORY_MAP, target_gross=6000.0).select_lots(self._enriched())
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         assert result['grossProceeds'].sum() == pytest.approx(6000.0, abs=1.0)
 
     def test_preserves_class_weights(self) -> None:
         """Each class sheds the same fraction of its gross value, regardless of which security supplies it."""
         result = AllocationPreservingStrategy(category_by_security=self.CATEGORY_MAP, target_gross=6000.0).select_lots(self._enriched())
-        result = finalize_sell_lots(result, TAX_RATE)
+        result = finalize_sell_lots(result)
 
         sold = result.reset_index()
         sold['cls'] = sold['securityId'].map(self.CATEGORY_MAP)
@@ -564,7 +564,7 @@ class TestAllocationPreservingStrategyGrossTarget:
         enriched = _enrich_multi(portfolio, sell_price=100.0)
 
         strategy = AllocationPreservingStrategy(category_by_security={'sec-1': 'Equity', 'sec-2': 'Cash'}, min_amount=200.0, target_gross=4000.0)
-        result = finalize_sell_lots(strategy.select_lots(enriched), TAX_RATE)
+        result = finalize_sell_lots(strategy.select_lots(enriched))
 
         assert 'sec-2' not in set(result.reset_index()['securityId'])  # tiny Cash class dropped under the floor
         assert strategy.excluded_groups == ['Cash']
@@ -603,7 +603,7 @@ class TestAllocationPreservingStrategyMinAmount:
         enriched = self._enriched()
 
         strategy = AllocationPreservingStrategy(5000.0, self.CATEGORY_MAP, min_amount=200.0)
-        result = finalize_sell_lots(strategy.select_lots(enriched), TAX_RATE)
+        result = finalize_sell_lots(strategy.select_lots(enriched))
 
         sec_ids = set(result.reset_index()['securityId'].unique())
         assert 'sec-4' not in sec_ids  # tiny Cash class (quota well below 200) is left unsold
@@ -624,7 +624,7 @@ class TestAllocationPreservingStrategyMinAmount:
         enriched = _enrich_multi(portfolio, sell_price=100.0)
 
         strategy = AllocationPreservingStrategy(2000.0, {'sec-1': 'Equity', 'sec-2': 'Bonds', 'sec-3': 'Cash'}, min_amount=500.0)
-        result = finalize_sell_lots(strategy.select_lots(enriched), TAX_RATE)
+        result = finalize_sell_lots(strategy.select_lots(enriched))
 
         assert strategy.excluded_groups == ['Cash', 'Bonds']  # smallest first, across two loop iterations
         assert set(result.reset_index()['securityId'].unique()) == {'sec-1'}
@@ -642,7 +642,7 @@ class TestAllocationPreservingStrategyMinAmount:
 
     def test_infeasible_target_raises(self) -> None:
         enriched = self._enriched()
-        max_net = (enriched['shares'] * enriched['netProceedsPerShare']).sum()
+        max_net = enriched['netProceeds'].sum()
 
         # reaching (almost) the maximum needs the Cash class, but a 1000 minimum excludes it
         with pytest.raises(InputError, match="requires selling amounts below"):
@@ -666,7 +666,7 @@ class TestAllocationPreservingStrategyPerOrderFloor:
 
     @staticmethod
     def _gross_per_order(result: DataFrame[TaxLotSellSchema]) -> pd.Series:
-        sold = finalize_sell_lots(result, TAX_RATE).reset_index()
+        sold = finalize_sell_lots(result).reset_index()
         return sold.groupby(['accountId', 'securityId'])['grossProceeds'].sum()
 
     def test_no_order_falls_below_the_minimum(self) -> None:
@@ -680,7 +680,7 @@ class TestAllocationPreservingStrategyPerOrderFloor:
         enriched = self._enriched()
 
         strategy = AllocationPreservingStrategy(4000.0, self.CATEGORY_MAP, min_amount=1000.0)
-        result = finalize_sell_lots(strategy.select_lots(enriched), TAX_RATE)
+        result = finalize_sell_lots(strategy.select_lots(enriched))
 
         sold = result.reset_index()
         assert 'sec-2' not in set(sold['securityId'])  # tiny holding (300 < 1000) never forms an order
@@ -704,7 +704,7 @@ class TestAllocationPreservingStrategyPerOrderFloor:
         # single Equity class, target forces the quota above sec-1's 2000 cap -> sec-2 is the marginal,
         # whose naive slice (~28) is below 500; the donor shift must lift it rather than drop it
         strategy = AllocationPreservingStrategy(2000.0, {'sec-1': 'Equity', 'sec-2': 'Equity'}, min_amount=500.0)
-        result = finalize_sell_lots(strategy.select_lots(enriched), TAX_RATE)
+        result = finalize_sell_lots(strategy.select_lots(enriched))
 
         gross = result.reset_index().groupby('securityId')['grossProceeds'].sum()
         assert set(gross.index) == {'sec-1', 'sec-2'}       # marginal kept as a valid order, not dropped
@@ -731,7 +731,7 @@ class TestAllocationPreservingStrategyUnsellableClass:
     def test_class_with_no_floor_sized_holding_is_excluded_and_reported(self) -> None:
         """A class whose total clears the floor but whose holdings are each below it must be excluded, not silently zeroed."""
         strategy = AllocationPreservingStrategy(2000.0, self.CATEGORY_MAP, min_amount=500.0)  # feasible from Equity alone
-        result = finalize_sell_lots(strategy.select_lots(self._enriched()), TAX_RATE)
+        result = finalize_sell_lots(strategy.select_lots(self._enriched()))
 
         sold = result.reset_index()
         assert set(sold['securityId'].map(self.CATEGORY_MAP)) == {'Equity'}  # Bonds could form no valid order
@@ -743,3 +743,58 @@ class TestAllocationPreservingStrategyUnsellableClass:
         # Equity nets ~2920; asking 3000 is impossible once Bonds (unsellable under the floor) is excluded
         with pytest.raises(InputError, match="requires selling amounts below"):
             AllocationPreservingStrategy(3000.0, self.CATEGORY_MAP, min_amount=500.0).select_lots(self._enriched())
+
+
+# --- netting of gains and losses within a sale order ---
+
+def _buy(day: datetime, amount: float, shares: float, sec_id: str = 'sec-1') -> list[Any]:
+    return [day, 'acc-1', sec_id, TransactionType.BUY.value, amount, shares, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]
+
+
+class TestOrderNetting:
+    def test_losing_lot_offsets_gaining_lot_of_the_same_order(self) -> None:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 1500.0, 10.0), _buy(datetime(2021, 1, 1), 500.0, 10.0)])
+
+        result = finalize_sell_lots(_enrich(portfolio, sell_price=100.0))
+
+        assert result['capitalGain'].sum() == pytest.approx(0.0)
+        assert result['totalTax'].sum() == pytest.approx(0.0)
+
+    def test_order_tax_is_attributed_to_gaining_lots(self) -> None:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 1200.0, 10.0), _buy(datetime(2021, 1, 1), 500.0, 10.0)])
+
+        result = finalize_sell_lots(_enrich(portfolio, sell_price=100.0)).reset_index().sort_values('date')
+
+        assert list(result['taxableGain']) == pytest.approx([0.0, 300.0])  # 500 gain less 200 loss
+        assert result['totalTax'].sum() == pytest.approx(300.0 * TAX_RATE / 100)
+
+    def test_losses_do_not_offset_gains_of_other_securities(self) -> None:
+        portfolio = _make_portfolio(
+            [_buy(datetime(2020, 1, 1), 1500.0, 10.0, 'sec-1'), _buy(datetime(2020, 1, 1), 500.0, 10.0, 'sec-2')],
+            securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']],
+        )
+
+        result = finalize_sell_lots(_enrich_multi(portfolio, sell_price=100.0))
+
+        assert result['totalTax'].sum() == pytest.approx(500.0 * TAX_RATE / 100)
+
+    def test_target_net_counts_on_the_netted_tax(self) -> None:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 1500.0, 10.0), _buy(datetime(2021, 1, 1), 500.0, 10.0)])
+
+        result = finalize_sell_lots(MinTaxStrategy(1500.0).select_lots(_enrich(portfolio, sell_price=100.0)))
+
+        assert result['netProceeds'].sum() == pytest.approx(1500.0, abs=0.01)
+
+    def test_maximum_target_net_is_reachable_with_netted_tax(self) -> None:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 1500.0, 10.0), _buy(datetime(2021, 1, 1), 500.0, 10.0)])
+
+        result = finalize_sell_lots(MinTaxStrategy(2000.0).select_lots(_enrich(portfolio, sell_price=100.0)))
+
+        assert result['shares'].sum() == pytest.approx(20.0)
+
+    def test_allocation_preserving_target_net_counts_on_the_netted_tax(self) -> None:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 1500.0, 10.0), _buy(datetime(2021, 1, 1), 500.0, 10.0)])
+
+        result = finalize_sell_lots(AllocationPreservingStrategy(1800.0).select_lots(_enrich(portfolio, sell_price=100.0)))
+
+        assert result['netProceeds'].sum() == pytest.approx(1800.0, abs=0.01)

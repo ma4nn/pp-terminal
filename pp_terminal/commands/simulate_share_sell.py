@@ -175,8 +175,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
 
     category_by_security = _resolve_categories(portfolio, taxonomy, holdings) if taxonomy else None
     strategy = _build_strategy(shares, target_net, target_gross, category_by_security, min_amount)
-    if strategy is not None:
-        result = finalize_sell_lots(strategy.select_lots(result), tax_rate)
+    result = finalize_sell_lots(strategy.select_lots(result) if strategy is not None else result)
     if isinstance(strategy, AllocationPreservingStrategy) and strategy.excluded_groups:
         log.warning(
             "Asset classes whose entire sale would fall below the %.2f minimum order were left unsold: %s",
@@ -276,9 +275,10 @@ def _sell_introduction(  # pylint: disable=too-many-arguments,too-many-positiona
         selection = f'Sells [bold]every share you hold[/bold]{scope} at {price_clause}, realizing all FIFO lots in full.'
 
     return (
-        f'{selection} Each lot is taxed at {tax_rate:g}% on its taxable gain over the [bold]FIFO cost basis[/bold], '
-        'crediting any Vorabpauschale already paid; the Sparerpauschbetrag is '
-        '[bold]not[/bold] applied, so gains are shown fully taxed. [bold]Tax Ratio[/bold] is the share of the gross proceeds '
+        f'{selection} Each order is taxed at {tax_rate:g}% on its taxable gain over the [bold]FIFO cost basis[/bold], '
+        'crediting any Vorabpauschale already paid and netting the losing against the gaining lots of the same security; '
+        'losses are [bold]not[/bold] offset across securities and the Sparerpauschbetrag is [bold]not[/bold] applied, '
+        'so the tax is an upper bound. [bold]Tax Ratio[/bold] is the share of the gross proceeds '
         'that goes to tax, [bold]Net Proceeds[/bold] is what reaches '
         'your account after fees and tax.'
     )

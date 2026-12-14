@@ -23,8 +23,8 @@ import pandas as pd
 from rich.console import Console
 
 from pp_terminal.output.strategy import THEME
-from pp_terminal.domain.schemas import PriceFreshness
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions, format_value, price_freshness_formatter
+from pp_terminal.domain.schemas import Attribute, PriceFreshness
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, attribute_value_formatter, format_value, price_freshness_formatter
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -328,3 +328,15 @@ def test_prices_are_marked_with_their_freshness() -> None:
     assert '●' not in _line_with(out, 'Unpriced')
     assert out.count('●') == 2  # not the shares
     assert re.search(r'10\.00\S* \S*●', _line_with(out, 'Fresh'))  # after the price, so the prices stay aligned
+
+
+def test_date_attributes_are_shown_without_time() -> None:
+    df = pd.DataFrame({'name': ['Tagesgeld', 'Depot'], 'Gültig Bis': [pd.Timestamp('2025-12-31'), pd.NaT]}, index=['a', 'b'])
+    formatter = attribute_value_formatter({'u': Attribute(uuid='u', name='Gültig Bis', converter='name.abuchen.portfolio.model.AttributeType$DateConverter')})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '2025-12-31' in _line_with(out, 'Tagesgeld')
+    assert '00:00' not in out

@@ -76,6 +76,8 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
         converter = attribute_types[column_name]
         if 'Percent' in converter and isinstance(value, float):
             return format_percent(value)
+        if 'DateConverter' in converter and isinstance(value, pd.Timestamp):
+            return str(value.strftime('%Y-%m-%d'))
 
     if isinstance(value, Money):
         formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)

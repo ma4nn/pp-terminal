@@ -19,6 +19,7 @@
 
 from abc import abstractmethod, ABC
 from dataclasses import replace
+from datetime import datetime, time
 from enum import Enum
 from typing import Any
 
@@ -157,4 +158,14 @@ class JsonOutputStrategy(OutputStrategy):
 
         if options.show_index:
             df = df.reset_index()
-        return (df.to_json(orient='records'), )
+        return (df.apply(iso_dates).to_json(orient='records'), )
+
+
+def iso_dates(column: pd.Series) -> pd.Series:
+    """Dates as Portfolio Performance stores them: a plain date if no value of the column has a time, ISO 8601 otherwise."""
+    is_datetime = column.map(lambda value: isinstance(value, datetime) and pd.notna(value))
+    if not is_datetime.any():
+        return column
+
+    date_only = all(value.time() == time() for value in column[is_datetime])
+    return column.astype(object).where(~is_datetime, column[is_datetime].map(lambda value: value.strftime('%Y-%m-%d') if date_only else value.isoformat()))

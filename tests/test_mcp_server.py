@@ -10,6 +10,7 @@
 """
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -71,3 +72,12 @@ def test_query_cash_flows_is_offered_to_the_model(mcp: FastMCP) -> None:
 
     assert 'query_cash_flows' in tools
     assert set(tools['query_cash_flows'].inputSchema['properties']) == {'date', 'account_id', 'include_transfers'}
+
+
+def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
+    mcp = create_mcp_server(Path(__file__).parent / 'fixtures' / 'kommer_modified.ids.xml', empty_config())
+    contents = asyncio.run(mcp.read_resource('portfolio://accounts'))
+
+    accounts = json.loads(next(iter(contents)).content)
+
+    assert {account['name']: account.get('Gültig Bis') for account in accounts}['Tagesgeld'] == '2025-12-31'

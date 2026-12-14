@@ -38,7 +38,7 @@ class OutputFormat(str, Enum):
     EXCEL = 'excel'
 
 
-AMBER = '#fb8b1e'
+AMBER = 'dark_orange'
 BOLD_AMBER = f'bold {AMBER}'
 RED = 'red'
 YELLOW = 'yellow'
@@ -49,7 +49,7 @@ THEME = Theme({
     'table.footer': BOLD_AMBER,
     'negative': RED,
     'positive': 'green',
-    'tag.hint': 'bold black on #5f87ff',
+    'tag.hint': 'bold black on cornflower_blue',
     'tag.warning': f'bold black on {YELLOW}',
     'tag.error': f'bold black on {RED}',
     'message.warning': YELLOW,

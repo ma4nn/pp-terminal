@@ -75,9 +75,9 @@ def test_query_cash_flows_is_offered_to_the_model(mcp: FastMCP) -> None:
 
 
 def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
-    mcp = create_mcp_server(Path(__file__).parent / 'fixtures' / 'kommer_modified.ids.xml', empty_config())
+    mcp = create_mcp_server(Path(__file__).parent / 'fixtures' / 'account_attribute.ids.xml', empty_config())
     contents = asyncio.run(mcp.read_resource('portfolio://accounts'))
 
     accounts = json.loads(next(iter(contents)).content)
 
-    assert {account['name']: account.get('Gültig Bis') for account in accounts}['Tagesgeld'] == '2025-12-31'
+    assert {account['name']: account.get('Gültig Bis') for account in accounts}['Girokonto'] == '2025-12-31'

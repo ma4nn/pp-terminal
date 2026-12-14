@@ -191,10 +191,15 @@ def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSe
     return _apply_tax(df)
 
 
+def signed_taxable_gain(df: pd.DataFrame) -> pd.Series:
+    """Taxable gain of each lot before netting, negative for a lot realizing a loss."""
+    return (df['capitalGain'] - df['deemedIncome']) * (1 - df['exemptRate'] / 100)
+
+
 def _net_taxable_gain_per_order(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
     """The bank taxes the gain of a whole sale order, so losing lots offset the gaining lots of the same security
     and account; the order's taxable gain is attributed to its gaining lots in proportion to their gains."""
-    lot_gain = (df['capitalGain'] - df['deemedIncome']) * (1 - df['exemptRate'] / 100)
+    lot_gain = signed_taxable_gain(df)
     order = _order_keys(df)
     order_gain = lot_gain.groupby(order).transform('sum').clip(lower=0)
     gaining = lot_gain.clip(lower=0)

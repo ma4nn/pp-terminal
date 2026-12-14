@@ -289,7 +289,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
 
         Each row is one purchase lot (FIFO order) showing: securityName, isin, account, purchase date, shares,
         currency, purchasePrice, costBasis, fees, salePrice, grossProceeds, capitalGain,
-        deemedIncome (Vorabpauschale), taxableGain, totalTax, taxRatio (totalTax / grossProceeds), netProceeds.
+        deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds.
 
         Args:
             security: ISIN (e.g. 'IE00B4L5Y983') or securityId UUID to filter (defaults to all)
@@ -399,7 +400,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         (avoids dust trades); the remaining classes still reach the full target.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
-        capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax, taxRatio (totalTax / grossProceeds), netProceeds.
+        capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds.
         With a taxonomy each row also carries assetClass and classShare (the class's share of total gross proceeds).
 
         Args:
@@ -445,7 +447,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         whose gross sale would fall below it (avoids dust trades); the remaining classes still reach the full target.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
-        capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax, taxRatio (totalTax / grossProceeds), netProceeds.
+        capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds.
         With a taxonomy each row also carries assetClass and classShare (the class's share of total gross proceeds).
 
         Args:

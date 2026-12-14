@@ -29,7 +29,7 @@ from pandera.typing import DataFrame
 from pydantic import Field
 
 from pp_terminal.data.filters import filter_by_security, filter_by_account
-from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots
+from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, signed_taxable_gain
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.sell_strategy import (
     SellStrategy, FixedSharesStrategy, MinTaxStrategy, TargetGrossStrategy, AllocationPreservingStrategy
@@ -37,7 +37,7 @@ from pp_terminal.domain.sell_strategy import (
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import footer, format_percent
+from pp_terminal.utils.helper import footer, format_percent, format_money
 from pp_terminal.utils.options import tax_rate_callback
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
@@ -57,7 +57,7 @@ class ShareSellConfig(ConfigModel):
 
 _RESULT_COLUMNS = ['securityName', 'isin', 'account', 'date', 'shares', 'currency', 'purchasePrice', 'costBasis',
                    'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                   'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
+                   'exemptRate', 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 _PLAN_GROUP = ['securityName', 'isin', 'account', 'currency']
 _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
@@ -94,6 +94,30 @@ def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
     plan['purchasePrice'] = plan['weightedCost'] / plan['shares']
     plan['taxRatio'] = tax_ratio(plan)
     return plan.reset_index()[columns]
+
+
+def unoffset_losses(lots: pd.DataFrame, tax_rate: Percent) -> pd.DataFrame:
+    """Per currency, the losses of the orders that realize a loss overall, which the simulation does not offset
+    against the gains of other securities, and the tax the bank's loss pot could save at most by offsetting them."""
+    order = [lots['currency'], lots['account'], lots['isin'], lots['securityName']]
+    orders = pd.DataFrame({
+        'loss': lots['deemedIncome'] - lots['capitalGain'],
+        'taxableLoss': -signed_taxable_gain(lots),
+    }).groupby(order, dropna=False).sum()
+    losing = orders[orders['taxableLoss'] > 0].groupby(level=0).sum()
+    taxes = lots.groupby('currency')['totalTax'].sum().reindex(losing.index, fill_value=0.0)
+    result = pd.DataFrame({'loss': losing['loss'], 'taxSaving': (losing['taxableLoss'] * tax_rate / 100).clip(upper=taxes)})
+    return result[result['taxSaving'] > 0.005]
+
+
+def _loss_offset_hint(lots: pd.DataFrame, tax_rate: Percent) -> str | None:
+    losses = unoffset_losses(lots, tax_rate)
+    if losses.empty:
+        return None
+    parts = [f'{format_money(row.loss, str(currency))} (up to {format_money(row.taxSaving, str(currency))} less tax)'
+             for currency, row in losses.iterrows()]
+    return (f'Losses of {", ".join(parts)} are not offset against the gains of other securities, '
+            "as your bank's loss pot would do (stock losses only against stock gains).")
 
 
 def get_today() -> datetime:
@@ -337,6 +361,8 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount, tax_rate
     )))
 
+    loss_offset_hint = _loss_offset_hint(result, tax_rate)
+
     if summary:
         result = summarize_sell_plan(result)
         lead = ['assetClass'] if 'assetClass' in result.columns else []
@@ -347,11 +373,13 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
     console.print(*output.result_table(
         result,
-        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate',),
+        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate', 'exemptRate'),
                      value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
                      non_summable_columns=('classShare',), ratio_columns={'taxRatio': _TAX_RATIO})
     ))
 
+    if loss_offset_hint:
+        console.print(output.hint(loss_offset_hint))
     console.print(output.warning('Multi-currency totals are not meaningful.'))
     console.print(output.text(footer()), style="dim")
 

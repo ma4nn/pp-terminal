@@ -27,7 +27,7 @@ import pytest
 
 from pp_terminal.utils.config import empty_config
 from pp_terminal.commands.simulate_share_sell import (
-    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options
+    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options, unoffset_losses
 )
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.exceptions import InputError
@@ -309,3 +309,35 @@ def test_multi_category_warning_only_covers_held_securities(warning_log: pytest.
     assert 'ETF A' in warning_log.text            # held multi-category security is warned
     assert 'ETF D' not in warning_log.text        # unheld multi-category security is not
     assert 'not classified' not in warning_log.text  # every held security is classified here
+
+
+def _order(name: str, capital_gain: float, total_tax: float, currency: str = 'EUR') -> dict[str, Any]:
+    return {'securityName': name, 'isin': name, 'account': 'Depot', 'currency': currency, 'capitalGain': capital_gain,
+            'deemedIncome': 0.0, 'exemptRate': 30.0, 'totalTax': total_tax}
+
+
+def test_unoffset_losses_bound_the_tax_saving_of_the_loss_pot() -> None:
+    lots = pd.DataFrame([_order('Winner', 1000.0, 184.63), _order('Loser', -200.0, 0.0)])
+
+    losses = unoffset_losses(lots, 26.375)
+
+    assert losses.loc['EUR', 'loss'] == pytest.approx(200.0)
+    assert losses.loc['EUR', 'taxSaving'] == pytest.approx(200.0 * 0.7 * 0.26375)
+
+
+def test_unoffset_losses_cannot_save_more_tax_than_the_sale_incurs() -> None:
+    lots = pd.DataFrame([_order('Winner', 100.0, 18.46), _order('Loser', -2000.0, 0.0)])
+
+    assert unoffset_losses(lots, 26.375).loc['EUR', 'taxSaving'] == pytest.approx(18.46)
+
+
+def test_unoffset_losses_ignore_losses_offset_within_the_order() -> None:
+    lots = pd.DataFrame([_order('Mixed', 1000.0, 147.70), _order('Mixed', -200.0, 0.0)])
+
+    assert unoffset_losses(lots, 26.375).empty
+
+
+def test_unoffset_losses_are_kept_apart_per_currency() -> None:
+    lots = pd.DataFrame([_order('Winner', 1000.0, 184.63), _order('US Loser', -200.0, 0.0, 'USD')])
+
+    assert unoffset_losses(lots, 26.375).empty  # the dollar loss has no dollar gain to offset

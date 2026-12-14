@@ -314,8 +314,9 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
         """One entry per order (accountId, securityId): its gross capacity, blended tax priority and FIFO lots."""
         keys: list[tuple[tuple[str, str], float, float, list[int]]] = []
         for key, sub in group.groupby(['accountId', 'securityId'], sort=False):
-            net = sub['netProceeds'].sum()
-            priority = sub['totalTax'].sum() / net if net > 0 else float('inf')
+            sold = finalize_sell_lots(sub)  # losing lots offset the gaining lots of the order
+            net = sold['netProceeds'].sum()
+            priority = sold['totalTax'].sum() / net if net > 0 else float('inf')
             fifo_idx = list(sub.sort_values('date').index)
             keys.append((cast(tuple[str, str], key), sub['grossProceeds'].sum(), priority, fifo_idx))
         keys.sort(key=lambda item: (item[2], -item[1]))

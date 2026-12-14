@@ -30,7 +30,7 @@ from pydantic import Field
 
 from pp_terminal.data.filters import filter_by_security, filter_by_account
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, signed_taxable_gain
-from pp_terminal.data.tax import load_prepaid_tax_data
+from pp_terminal.data.tax import load_prepaid_tax_data, get_exempt_rate_per_security
 from pp_terminal.domain.sell_strategy import (
     SellStrategy, FixedSharesStrategy, MinTaxStrategy, TargetGrossStrategy, AllocationPreservingStrategy
 )
@@ -57,7 +57,7 @@ class ShareSellConfig(ConfigModel):
 
 _RESULT_COLUMNS = ['securityName', 'isin', 'account', 'date', 'shares', 'currency', 'purchasePrice', 'costBasis',
                    'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                   'exemptRate', 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
+                   'exemptRate', 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds', 'accountId', 'securityId']
 
 _PLAN_GROUP = ['securityName', 'isin', 'account', 'currency']
 _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
@@ -99,7 +99,7 @@ def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
 def unoffset_losses(lots: pd.DataFrame, tax_rate: Percent) -> pd.DataFrame:
     """Per currency, the losses of the orders that realize a loss overall, which the simulation does not offset
     against the gains of other securities, and the tax the bank's loss pot could save at most by offsetting them."""
-    order = [lots['currency'], lots['account'], lots['isin'], lots['securityName']]
+    order = [lots['currency'], lots['accountId'], lots['securityId']]
     orders = pd.DataFrame({
         'loss': lots['deemedIncome'] - lots['capitalGain'],
         'taxableLoss': -signed_taxable_gain(lots),
@@ -183,9 +183,9 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     if missing_prices:
         raise InputError(f"No price data for: {', '.join(missing_prices)}")
 
-    exempt_rate = Percent(config.tax.exemption_rate)
+    exempt_rates = get_exempt_rate_per_security(portfolio, Percent(config.tax.exemption_rate), config.tax.exemption_rate_attribute)
     result = enrich_fifo_lots_per_security(all_transactions, {
-        sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, exempt_rate, tax_csv_data)
+        sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, Percent(exempt_rates[sec_id]), tax_csv_data)
         for sec_id in security_ids
     })
     if result.empty:
@@ -373,7 +373,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
     console.print(*output.result_table(
         result,
-        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate', 'exemptRate'),
+        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate', 'exemptRate', 'accountId', 'securityId'),
                      value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
                      non_summable_columns=('classShare',), ratio_columns={'taxRatio': _TAX_RATIO})
     ))

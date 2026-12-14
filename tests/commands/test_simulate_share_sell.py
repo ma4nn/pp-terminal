@@ -25,7 +25,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from pp_terminal.utils.config import empty_config
+from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.commands.simulate_share_sell import (
     prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options, unoffset_losses
 )
@@ -287,6 +287,21 @@ def test_tax_ratio_is_tax_share_of_gross_proceeds(portfolio_with_purchases: Port
     assert (result['taxRatio'] > 0).any()
 
 
+@pytest.mark.parametrize('attribute, exempt_rate', [(0.15, 15.0), (None, 30.0)])
+def test_exempt_rate_is_taken_from_the_security_attribute(
+        portfolio_with_purchases: Portfolio, attribute: float | None, exempt_rate: float
+) -> None:
+    attribute_id = '2baac2d0-459b-4b41-a0ef-d7dad0866892'
+    priced = _priced_portfolio(portfolio_with_purchases)
+    portfolio = Portfolio(accounts=priced.securities_accounts, transactions=priced.securities_account_transactions,
+                          securities=priced.securities.assign(**{attribute_id: [attribute]}), prices=priced.prices)
+    config = load_config({'tax': {'exemption-rate': 30.0, 'exemption-rate-attribute': attribute_id}})
+
+    result = prepare_share_sell_df(portfolio, config, datetime(2025, 1, 1), 26.375)
+
+    assert set(result['exemptRate']) == {exempt_rate}
+
+
 def test_sale_at_a_given_price_has_no_date(portfolio_with_purchases: Portfolio) -> None:
     result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375, security_id='sec-1', price=210.0)
 
@@ -311,8 +326,8 @@ def test_multi_category_warning_only_covers_held_securities(warning_log: pytest.
     assert 'not classified' not in warning_log.text  # every held security is classified here
 
 
-def _order(name: str, capital_gain: float, total_tax: float, currency: str = 'EUR') -> dict[str, Any]:
-    return {'securityName': name, 'isin': name, 'account': 'Depot', 'currency': currency, 'capitalGain': capital_gain,
+def _order(name: str, capital_gain: float, total_tax: float, currency: str = 'EUR', account_id: str = 'acc-1') -> dict[str, Any]:
+    return {'securityId': name, 'accountId': account_id, 'currency': currency, 'capitalGain': capital_gain,
             'deemedIncome': 0.0, 'exemptRate': 30.0, 'totalTax': total_tax}
 
 
@@ -341,3 +356,9 @@ def test_unoffset_losses_are_kept_apart_per_currency() -> None:
     lots = pd.DataFrame([_order('Winner', 1000.0, 184.63), _order('US Loser', -200.0, 0.0, 'USD')])
 
     assert unoffset_losses(lots, 26.375).empty  # the dollar loss has no dollar gain to offset
+
+
+def test_unoffset_losses_keep_the_orders_of_different_accounts_apart() -> None:
+    lots = pd.DataFrame([_order('Same', 600.0, 110.78, account_id='acc-1'), _order('Same', -500.0, 0.0, account_id='acc-2')])
+
+    assert unoffset_losses(lots, 26.375).loc['EUR', 'loss'] == pytest.approx(500.0)

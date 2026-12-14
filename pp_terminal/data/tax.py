@@ -35,6 +35,20 @@ console = Console()
 log = logging.getLogger(__name__)
 
 
+def get_exempt_rate_per_security(
+    portfolio: Portfolio,
+    default_exempt_rate_percent: Percent,
+    exempt_rate_attr_uuid: str | None = None
+) -> pd.Series:
+    """Exempt rate (Teilfreistellung) in percent per security: its attribute if set, the default otherwise."""
+    default = pd.Series(float(default_exempt_rate_percent), index=portfolio.securities.index, name='exemptRate')
+    if not exempt_rate_attr_uuid or exempt_rate_attr_uuid not in portfolio.securities.columns:
+        return default
+
+    # the attribute holds a fraction, rounded to drop the binary noise of its conversion to percent
+    return (portfolio.securities[exempt_rate_attr_uuid].astype(float) * 100).round(6).fillna(default).rename('exemptRate')
+
+
 def get_exempt_multiplier_per_security(
     portfolio: Portfolio,
     default_exempt_rate_percent: Percent,
@@ -49,21 +63,7 @@ def get_exempt_multiplier_per_security(
     if portfolio.securities.empty:
         return pd.Series(dtype=float)
 
-    if exempt_rate_attr_uuid and exempt_rate_attr_uuid in portfolio.securities.columns:
-        exempt_multiplier = (
-            1 - portfolio.securities[[exempt_rate_attr_uuid]]
-            .astype(float)
-            .fillna(default_exempt_rate_percent / 100)
-        )
-        exempt_multiplier.columns = ['multiplier']
-        return exempt_multiplier['multiplier']
-
-    default_multiplier = 1 - default_exempt_rate_percent / 100
-    return pd.Series(
-        default_multiplier,
-        index=portfolio.securities.index,
-        name='multiplier'
-    )
+    return (1 - get_exempt_rate_per_security(portfolio, default_exempt_rate_percent, exempt_rate_attr_uuid) / 100).rename('multiplier')
 
 
 def load_prepaid_tax_data_from_csv(

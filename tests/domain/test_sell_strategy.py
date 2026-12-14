@@ -798,3 +798,17 @@ class TestOrderNetting:
         result = finalize_sell_lots(AllocationPreservingStrategy(1800.0).select_lots(_enrich(portfolio, sell_price=100.0)))
 
         assert result['netProceeds'].sum() == pytest.approx(1800.0, abs=0.01)
+
+    def test_floor_ranks_orders_by_their_netted_tax(self) -> None:
+        portfolio = _make_portfolio(
+            [_buy(datetime(2020, 1, 1), 1000.0, 20.0, 'sec-1'), _buy(datetime(2021, 1, 1), 1900.0, 10.0, 'sec-1'),
+             _buy(datetime(2020, 1, 1), 700.0, 10.0, 'sec-2')],
+            securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']],
+        )
+        strategy = AllocationPreservingStrategy(category_by_security={'sec-1': 'Equity', 'sec-2': 'Equity'},
+                                                min_amount=100.0, target_gross=500.0)
+
+        result = strategy.select_lots(_enrich_multi(portfolio, sell_price=100.0))
+
+        # sec-1 realizes +1000 and -900, so its netted tax undercuts the +300 of sec-2
+        assert result.reset_index()['securityId'].unique().tolist() == ['sec-1']

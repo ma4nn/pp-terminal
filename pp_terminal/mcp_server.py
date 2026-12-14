@@ -34,7 +34,7 @@ from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_
 from pp_terminal.commands.view_prices import prepare_prices_df, resolve_security
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
-from pp_terminal.data.filters import clean_for_display
+from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType
@@ -55,6 +55,7 @@ Workflow:
 
 Tool selection guide:
 - "Show my holdings" / "What securities do I have?" → query_securities
+- "Show my holdings per account quickly" → query_holdings
 - "Show my accounts" / "What is my cash balance?" → query_accounts
 - "How much have I deposited?" / "What are my net contributions?" → query_cash_flows
 - "What taxonomies exist?" / "Show asset allocation categories" → portfolio://taxonomies resource
@@ -93,6 +94,58 @@ def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
         {k: v for k, v in record.items() if not _is_empty(v)}
         for record in records
     ]
+
+
+def prepare_holdings_df(
+    portfolio: Portfolio,
+    include_inactive: bool = False,
+    in_stock_only: bool = False,
+) -> pd.DataFrame:
+    snapshot = PortfolioSnapshot(portfolio)
+    securities = portfolio.securities.reset_index()
+    if not include_inactive and 'isRetired' in securities.columns:
+        securities = securities[~securities['isRetired']]
+
+    accounts = portfolio.securities_accounts.reset_index()
+    if not include_inactive and 'isRetired' in accounts.columns:
+        accounts = accounts[~accounts['isRetired']]
+
+    account_names = accounts.set_index('accountId')['name'].rename('accountName')
+    prices_df = snapshot.prices
+    if not prices_df.empty:
+        latest = prices_df.groupby('securityId').head(1).reset_index('date')[['date', 'price']].rename(columns={'price': 'latestPrice', 'date': 'latestDate'})
+        latest['latestDate'] = latest['latestDate'].dt.strftime('%Y-%m-%d')
+    else:
+        latest = pd.DataFrame(columns=['latestDate', 'latestPrice'], index=pd.Index([], name='securityId'))
+
+    shares = snapshot.shares
+    if not shares.empty:
+        holdings = shares.reset_index().rename(columns={'currency': 'holdingCurrency'})
+        if not include_inactive:
+            holdings = holdings[holdings['accountId'].isin(accounts['accountId'])]
+        holdings['accountName'] = holdings['accountId'].map(account_names)
+        holdings = holdings.merge(securities, on='securityId', how='inner')
+    else:
+        holdings = pd.DataFrame(columns=['accountId', 'securityId', 'holdingCurrency', 'shares', 'accountName', *securities.columns.difference(['securityId'])])
+
+    if not in_stock_only:
+        held_ids = set(holdings['securityId']) if not holdings.empty else set()
+        zero_secs = securities[~securities['securityId'].isin(held_ids)].copy()
+        if not zero_secs.empty:
+            zero_secs['shares'] = 0.0
+            zero_secs['accountId'] = None
+            zero_secs['accountName'] = None
+            zero_secs['holdingCurrency'] = zero_secs['currency']
+            holdings = pd.concat([holdings, zero_secs], ignore_index=True) if not holdings.empty else zero_secs
+
+    if holdings.empty:
+        return pd.DataFrame(columns=['accountId', 'accountName', 'securityId', 'name', 'isin', 'wkn', 'currency', 'shares', 'latestPrice', 'latestDate'])
+
+    holdings = holdings.merge(latest, on='securityId', how='left')
+    holdings['currency'] = holdings['holdingCurrency'].fillna(holdings['currency'])
+    holdings = holdings.drop(columns=['holdingCurrency'])
+    holdings = holdings.pipe(pivot_taxonomy_columns, portfolio.taxonomy_assignments, 'securityId', 'security')
+    return holdings.pipe(clean_for_display, portfolio.security_attributes)
 
 
 def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: disable=too-many-locals,too-many-statements
@@ -158,6 +211,25 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         by_date = datetime.fromisoformat(date) if date else datetime.now()
         df = prepare_securities_df(portfolio, config, output, by_date, include_inactive, in_stock_only)
+        return _clean_records(df)
+
+    @mcp.tool()
+    def query_holdings(
+        include_inactive: bool = False,
+        in_stock_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        """List current holdings per securities account and latest price without slow tax/cost-basis loops.
+
+        Each row represents one security in one securities account (or a zero-share watchlist security
+        when in_stock_only is false), including accountId, accountName, securityId, name, isin, wkn,
+        currency, shares, latestPrice, latestDate, and assigned taxonomy columns.
+
+        Args:
+            include_inactive: If true, also include retired securities and accounts
+            in_stock_only: If true, only return holdings with shares > 0
+        """
+        portfolio = _ensure_fresh_portfolio()
+        df = prepare_holdings_df(portfolio, include_inactive, in_stock_only)
         return _clean_records(df)
 
     @mcp.tool()

@@ -134,3 +134,20 @@ def test_query_security_prices_is_offered_to_the_model(mcp: FastMCP) -> None:
 
     assert 'query_security_prices' in tools
     assert set(tools['query_security_prices'].inputSchema['properties']) == {'security', 'from_date', 'to_date', 'limit'}
+
+
+def test_query_holdings_returns_per_account_holdings_and_watchlist(mcp: FastMCP) -> None:
+    all_rows = _call(mcp, 'query_holdings', {'in_stock_only': False})
+    in_stock = _call(mcp, 'query_holdings', {'in_stock_only': True})
+
+    assert len(in_stock) > 0
+    assert len(all_rows) > len(in_stock)
+    assert all(row['shares'] > 0 and row.get('accountName') for row in in_stock)
+    assert any(row.get('isin') == 'IE00B1YZSC51' and row.get('latestDate') == '2025-01-20' for row in in_stock)
+
+
+def test_query_holdings_is_offered_to_the_model(mcp: FastMCP) -> None:
+    tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+    assert 'query_holdings' in tools
+    assert set(tools['query_holdings'].inputSchema['properties']) == {'include_inactive', 'in_stock_only'}

@@ -34,7 +34,8 @@ TITLE = 'pp-terminal - Your Analytic Companion for Portfolio Performance'
 
 # commands run against the anonymized fixture portfolio with a fixed date, so the images are reproducible
 SCREENSHOTS: dict[str, list[str]] = {
-    'sample_share_sell.svg': ['simulate', 'share-sell', '--date', '2025-12-31', '--target-net', '7000'],
+    'sample_share_sell.svg': ['simulate', 'share-sell', '--date', '2024-12-31', '--target-net', '12000', '--summary'],
+    'sample_vorabpauschale.svg': ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--allowance', '0'],
 }
 
 TERMINAL_THEME = TerminalTheme(

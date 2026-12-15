@@ -28,8 +28,11 @@ and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(D
 > I am not a tax consultant. All results of this application are just a non-binding indication and without guarantee.
 > They may deviate from the actual values.
 
-For example, _pp-terminal_ includes a CLI command to find out which shares to sell to receive a certain amount after taxes:
+For example, _pp-terminal_ lets you find out which shares to sell to receive a certain amount after taxes:
 ![Share sell simulation in pp-terminal](docs/sample_share_sell.svg)
+
+Or to calculate the Vorabpauschale (preliminary taxes) for Germany:
+![Vorabpauschale command in pp-terminal](docs/sample_vorabpauschale.svg)
 
 > [!TIP]
 > Using MoneyMoney for managing your finances? Check out how to [export Sankey Charts](https://github.com/ma4nn/moneymoney-sankey).

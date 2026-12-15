@@ -32,6 +32,7 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Percent, Money
+from pp_terminal.data.tax import has_exempt_rate_attribute
 from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, apply_allowance_to_vap
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
 
@@ -79,7 +80,8 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     config = cast(Config, ctx.obj.config)
 
     exempt_rate_uuid = config.tax.exemption_rate_attribute
-    console.print(output.hint('You can define the exempt rate per each security individually by creating a custom security attribute of type "Percent Number" in Portfolio Performance and add it to pp-terminal configuration file.'))
+    if not has_exempt_rate_attribute(portfolio, exempt_rate_uuid):
+        console.print(output.hint('You can define the exempt rate per each security individually by creating a custom security attribute of type "Percent Number" in Portfolio Performance and add it to pp-terminal configuration file.'))
 
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(year.year, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(year.year, 12, 31))

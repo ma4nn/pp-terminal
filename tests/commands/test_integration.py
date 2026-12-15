@@ -88,6 +88,19 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
     assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
 
 
+@pytest.mark.parametrize('config, hinted', [(('--config', 'kommer.toml'), False), ((), True)])
+def test_vap_hints_at_the_exempt_rate_attribute_only_without_one(request: TopRequest, monkeypatch: pytest.MonkeyPatch, config: tuple[str, ...], hinted: bool) -> None:
+    monkeypatch.chdir(request.path.parent.parent / 'fixtures')
+
+    result = CliRunner().invoke(app, [
+        '--file', 'kommer.ids.xml', *config, '--output', 'table', '--no-cache',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('custom security attribute' in result.output) is hinted
+
+
 def test_share_sell_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'

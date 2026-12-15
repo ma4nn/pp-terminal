@@ -105,3 +105,43 @@ def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
     accounts = json.loads(next(iter(contents)).content)
 
     assert {account['name']: account.get('Gültig Bis') for account in accounts}['Girokonto'] == '2025-12-31'
+
+
+_MINIMAL_TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
+    'query_securities': {},
+    'query_accounts': {},
+    'query_cash_flows': {},
+    'query_fifo_lots': {'security': 'DE0007100000'},
+    'simulate_vap': {'year': 2024},
+    'simulate_sell_all': {},
+    'simulate_sell_shares': {'security': 'DE0007100000', 'shares': 1},
+    'simulate_sell_target_net': {'target_net': 1000},
+    'simulate_sell_target_gross': {'target_gross': 1000},
+}
+
+
+def test_every_offered_tool_is_smoke_tested(mcp: MCPServer) -> None:
+    assert {tool.name for tool in asyncio.run(mcp.list_tools())} == set(_MINIMAL_TOOL_ARGUMENTS)
+
+
+@pytest.mark.parametrize('tool', _MINIMAL_TOOL_ARGUMENTS)
+def test_tool_returns_records_to_the_client(mcp: MCPServer, tool: str) -> None:
+    records = _call(mcp, tool, _MINIMAL_TOOL_ARGUMENTS[tool])
+
+    assert records
+    assert all(isinstance(record, dict) for record in records)
+
+
+@pytest.mark.parametrize('uri', ['portfolio://accounts', 'portfolio://securities', 'portfolio://taxonomies'])
+def test_resource_returns_json_records(mcp: MCPServer, uri: str) -> None:
+    contents = list(cast(Iterable[ReadResourceContents], asyncio.run(mcp.read_resource(uri))))
+
+    assert contents[0].mime_type == 'application/json'
+    assert json.loads(contents[0].content)
+
+
+@pytest.mark.parametrize('security', ['15b10f6f-15a9-4129-83cb-a99dc43d9fa7', 'DE0007100000', '710000'])
+def test_security_is_found_by_id_isin_or_wkn(mcp: MCPServer, security: str) -> None:
+    lots = _call(mcp, 'query_fifo_lots', {'security': security})
+
+    assert {lot['securityId'] for lot in lots} == {'15b10f6f-15a9-4129-83cb-a99dc43d9fa7'}

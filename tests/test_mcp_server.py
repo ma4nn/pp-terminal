@@ -10,31 +10,33 @@
 """
 
 import asyncio
+import shutil
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from _pytest.fixtures import TopRequest
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
+from mcp_types import CallToolResult
 
 from pp_terminal.mcp_server import create_mcp_server
 from pp_terminal.utils.config import empty_config
 
 
 @pytest.fixture(name='mcp')
-def provide_mcp_server(request: TopRequest) -> FastMCP:
+def provide_mcp_server(request: TopRequest) -> MCPServer:
     xml_file = Path(request.path.parent / 'fixtures' / 'kommer.ids.xml')
     return create_mcp_server(xml_file, empty_config())
 
 
-def _call(mcp: FastMCP, tool: str, arguments: dict[str, Any] | None = None) -> Any:
+def _call(mcp: MCPServer, tool: str, arguments: dict[str, Any] | None = None) -> Any:
     """Invokes a tool the way a client does and returns its structured result."""
-    _, structured = cast(tuple[Any, dict[str, Any]], asyncio.run(mcp.call_tool(tool, arguments or {})))
-    return structured['result']
+    result = cast(CallToolResult, asyncio.run(mcp.call_tool(tool, arguments or {})))
+    return result.structured_content['result']
 
 
-def test_query_cash_flows_reports_every_currency(mcp: FastMCP) -> None:
+def test_query_cash_flows_reports_every_currency(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_cash_flows') == [
         {'currency': 'EUR', 'totalDeposits': 11500.0, 'totalWithdrawals': 0.0, 'netContributions': 11500.0, 'transactionCount': 3},
         {'currency': 'GBP', 'totalDeposits': 2000.0, 'totalWithdrawals': 0.0, 'netContributions': 2000.0, 'transactionCount': 1},
@@ -42,32 +44,52 @@ def test_query_cash_flows_reports_every_currency(mcp: FastMCP) -> None:
     ]
 
 
-def test_query_cash_flows_honours_the_date_argument(mcp: FastMCP) -> None:
+def test_query_cash_flows_honours_the_date_argument(mcp: MCPServer) -> None:
     """The two 2019 deposits count, the later ones do not."""
     assert _call(mcp, 'query_cash_flows', {'date': '2020-01-01'}) == [
         {'currency': 'EUR', 'totalDeposits': 10500.0, 'totalWithdrawals': 0.0, 'netContributions': 10500.0, 'transactionCount': 2},
     ]
 
 
-def test_query_cash_flows_restricts_to_an_account_given_by_name(mcp: FastMCP) -> None:
+def test_query_cash_flows_restricts_to_an_account_given_by_name(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_cash_flows', {'account_id': 'Tagesgeld'}) == [
         {'currency': 'EUR', 'totalDeposits': 500.0, 'totalWithdrawals': 0.0, 'netContributions': 500.0, 'transactionCount': 1},
     ]
 
 
-def test_query_cash_flows_restricts_to_an_account_given_by_id(mcp: FastMCP) -> None:
+def test_query_cash_flows_restricts_to_an_account_given_by_id(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_cash_flows', {'account_id': 'ea9414e0-1787-46c0-92b3-8e2370eb892e'}) == [
         {'currency': 'EUR', 'totalDeposits': 500.0, 'totalWithdrawals': 0.0, 'netContributions': 500.0, 'transactionCount': 1},
     ]
 
 
-def test_query_cash_flows_reports_an_unknown_account_instead_of_an_empty_result(mcp: FastMCP) -> None:
+def test_query_cash_flows_reports_an_unknown_account_instead_of_an_empty_result(mcp: MCPServer) -> None:
     with pytest.raises(ToolError, match="Deposit account 'Girokonto' not found"):
         _call(mcp, 'query_cash_flows', {'account_id': 'Girokonto'})
 
 
-def test_query_cash_flows_is_offered_to_the_model(mcp: FastMCP) -> None:
+def test_query_cash_flows_is_offered_to_the_model(mcp: MCPServer) -> None:
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
     assert 'query_cash_flows' in tools
-    assert set(tools['query_cash_flows'].inputSchema['properties']) == {'date', 'account_id', 'include_transfers'}
+    assert set(tools['query_cash_flows'].input_schema['properties']) == {'date', 'account_id', 'include_transfers'}
+
+
+def test_query_cash_flows_reports_an_invalid_date(mcp: MCPServer) -> None:
+    with pytest.raises(ToolError, match="Invalid isoformat string: 'yesterday'"):
+        _call(mcp, 'query_cash_flows', {'date': 'yesterday'})
+
+
+def test_query_accounts_rejects_an_unknown_account_type(mcp: MCPServer) -> None:
+    with pytest.raises(ToolError, match="account_type"):
+        _call(mcp, 'query_accounts', {'account_type': 'deposit'})
+
+
+def test_resource_reports_an_xml_file_that_became_unreadable(request: TopRequest, tmp_path: Path) -> None:
+    xml_file = tmp_path / 'portfolio.xml'
+    shutil.copy(request.path.parent / 'fixtures' / 'kommer.ids.xml', xml_file)
+    mcp = create_mcp_server(xml_file, empty_config())
+    xml_file.write_text('<client>', encoding='utf-8')
+
+    with pytest.raises(ResourceError, match='unable to import'):
+        asyncio.run(mcp.read_resource('portfolio://accounts'))

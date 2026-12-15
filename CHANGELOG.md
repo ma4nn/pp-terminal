@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
 - `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
+- The MCP server requires `mcp` 2.x
 
 ### Fixed
 

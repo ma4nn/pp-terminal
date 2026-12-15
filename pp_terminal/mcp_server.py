@@ -41,8 +41,9 @@ from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns
 from pp_terminal.data.tax import load_prepaid_tax_data
+from pp_terminal.domain.cost_basis import calculate_remaining_lots
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType
+from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
@@ -147,10 +148,59 @@ def prepare_holdings_df(
         return pd.DataFrame(columns=['accountId', 'accountName', 'securityId', 'name', 'isin', 'wkn', 'currency', 'shares', 'latestPrice', 'latestDate'])
 
     holdings = holdings.merge(latest, on='securityId', how='left')
+    if not holdings.empty and not snapshot.securities_account_transactions.empty:
+        lots_df = calculate_remaining_lots(snapshot.securities_account_transactions)
+        if not lots_df.empty:
+            fifo_summary = lots_df.reset_index().groupby(['accountId', 'securityId']).agg(
+                costBasis=('costBasis', 'sum'),
+                oldestPurchaseDate=('date', 'min'),
+            ).reset_index()
+            fifo_summary['oldestPurchaseDate'] = fifo_summary['oldestPurchaseDate'].dt.strftime('%Y-%m-%d')
+            holdings = holdings.merge(fifo_summary, on=['accountId', 'securityId'], how='left')
     holdings['currency'] = holdings['holdingCurrency'].fillna(holdings['currency'])
     holdings = holdings.drop(columns=['holdingCurrency'])
     holdings = holdings.pipe(pivot_taxonomy_columns, portfolio.taxonomy_assignments, 'securityId', 'security')
     return holdings.pipe(clean_for_display, portfolio.security_attributes)
+
+
+_BUY_TYPES = {TransactionType.BUY.name, TransactionType.DELIVERY_INBOUND.name, TransactionType.TRANSFER_IN.name}
+_SELL_TYPES = {TransactionType.SELL.name, TransactionType.DELIVERY_OUTBOUND.name, TransactionType.TRANSFER_OUT.name}
+
+
+def _build_transactions_index(portfolio: Portfolio) -> dict[str, list[dict[str, Any]]]:
+    txns = portfolio.securities_account_transactions
+    if txns.empty:
+        return {}
+    account_names = portfolio.securities_accounts['name'].to_dict() if not portfolio.securities_accounts.empty else {}
+    reset = txns.reset_index().sort_values('date')
+    index: dict[str, list[dict[str, Any]]] = {}
+    for row in reset.to_dict(orient='records'):
+        txn_type = str(row.get('type') or '')
+        if txn_type in _BUY_TYPES:
+            side = 'buy'
+        elif txn_type in _SELL_TYPES:
+            side = 'sell'
+        else:
+            continue
+        sec_id = row.get('securityId')
+        if not sec_id or pd.isna(sec_id):
+            continue
+        shares = float(row.get('shares') or 0.0)
+        if shares <= 0:
+            continue
+        amount = abs(float(row.get('amount') or 0.0))
+        entry: dict[str, Any] = {
+            'date': pd.Timestamp(row['date']).strftime('%Y-%m-%d'),
+            'side': side,
+            'type': txn_type,
+            'shares': round(shares, 8),
+            'price': round(amount / shares, 6),
+        }
+        acc_name = account_names.get(str(row.get('accountId') or ''))
+        if acc_name:
+            entry['account'] = str(acc_name)
+        index.setdefault(str(sec_id), []).append(entry)
+    return index
 
 
 def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: disable=too-many-locals,too-many-statements
@@ -160,6 +210,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         'portfolio': builder.construct(file_path),
         'checksum': checksum(file_path),
         'prices_index': None,
+        'transactions_index': None,
     }
 
     mcp = FastMCP(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
@@ -171,12 +222,18 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             state['portfolio'] = builder.construct(file_path)
             state['checksum'] = current_checksum
             state['prices_index'] = None
+            state['transactions_index'] = None
         return cast(Portfolio, state['portfolio'])
 
     def _get_price_index(portfolio: Portfolio) -> dict[str, pd.DataFrame]:
         if state['prices_index'] is None:
             state['prices_index'] = build_price_index(portfolio)
         return cast(dict[str, pd.DataFrame], state['prices_index'])
+
+    def _get_transactions_index(portfolio: Portfolio) -> dict[str, list[dict[str, Any]]]:
+        if state['transactions_index'] is None:
+            state['transactions_index'] = _build_transactions_index(portfolio)
+        return cast(dict[str, list[dict[str, Any]]], state['transactions_index'])
 
     @mcp.resource("portfolio://accounts", mime_type="application/json")
     def accounts_resource() -> str:
@@ -312,6 +369,24 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             ))
             for key, sid in targets
         }
+
+    @mcp.tool()
+    def query_securities_transactions(
+        securities: list[str] | None = None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Batch-fetch chronological buy and sell transactions for multiple securities in one call.
+
+        Args:
+            securities: List of securityId UUIDs, ISINs, or WKNs (defaults to all securities)
+        """
+        portfolio = _ensure_fresh_portfolio()
+        tx_index = _get_transactions_index(portfolio)
+        targets = (
+            [(item, resolve_security(portfolio, item)) for item in securities]
+            if securities is not None
+            else [(str(sid), str(sid)) for sid in portfolio.securities.index]
+        )
+        return {key: tx_index.get(sid, []) for key, sid in targets}
 
     @mcp.tool()
     def query_accounts(

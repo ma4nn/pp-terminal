@@ -245,6 +245,12 @@ def finalize_sell_lots(lots: pd.DataFrame) -> DataFrame[TaxLotSellSchema]:
     return _net_taxable_gain_per_order(_compute_sell_metrics(df))
 
 
+def calculate_remaining_lots(transactions: DataFrame[TransactionSchema]) -> DataFrame[TaxLotSchema]:
+    """Return remaining FIFO lots with calculated cost basis after matching sales and transfers."""
+    df = get_remaining_lots_after_fifo_matching(transactions)
+    return _calculate_cost_basis(df) if not df.empty else df
+
+
 def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Money:
     """
     Calculate the cost basis of currently held shares for a security, i.e. what did I originally pay for the shares I currently hold?

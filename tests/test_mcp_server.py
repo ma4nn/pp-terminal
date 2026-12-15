@@ -143,7 +143,11 @@ def test_query_holdings_returns_per_account_holdings_and_watchlist(mcp: FastMCP)
     assert len(in_stock) > 0
     assert len(all_rows) > len(in_stock)
     assert all(row['shares'] > 0 and row.get('accountName') for row in in_stock)
-    assert any(row.get('isin') == 'IE00B1YZSC51' and row.get('latestDate') == '2025-01-20' for row in in_stock)
+    assert any(
+        row.get('isin') == 'IE00B1YZSC51' and row.get('latestDate') == '2025-01-20'
+        and row.get('costBasis', 0) > 0 and row.get('oldestPurchaseDate')
+        for row in in_stock
+    )
 
 
 def test_query_holdings_is_offered_to_the_model(mcp: FastMCP) -> None:
@@ -187,3 +191,17 @@ def test_query_securities_prices_is_offered_to_the_model(mcp: FastMCP) -> None:
 
     assert 'query_securities_prices' in tools
     assert set(tools['query_securities_prices'].inputSchema['properties']) == {'securities', 'from_date', 'to_date', 'limit'}
+
+
+def test_query_securities_transactions_batches_buys_and_sells(mcp: FastMCP) -> None:
+    tx_map = _call(mcp, 'query_securities_transactions', {'securities': ['IE00B1YZSC51']})
+
+    assert 'IE00B1YZSC51' in tx_map
+    assert len(tx_map['IE00B1YZSC51']) > 0
+    first = tx_map['IE00B1YZSC51'][0]
+    assert first['side'] in {'buy', 'sell'}
+    assert first['date'] and first['shares'] > 0 and first['price'] > 0
+
+    tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+    assert 'query_securities_transactions' in tools
+    assert set(tools['query_securities_transactions'].inputSchema['properties']) == {'securities'}

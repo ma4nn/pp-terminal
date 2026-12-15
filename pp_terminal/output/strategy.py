@@ -106,14 +106,14 @@ class OutputStrategy(ABC):
 class RichOutputStrategy(OutputStrategy):
     def result_table(self, df: pd.DataFrame | None, options: TableOptions) -> Any:
         if df is None or df.empty:
-            return self.empty_result(), NewLine()
+            return [self.empty_result(), NewLine()]
 
         df = df.drop(columns=list(options.table_hidden_columns), errors='ignore')
         options = replace(options, show_index=options.show_index and df.index.name not in options.table_hidden_columns)
         table = TableDecorator(options)
         table.add_df(df)
 
-        return NewLine(), table, NewLine()
+        return [NewLine(), table, NewLine()]
 
     def hint(self, message: str) -> str:
         return _tag('HINT', 'tag.hint') + ' ' + self.text(message)

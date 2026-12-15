@@ -52,6 +52,24 @@ and share them with the community.
 
 By default, `pp-terminal --help` provides the following commands:
 
+### Terminal User Interface (TUI)
+
+Started without a command, _pp-terminal_ opens an interactive terminal user interface:
+```
+pp-terminal --file depot.xml
+```
+- **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field
+- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values you enter or type are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
+- **Compare in panels:** split off new panels with the current command beside or below the active one, up to eight.
+- **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook and an outlook row to its course over the years, charted for the net withdrawal and the capital.
+- **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
+
+The colors follow a [Textual theme](https://textual.textualize.io/guide/design/#themes), switch it with `ctrl+p` or in the configuration file:
+```toml
+[tui]
+theme = "nord"  # default: "amber"
+```
+
 ### MCP Server
 
 The application can be used to access Portfolio Performance data using an [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro).  
@@ -71,7 +89,7 @@ pp-terminal mcp
 | `view accounts`    | Get detailed information about the balances per deposit and/or securities account      |
 | `view cash-flows`  | Get the cumulative deposits, withdrawals and net contributions per currency            |
 | `view securities`  | Get detailed information about the securities                                          |
-| `view taxonomies`  | Get detailed information about the taxonomies                                          |
+| `view taxonomies`  | Get the allocation per taxonomy category compared with its target allocation           |
 
 The displayed columns are configurable via `[commands.view.accounts]` / `[commands.view.securities]` in the
 [configuration file](#configuration-file) — run `pp-terminal init` for the field reference, and call a command with
@@ -80,7 +98,7 @@ The displayed columns are configurable via `[commands.view.accounts]` / `[comman
 A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
 counted in trading days (Monday to Friday, without public holidays) before the reporting date:
 green for the last trading day, yellow for the last week and red for older prices. In the CSV and JSON output, the
-price date is given instead (`latestPriceDate` / `salePriceDate`).
+price date is given instead (`salePriceDate`, or `latestPriceDate` if requested via `--fields`).
 
 ### Simulate Scenarios
 
@@ -89,7 +107,7 @@ price date is given instead (`latestPriceDate` / `salePriceDate`).
 | `simulate interest`   | Calculate how much interest you should have earned per account and compare with actual values      |
 | `simulate pmt`        | Calculate this year's net (after German tax) withdrawal so the portfolio lasts exactly N years at an assumed real return (amortization / annuity, recompute yearly) |
 | `simulate pmt-outlook`| Simulate how that yearly recomputed withdrawal holds up over random market paths: the range of net withdrawals to expect and how often they fall short of your need |
-| `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains)      |
+| `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains): one row per security, `--lots` lists every FIFO lot |
 | `simulate vap`        | Run a simulation for the expected German preliminary tax ("Vorabpauschale") on the portfolio       |
 
 Tax parameters (`[tax]`) and per-command assumptions (`[commands.simulate.*]`) live in the
@@ -113,6 +131,19 @@ from the bank statement. Distributions are only deducted if booked as dividends 
 where the deposit account's currency differs from the security's, the exchange rate.
 All bookings of a security on one day count as one payout, so the same payout booked on different days is deducted twice
 (a warning is shown within 3 days) and two payouts on the same day too little.
+
+### Market News
+
+| Command | Description                                                                 |
+|---------|-----------------------------------------------------------------------------|
+| `news`  | Show the latest stock market news of RSS and Atom feeds, newest first (tab `NEWS` in the TUI) |
+
+By default the [onvista news feed](https://www.onvista.de/news/feed/rss.xml) is read. Pass `--feed <url>` (repeatable) or
+configure your own feeds:
+```toml
+[commands.news]
+feeds = ["https://www.onvista.de/news/feed/rss.xml"]
+```
 
 ### Validate Data
 
@@ -293,6 +324,28 @@ For more sophisticated samples take a look at the packaged commands in the `pp_t
 e.g. a good starting point is [view_accounts.py](https://github.com/ma4nn/pp-terminal/blob/master/pp_terminal/commands/view_accounts.py).
 
 The commands must be grouped by action, e.g. `view accounts` or `simulate share-sell`.
+
+Every command is available in the [TUI](#terminal-user-interface-tui) as well, without any extra code. How it appears there
+is up to the command, declared with `command_metadata` (all arguments optional):
+
+```python
+from pp_terminal.commands.metadata import command_metadata
+
+@app.command(name="safe-withdrawal")
+@command_metadata(mnemonic='SWR', title='Safe withdrawal rate')
+def simulate_safe_withdrawal(ctx: typer.Context) -> None:
+    ...
+```
+Without a mnemonic, the tab is named after the command; `is_in_menu=False` leaves it out of the menu (it can still be typed
+into the GO field), and `available_fields` lists the choices of a `--fields` option. With `drill_down`, the command opens
+when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id` and the source command line) and
+returns the arguments to run with, a `Link` to open in the browser instead (e.g. of a news article), or `None` if the row is
+none of its business.
+To have the TUI draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
+in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
+A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the TUI;
+`bars=('allocation',)` draws a bar after each value of the columns given, scaled to the largest one, and
+`tree=Tree('category', 'depth')` draws the branches of a tree in a column for rows in tree order.
 
 Plugins can also contribute their own configuration section below `[commands]`. Register a [Pydantic](https://docs.pydantic.dev/)
 model via the entry point `pp_terminal.config_model`, named after the command path:

@@ -8,7 +8,7 @@ Both read their defaults from `[commands.simulate.pmt]` in the [configuration fi
 
 `simulate pmt` computes one scenario per `returns` entry: a fixed rate, or a per-category table blended over your current
 allocation (`"*"` is the default for unlisted categories, holdings without a category count as 0%). `view taxonomies`
-shows these returns as `Expected Return` columns for cross-checking:
+shows these returns as `expectedReturn` columns for cross-checking:
 ```toml
 taxonomy = "Asset Allocation"  # the Portfolio Performance taxonomy representing your asset allocation
 

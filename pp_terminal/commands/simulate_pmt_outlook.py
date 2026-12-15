@@ -28,7 +28,7 @@ import pandas as pd
 import typer
 
 from pp_terminal.commands.simulate_pmt import (
-    MarketReturn, PmtConfig, Volatility, WithdrawalBase, format_rate, horizon_years, resolve_plan, withdrawal_base,
+    MarketReturn, PmtConfig, Volatility, WithdrawalBase, end_date_callback, format_rate, horizon_years, resolve_plan, withdrawal_base,
 )
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.amortization import (
@@ -39,10 +39,11 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Money, Percent
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, RichOutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import Chart, TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer, format_money
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
+from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -52,6 +53,10 @@ _PLAIN_COLUMNS = frozenset({'year'})
 _ZERO_IS_A_RESULT = ('assumedReturn', 'shortfallRate')
 _MAX_PATHS = 1_000_000
 _DISPLAY_TOLERANCE = 0.005  # the returns are shown with two decimals
+_COURSE_CHARTS = (
+    Chart('Net Withdrawal', 'year', ('netP10', 'netMedian', 'netP90')),
+    Chart('Capital', 'year', ('capitalP10', 'capitalMedian', 'capitalP90')),
+)
 
 
 def summarize_scenario(assumed_return: Percent, simulation: AmortizationPaths, minimum_net: Money | None) -> dict[str, Any]:
@@ -118,8 +123,8 @@ def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
     return format_value(value, column_name, row)
 
 
-def _table_options(title: str) -> TableOptions:
-    return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT)
+def _table_options(title: str, charts: tuple[Chart, ...] = ()) -> TableOptions:
+    return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT, charts=charts)
 
 
 def is_interactive() -> bool:
@@ -156,13 +161,13 @@ def _select_scenario(assumed_returns: list[Percent]) -> Percent | None:
         typer.echo(f"Error: {answer} is none of {choices}")
 
 
-def _resolve_market(pmt: PmtConfig, expected_return: Percent | None, volatility: Percent | None) -> MarketAssumption:
-    if expected_return is None:
-        expected_return = pmt.expected_return
+def _pmt_config_callback(ctx: typer.Context, param: typer.CallbackParam, value: Any) -> Any:
+    return value if value is not None else getattr(command_config(ctx.obj.config, PmtConfig), str(param.name))
+
+
+def _resolve_market(expected_return: Percent | None, volatility: Percent | None) -> MarketAssumption:
     if expected_return is None:
         expected_return = Percent(typer.prompt("Expected Annual Real Return of the Market (%)", type=MarketReturn))
-    if volatility is None:
-        volatility = pmt.volatility
     if volatility is None:
         volatility = Percent(typer.prompt("Annual Volatility (%)", type=Volatility))
 
@@ -181,14 +186,28 @@ def _print_comparison(output: OutputStrategy, comparison: pd.DataFrame, title: s
         ))
 
 
+def _drill_down(drill_down: DrillDown) -> list[str] | None:
+    assumed_return = drill_down.row.get('assumedReturn')
+    if pd.isna(assumed_return):
+        return None
+
+    if drill_down.source_path == 'simulate pmt':
+        # the plan's allowance is this year's rest, the outlook's one per year
+        return [*drill_down.source_args_without('--return', '--allowance'), '--return', f'{assumed_return:g}']
+    if drill_down.source_path == 'simulate pmt-outlook':
+        return [*drill_down.source_args_without('--return', '--per-year'), '--return', f'{assumed_return:g}', '--per-year']
+    return None
+
+
 @app.command(name="pmt-outlook")
+@command_metadata(mnemonic='OUTL', title='Withdrawal outlook', menu_position=8, drill_down=_drill_down)
 def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
         assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Annual real return in percent the withdrawal plan assumes; repeat the option to compare several plans (defaults to config)")] = None,
-        expected_return: Annotated[Percent | None, typer.Option(min=-99, max=100, help="Expected annual real return of the market in percent (defaults to config)")] = None,
-        volatility: Annotated[Percent | None, typer.Option(min=0, max=100, help="Annual volatility of the real return in percent (defaults to config)")] = None,
-        minimum_net: Annotated[Money | None, typer.Option(min=0, help="Net amount needed per year, to report how often a withdrawal falls short of it (defaults to config)")] = None,
-        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)")] = None,
+        expected_return: Annotated[Percent | None, typer.Option(min=-99, max=100, help="Expected annual real return of the market in percent (defaults to config)", callback=_pmt_config_callback)] = None,
+        volatility: Annotated[Percent | None, typer.Option(min=0, max=100, help="Annual volatility of the real return in percent (defaults to config)", callback=_pmt_config_callback)] = None,
+        minimum_net: Annotated[Money | None, typer.Option(min=0, help="Net amount needed per year, to report how often a withdrawal falls short of it (defaults to config)", callback=_pmt_config_callback)] = None,
+        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)", callback=end_date_callback)] = None,
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Snapshot date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag available per year", min=0, callback=allowance_callback)] = None,  # type: ignore
@@ -209,9 +228,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     if per_year and len(assumed_returns or pmt.returns or []) > 1:
         raise InputError("--per-year shows a single withdrawal plan, select it with exactly one --return")
     date, assumed_returns, end_date = resolve_plan(portfolio, config, date, assumed_returns, end_date)
-    market = _resolve_market(pmt, expected_return, volatility)
-    if minimum_net is None:
-        minimum_net = pmt.minimum_net
+    market = _resolve_market(expected_return, volatility)
 
     tax_csv_data = load_prepaid_tax_data([tax_csv] if tax_csv else config.tax.files, portfolio)
     base = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
@@ -225,7 +242,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     def course(assumed_return: Percent) -> Any:
         result = prepare_pmt_outlook_per_year(base, date, years, assumed_return, market, tax, paths, seed, minimum_net)
         result.insert(1, 'currency', portfolio.base_currency)
-        return output.result_table(result, _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_return:.2f}% Assumed Return"))
+        return output.result_table(result, _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_return:.2f}% Assumed Return", _COURSE_CHARTS))
 
     console.print(output.introduction(
         f'[bold]Assumptions:[/bold] {paths} random market paths with a real return of {market.expected_return:.2f}% ± {market.volatility:.2f}% p.a., '

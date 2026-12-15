@@ -36,7 +36,16 @@ class TestParseTaxonomies:
         portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
 
         assert not portfolio.taxonomy_assignments.empty
-        assert set(portfolio.taxonomy_assignments.columns) == {'taxonomyName', 'itemId', 'itemType', 'categoryName', 'weight'}
+        assert set(portfolio.taxonomy_assignments.columns) == {'taxonomyName', 'itemId', 'itemType', 'categoryName', 'weight', 'categoryId'}
+
+    def test_taxonomy_categories_form_a_tree_below_each_root(self, request: TopRequest) -> None:
+        portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml')
+        categories = portfolio.taxonomy_categories
+
+        assert set(categories.columns) == {'taxonomyName', 'parent', 'name', 'weight', 'rank'}
+        assert categories['parent'].dropna().isin(categories.index).all()
+        assert categories['parent'].isna().sum() == len(portfolio.taxonomies)
+        assert portfolio.taxonomy_assignments['categoryId'].isin(categories.index).all()
 
     def test_empty_portfolio_returns_empty_taxonomies(self, request: TopRequest) -> None:
         portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'empty.ids.xml')

@@ -47,6 +47,14 @@ class ValidationResult:
         return '; '.join(self.violation_messages)
 
     @property
+    def columns(self) -> dict[str, bool]:
+        columns: dict[str, bool] = {}
+        for rule, _ in self.violations:
+            if rule.column is not None:
+                columns[rule.column] = columns.get(rule.column, False) or rule.is_error()
+        return columns
+
+    @property
     def has_errors(self) -> bool:
         """Returns True if any violation is an error."""
         return any(rule.is_error() for rule, _ in self.violations)
@@ -129,7 +137,8 @@ def validate_securities(
     portfolio: Portfolio,
     snapshot: PortfolioSnapshot,
     config: Config,
-    rule_types: set[str] | None = None
+    rule_types: set[str] | None = None,
+    context: dict[str, Any] | None = None
 ) -> dict[str, ValidationResult]:
     user_rules = [create_rule(rule_config) for rule_config in command_config(config, ValidateConfig).securities.rules]
     configured_types = {rule.rule_type for rule in user_rules}
@@ -147,10 +156,7 @@ def validate_securities(
 
     for rule in rules:
         base_context.update(rule.__class__.provide_context(portfolio, snapshot, config))
+    base_context.update(context or {})
 
-    results = {}
-    for security_id, security in securities_with_prices.iterrows():
-        result = _validate_entity(str(security_id), security, rules, base_context)
-        results[str(security_id)] = result
-
-    return results
+    return {str(security_id): _validate_entity(str(security_id), security, rules, base_context)
+            for security_id, security in securities_with_prices.iterrows()}

@@ -43,7 +43,9 @@ from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
+from pp_terminal.commands.simulate_pmt_outlook import is_interactive
 from pp_terminal.mcp_server import start_mcp
+from pp_terminal.tui import PortfolioTerminalApp
 from . import __version__
 
 VERBOSE_HINT = '%s (run with --verbose for details)'
@@ -69,7 +71,7 @@ rich_utils.STYLE_COMMANDS_TABLE_FIRST_COLUMN = BOLD_AMBER
 rich_utils.STYLE_USAGE = AMBER
 
 
-app = typer.Typer(no_args_is_help=True, rich_markup_mode="rich", cls=ErrorHandlingGroup)
+app = typer.Typer(rich_markup_mode="rich", cls=ErrorHandlingGroup)
 app.add_typer(typer.Typer(no_args_is_help=True), name="simulate", help="Run simulations on the portfolio data, like share sells or German Vorabpauschale.")
 app.add_typer(typer.Typer(no_args_is_help=True), name="view", help="View details about portfolio entities like accounts or securities.")
 
@@ -152,6 +154,10 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
     if config_path := get_config_path():
         log.debug('Loaded config from file "%s"', config_path)
 
+    if ctx.invoked_subcommand is None and (file is None or not is_interactive()):
+        ctx.get_help()
+        raise typer.Exit(2)
+
     if file is None:
         raise typer.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
 
@@ -180,6 +186,9 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
 
         log.critical(VERBOSE_HINT, e)
         raise typer.Abort()
+
+    if ctx.invoked_subcommand is None:
+        PortfolioTerminalApp(ctx).run()
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ def test_vap_2024_csv_output(request: TopRequest) -> None:
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
-    assert result.output == expected_output
+    assert result.stdout == expected_output
 
 
 def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
@@ -88,34 +88,6 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
     assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
 
 
-@pytest.mark.parametrize('config, hinted', [(('--config', 'kommer.toml'), False), ((), True)])
-def test_vap_hints_at_the_exempt_rate_attribute_only_without_one(request: TopRequest, monkeypatch: pytest.MonkeyPatch, config: tuple[str, ...], hinted: bool) -> None:
-    monkeypatch.chdir(request.path.parent.parent / 'fixtures')
-
-    result = CliRunner().invoke(app, [
-        '--file', 'kommer.ids.xml', *config, '--output', 'table', '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
-    ])
-
-    assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert ('custom security attribute' in result.output) is hinted
-
-
-@pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])
-def test_vap_warns_on_outdated_year_end_prices(request: TopRequest, caplog: pytest.LogCaptureFixture, year: str, outdated: bool) -> None:
-    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'  # its prices end on 2025-01-20
-
-    with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
-        result = CliRunner().invoke(app, [
-            '--file', str(xml_file), '--output', 'csv', '--no-cache',
-            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
-        ])
-
-    assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert ('outdated prices on 2025-12-31' in caplog.text) is outdated
-    assert ('iShares MSCI EM UCITS ETF (Dist) (2025-01-20)' in caplog.text) is outdated
-
-
 def test_share_sell_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
@@ -127,6 +99,7 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
         '--output', 'csv',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
         '--tax-rate', '26.375'
@@ -135,7 +108,7 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
-    assert result.output == expected_output
+    assert result.stdout == expected_output
 
 
 @pytest.mark.parametrize('extra, markers', [((), 1), (('--price', '100'), 0)])
@@ -150,7 +123,6 @@ def test_share_sell_marks_only_the_freshness_of_the_latest_price(request: TopReq
         'simulate', 'share-sell',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
-        '--summary',
         *extra,
     ])
 
@@ -173,11 +145,11 @@ def test_share_sell_summary_aggregates_per_security(request: TopRequest) -> None
             *extra,
         ])
         assert result.exit_code == 0, f"Command failed with: {result.output}"
-        rows: list[dict[str, Any]] = json.loads(result.output)
+        rows: list[dict[str, Any]] = json.loads(result.stdout)
         return rows
 
-    lots = _run()
-    plan = _run('--summary')
+    lots = _run('--lots')
+    plan = _run()
 
     assert 'account' in lots[0] and 'account' in plan[0]  # depot surfaced in both views
     assert len(plan) == len({(row['isin'], row['account']) for row in lots})  # one plan row per (security, account)
@@ -199,6 +171,7 @@ def test_share_sell_preserve_allocation(request: TopRequest) -> None:
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
         '--tax-rate', '26.375'
@@ -206,7 +179,7 @@ def test_share_sell_preserve_allocation(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows, "expected at least one lot to be sold"
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)
     assert all('isin' in row for row in rows)
@@ -223,6 +196,7 @@ def test_share_sell_preserve_allocation_reports_class_share(request: TopRequest)
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
         '--tax-rate', '26.375'
@@ -230,7 +204,7 @@ def test_share_sell_preserve_allocation_reports_class_share(request: TopRequest)
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and all('classShare' in row for row in rows)
 
     total_gross = sum(row['grossProceeds'] for row in rows)
@@ -258,13 +232,14 @@ def test_share_sell_uses_configured_taxonomy_for_preserve_allocation(request: To
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and all(row.get('assetClass') for row in rows)  # allocation preserved via the configured taxonomy
     assert all('classShare' in row for row in rows)
 
@@ -282,12 +257,13 @@ def test_share_sell_configured_taxonomy_ignored_without_target_net(request: TopR
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and not any('assetClass' in row for row in rows)  # no preservation, no asset-class enrichment
 
 
@@ -310,13 +286,14 @@ def test_share_sell_reads_min_amount_from_config(request: TopRequest, tmp_path: 
             '--output', 'json',
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', '1000',
             '--tax-rate', '26.375',
         ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)  # target still met
     assert 'were left unsold' in caplog.text  # configured floor applied, small classes reported
 
@@ -334,11 +311,12 @@ def test_share_sell_configured_min_amount_ignored_without_preserve_allocation(re
         '--output', 'json',
         '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert json.loads(result.output)  # plain listing still works
+    assert json.loads(result.stdout)  # plain listing still works
 
 
 def test_share_sell_preserve_allocation_summary_keeps_asset_class(request: TopRequest) -> None:
@@ -353,13 +331,12 @@ def test_share_sell_preserve_allocation_summary_keeps_asset_class(request: TopRe
         'simulate', 'share-sell',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
-        '--summary',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and all(row.get('assetClass') for row in rows)  # asset class carried into the summary plan
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)  # total still preserved
 
@@ -375,6 +352,7 @@ def test_share_sell_preserve_allocation_min_amount(request: TopRequest, caplog: 
             '--output', 'json',
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', '1000',
             '--preserve-allocation', 'Anlagekategorien',
             '--min-amount', '500',
@@ -383,7 +361,7 @@ def test_share_sell_preserve_allocation_min_amount(request: TopRequest, caplog: 
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)  # target still met
     assert 'were left unsold' in caplog.text  # classes too small for a valid order skipped and reported
 
@@ -400,11 +378,12 @@ def test_share_sell_target_net_is_hit(request: TopRequest) -> None:
             '--output', 'json',
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', target,
             '--tax-rate', '27.375',
         ])
         assert result.exit_code == 0, f"Command failed with: {result.output}"
-        return float(sum(r['netProceeds'] for r in json.loads(result.output)))
+        return float(sum(r['netProceeds'] for r in json.loads(result.stdout)))
 
     assert _net('300') == pytest.approx(300.0, abs=1.0)
     assert _net('10000') == pytest.approx(10000.0, abs=1.0)
@@ -420,6 +399,7 @@ def test_share_sell_preserve_allocation_requires_target_net(request: TopRequest,
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--preserve-allocation', 'Anlagekategorien',
             '--tax-rate', '26.375'
         ])
@@ -445,7 +425,7 @@ def test_pmt_json_output(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert len(rows) == 1
     row = rows[0]
     assert {'assumedReturn', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate'} <= row.keys()
@@ -476,7 +456,7 @@ def test_pmt_outlook_json_output(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['assumedReturn'] for row in rows] == [2.0, 5.0]
     assert {'netFirstYear', 'netP10', 'netMedian', 'netP90', 'netFinalYearP10', 'shortfallRate'} <= rows[0].keys()
     assert rows[0]['netFirstYear'] < rows[1]['netFirstYear']
@@ -504,7 +484,7 @@ def test_pmt_outlook_per_year(request: TopRequest) -> None:
     result = runner.invoke(app, arguments + ['--return', '4'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['year'] for row in rows] == list(range(2026, 2036))
     assert rows[-1]['grossRate'] == pytest.approx(100.0)
 
@@ -617,7 +597,7 @@ def test_pmt_multiple_return_rates(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['assumedReturn'] for row in rows] == [2.0, 5.0]
     assert rows[0]['grossPerYear'] < rows[1]['grossPerYear']  # higher assumed return allows a higher withdrawal
 
@@ -638,7 +618,7 @@ def test_pmt_reads_defaults_from_config(request: TopRequest, tmp_path: Path) -> 
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert [row['assumedReturn'] for row in json.loads(result.output)] == [3.0, 6.0]
+    assert [row['assumedReturn'] for row in json.loads(result.stdout)] == [3.0, 6.0]
 
 
 def test_pmt_derives_return_from_allocation(request: TopRequest, tmp_path: Path) -> None:
@@ -663,7 +643,7 @@ def test_pmt_derives_return_from_allocation(request: TopRequest, tmp_path: Path)
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert len(rows) == 1
     assert 0 < rows[0]['assumedReturn'] < 5.0  # blended from the allocation, diluted by cash and lower-return classes
 
@@ -690,7 +670,7 @@ def test_pmt_mixes_fixed_returns_and_allocation_blend(request: TopRequest, tmp_p
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['assumedReturn'] for row in rows[:2]] == [2.0, 6.0]  # fixed scenarios kept in order
     assert 0 < rows[2]['assumedReturn'] < 5.0  # per-category entry blended into one scenario
 
@@ -860,7 +840,7 @@ def test_view_securities_csv_output(request: TopRequest) -> None:
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
-    assert result.output == expected_output
+    assert result.stdout == expected_output
 
 
 def test_view_accounts_json_output(request: TopRequest) -> None:
@@ -974,7 +954,7 @@ def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypat
 
     result = CliRunner().invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', '--output', 'excel',
-        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375', '--summary'
+        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

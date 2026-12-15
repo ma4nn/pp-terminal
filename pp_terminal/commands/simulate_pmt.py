@@ -42,6 +42,7 @@ from pp_terminal.output.table_decorator import TableOptions, format_value
 from pp_terminal.utils.config import Config, ConfigModel, command_config
 from pp_terminal.utils.helper import footer
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -295,14 +296,14 @@ def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
 
 def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None) -> str:
     if gross is None:
-        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear> --summary[/command] '
+        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear>[/command] '
                 'to turn that row\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
         if cash > 0:
             hint += ' You may fund part of it from cash, lowering [command]--target-gross[/command] by that amount.'
         return hint
 
     if cash <= 0:
-        return (f'Run [command]simulate share-sell --target-gross {gross:.2f} --summary[/command] '
+        return (f'Run [command]simulate share-sell --target-gross {gross:.2f}[/command] '
                 'to turn this year\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
 
     # proportional (plan-consistent) split: draw this year's withdrawal rate from cash too, the rest from securities
@@ -314,7 +315,7 @@ def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None
 
     return (
         f'Plan-consistent split: spend {cash_draw:.2f} from your cash balance of {cash:.2f}, then run '
-        f'[command]simulate share-sell --target-gross {from_securities:.2f} --summary[/command] to raise the rest by selling securities. '
+        f'[command]simulate share-sell --target-gross {from_securities:.2f}[/command] to raise the rest by selling securities. '
         'Drawing more from cash than this is your bad-year buffer — refill it in good years.'
     )
 
@@ -324,6 +325,11 @@ def _parse_end_date(value: str) -> datetime:
         return datetime.strptime(value.strip(), "%Y-%m-%d")
     except ValueError as error:
         raise typer.BadParameter(f"{value} is not a date in the format YYYY-MM-DD") from error
+
+
+def end_date_callback(ctx: typer.Context, param: typer.CallbackParam, value: datetime | None) -> datetime | None:  # pylint: disable=unused-argument
+    end_date = command_config(ctx.obj.config, PmtConfig).end_date
+    return value if value is not None or end_date is None else datetime.combine(end_date, datetime.min.time())
 
 
 def resolve_plan(
@@ -342,8 +348,6 @@ def resolve_plan(
         assumed_returns = resolve_return_scenarios(portfolio, config.taxonomy, date, pmt.returns or [])
     if not assumed_returns:
         assumed_returns = [Percent(typer.prompt("Expected Annual Real Return (%)", type=AssumedReturn))]
-    if end_date is None and pmt.end_date is not None:
-        end_date = datetime.combine(pmt.end_date, datetime.min.time())
     if end_date is None:
         end_date = typer.prompt("End Date (YYYY-MM-DD)", value_proc=_parse_end_date)
 
@@ -351,10 +355,11 @@ def resolve_plan(
 
 
 @app.command(name="pmt")
+@command_metadata(mnemonic='PMT', title='Withdrawal plan', menu_position=7)
 def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
         assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Expected annual real return in percent; repeat the option to compare several rates (defaults to config)")] = None,
-        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)")] = None,
+        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)", callback=end_date_callback)] = None,
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Snapshot date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag still available this year", min=0, callback=allowance_callback)] = None,  # type: ignore

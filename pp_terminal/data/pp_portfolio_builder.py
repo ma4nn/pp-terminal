@@ -60,7 +60,7 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
 
         securities_attrs = self._get_attributes(_ATTRIBUTE_TYPE_SECURITY)
         account_attrs = self._get_attributes(_ATTRIBUTE_TYPE_ACCOUNT)
-        taxonomies, taxonomy_assignments = self._parse_taxonomies()
+        taxonomies, taxonomy_categories, taxonomy_assignments = self._parse_taxonomies()
 
         try:
             portfolio = Portfolio(
@@ -73,6 +73,7 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
                     'securities': securities_attrs
                 },
                 taxonomies = taxonomies,
+                taxonomy_categories = taxonomy_categories,
                 taxonomy_assignments = taxonomy_assignments
             )
         except SchemaError as e:
@@ -170,23 +171,29 @@ left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfol
 
         return AccountSchema.validate(accounts)
 
-    def _parse_taxonomies(self) -> tuple[dict[str, Taxonomy], pd.DataFrame]:
+    def _parse_taxonomies(self) -> tuple[dict[str, Taxonomy], pd.DataFrame, pd.DataFrame]:
         cursor = self._db.connection.cursor()
         cursor.execute('SELECT uuid, name FROM taxonomy')
         taxonomies = {str(row[0]): Taxonomy(uuid=str(row[0]), name=str(row[1])) for row in cursor.fetchall()}
 
         if not taxonomies:
-            return {}, pd.DataFrame()
+            return {}, pd.DataFrame(), pd.DataFrame()
+
+        categories = pd.read_sql_query("""
+            SELECT tc.uuid AS categoryId, t.name AS taxonomyName, tc.parent, tc.name, tc.weight, tc.rank
+            FROM taxonomy_category tc
+            JOIN taxonomy t ON t.uuid = tc.taxonomy
+        """, self._db.connection, index_col='categoryId')
 
         assignments = pd.read_sql_query("""
             SELECT t.name AS taxonomyName, ta.item AS itemId, ta.item_type AS itemType,
-                   tc.name AS categoryName, ta.weight
+                   tc.name AS categoryName, ta.weight, ta.category AS categoryId
             FROM taxonomy_assignment ta
             JOIN taxonomy t ON t.uuid = ta.taxonomy
             JOIN taxonomy_category tc ON tc.uuid = ta.category
         """, self._db.connection)
 
-        return taxonomies, assignments
+        return taxonomies, categories, assignments
 
     def _get_property(self, name: str) -> str | None:
         cursor = self._db.connection.cursor()

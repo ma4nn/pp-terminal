@@ -30,6 +30,7 @@ from pp_terminal.validation.rules import (
     PriceStalenessRule,
     get_applicable_rules
 )
+from pp_terminal.validation.engine import ValidationResult
 
 SNAPSHOT_DATE = datetime(2025, 3, 31)
 
@@ -339,3 +340,19 @@ def test_balance_limit_at_limit_passes() -> None:
 
     assert is_error is False
     assert message is None
+
+
+def test_violations_name_the_columns_of_the_checked_values_with_errors_first() -> None:
+    result = ValidationResult(entity_id='security-1', violations=[
+        (PriceLimitRule(rule_type='price-limit', value=10.0, severity='warning'), 'price has reached limit'),
+        (PriceLimitRule(rule_type='price-limit', value=20.0, severity='error'), 'price has reached limit'),
+        (DatePassedRule(rule_type='date-passed-from-attribute', value='attribute-1', severity='warning'), 'date has passed'),
+    ])
+
+    assert result.columns == {'latestPrice': True, 'attribute-1': False}
+
+
+def test_stale_price_is_not_highlighted_as_its_freshness_is_shown_instead() -> None:
+    result = ValidationResult(entity_id='security-1', violations=[(PriceStalenessRule(rule_type='price-staleness', value=7, severity='error'), 'price is old')])
+
+    assert not result.columns

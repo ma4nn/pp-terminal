@@ -19,6 +19,7 @@
 
 from datetime import datetime
 import logging
+import threading
 from typing import Any, cast
 
 import pandas as pd
@@ -36,35 +37,30 @@ from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.data.tax import has_exempt_rate_attribute
 from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, apply_allowance_to_vap
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
+from pp_terminal.commands.metadata import command_metadata
+from pp_terminal.validation.engine import ValidationResult, configured_rule_types, validate_securities
 
 app = typer.Typer()
 console = Console()
 log = logging.getLogger(__name__)
 
-begin = None  # pylint: disable=invalid-name
+_begin = threading.local()  # the year of the default base rate, per thread for the tui
 
 
 def set_begin(value: datetime | None) -> datetime | None:
-    """
-    Temporary store the non-empty year / datetime in a global state.
-    This is necessary because typer.default_factory does not have context available to make one option dependent on the other.
-    """
-    global begin  # pylint: disable=global-statement
-
     if value is not None:
-        begin = value
+        _begin.value = value
 
     return value
 
 
 def _get_base_rate_percent_by_year() -> Percent | None:
-    if begin is None:
-        return None
-
-    return get_base_rate_for_year(begin.year)
+    begin = getattr(_begin, 'value', None)
+    return None if begin is None else get_base_rate_for_year(begin.year)
 
 
 @app.command(name="vap")
+@command_metadata(mnemonic='VAP', title='Vorabpauschale', menu_position=4)
 def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
         ctx: typer.Context,
         year: Annotated[datetime, typer.Option(formats=["%Y"], help="The year to calculate the preliminary tax for", prompt=True, callback=set_begin, default_factory=get_last_year)],
@@ -96,6 +92,10 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     if not result.empty:
         account_columns = [col for col in result.columns if col not in ['wkn', 'name', 'currency']]
         vap_totals = result[account_columns].sum().to_dict()
+        if 'paid-tax-validation' in configured_rule_types(config):
+            # the valid-months of the rule refer to the reporting date, today, not to the year simulated
+            result['messages'] = _paid_tax_messages(result[account_columns], validate_securities(
+                portfolio, PortfolioSnapshot(portfolio), config, rule_types={'paid-tax-validation'}, context={'years': [year.year]}), output)
         result = add_account_balances(result, portfolio, snapshot_end)
 
     def format_value_with_balance_check(value: Any, index: str, row: pd.Series) -> str:
@@ -117,6 +117,16 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     allowance_note = f'Applies your Sparerpauschbetrag of up to {allowance:.2f}. ' if allowance > 0 else ''
     console.print(output.warning(f'{allowance_note}This simulation assumes that all amounts are in EUR. Banks use the redemption price of the fund company, results based on stock exchange prices may slightly deviate.'))
     console.print(output.text(footer()), style="dim")
+
+
+def _paid_tax_messages(vap: pd.DataFrame, validation_results: dict[str, ValidationResult], output: OutputStrategy) -> list[Any]:
+    """The paid tax that deviates from the Vorabpauschale of the year marks the cells of the security."""
+    messages = []
+    for security_id, row in vap.iterrows():
+        result = validation_results.get(str(security_id), ValidationResult.empty())
+        messages.append(output.render_violations(result.violation_messages, result.has_errors,
+                                                 {str(account): result.has_errors for account in row.dropna().index}))
+    return messages
 
 
 def _warn_on_outdated_prices(result: pd.DataFrame, snapshot: PortfolioSnapshot) -> None:

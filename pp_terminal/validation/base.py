@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 
 
 class ValidationRule(ABC):
+    column: str | None = None  # of the checked value in the result tables
+
     def __init__(  # pylint: disable=too-many-arguments
         self,
         rule_type: str,

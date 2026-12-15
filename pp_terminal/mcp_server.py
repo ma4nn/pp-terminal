@@ -31,6 +31,7 @@ import typer
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
+from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
@@ -171,7 +172,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
     @_report_input_errors(ResourceError)
     def taxonomies_resource() -> str:
-        """All taxonomies with their categories and assignment counts."""
+        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target allocation."""
         portfolio = _ensure_fresh_portfolio()
         df = prepare_taxonomies_df(portfolio)
         return json.dumps(_clean_records(df))
@@ -507,6 +508,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
     return mcp
 
 
+@command_metadata(is_in_tui=False)  # takes over the terminal itself
 def start_mcp(ctx: typer.Context) -> None:
     """Start MCP server for AI client access to portfolio data."""
     file_path = cast(Path, ctx.obj.source_file)

@@ -19,12 +19,13 @@
 
 import logging
 from datetime import datetime
+from functools import partial
 from typing import Annotated, cast
 
 import typer
 import pandas as pd
-from pp_terminal.data.filters import clean_for_display, filter_by_security, pivot_taxonomy_columns, retired_row_labels
-from pp_terminal.domain.cost_basis import calculate_total_cost_basis
+from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns, retired_row_labels
+from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.vap import calculate_vap_by_security
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.utils.config import Config, ConfigModel, command_config
@@ -33,9 +34,11 @@ from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.price_freshness import price_freshness
+from pp_terminal.domain.price_trend import price_trend
 from pp_terminal.output.table_decorator import TableOptions, attribute_value_formatter, percent_attribute_columns, price_freshness_formatter
 from pp_terminal.commands.message_column import messages_renderer
 from pp_terminal.validation.engine import validate_securities
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -69,6 +72,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
 
     latest_prices = pd.DataFrame({'latestPrice': snapshot.latest_prices, 'latestPriceDate': snapshot.latest_price_dates})
     df = df.merge(latest_prices, left_on='securityId', right_index=True, how='left')
+    df['priceTrend'] = df['securityId'].map(price_trend(snapshot.prices, by))
 
     if not include_inactive and 'isRetired' in df.columns:
         df = df[~df['isRetired']]
@@ -77,11 +81,10 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
         df = df[df['shares'] > 0.001]
 
     validation_results = validate_securities(portfolio, snapshot, config)
-    df['messages'] = df['securityId'].map(messages_renderer(validation_results, output))
+    df['messages'] = df['securityId'].map(partial(messages_renderer(validation_results, output),
+                                                  column_names={uuid: attribute.column for uuid, attribute in portfolio.security_attributes.items()}))
 
-    df['costBasis'] = df['securityId'].map(
-        lambda sid: calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id=sid))
-    )
+    df['costBasis'] = df['securityId'].map(calculate_cost_basis_by_security(snapshot.securities_account_transactions)).fillna(0.0)
 
     df['marketValue'] = df['latestPrice'] * df['shares']
     df['unrealizedGains'] = df['marketValue'] - df['costBasis']
@@ -99,13 +102,22 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
     return df.pipe(clean_for_display, portfolio.security_attributes)
 
 
+def available_fields(portfolio: Portfolio, config: Config, output: OutputStrategy) -> list[str]:
+    return list(prepare_securities_df(portfolio, config, output, datetime.now(), include_inactive=True).columns)
+
+
+def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: str | None) -> str | None:  # pylint: disable=unused-argument
+    return value if value is not None else ','.join(command_config(ctx.obj.config, ViewSecuritiesConfig).fields or []) or None
+
+
 @app.command(name="securities")
+@command_metadata(mnemonic='SEC', title='Securities', menu_position=1, available_fields=available_fields)
 def print_securities(  # pylint: disable=too-many-locals
     ctx: typer.Context,
     by: datetime = datetime.now(),
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) securities")] = False,
     in_stock: bool = False,
-    fields: str | None = None
+    fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """Show a detailed table with all securities."""
 
@@ -115,20 +127,18 @@ def print_securities(  # pylint: disable=too-many-locals
 
     requested_by_user = fields is not None
     if fields is None:
-        config_fields = command_config(config, ViewSecuritiesConfig).fields
-        requested_by_user = bool(config_fields)
-        fields = ','.join(config_fields) if config_fields else 'SecurityId,Name,Wkn,Currency,Shares,Messages'
+        fields = 'SecurityId,Name,Wkn,Currency,Shares,Messages'
 
     df = prepare_securities_df(portfolio, config, output, by, inactive, in_stock)
-    retired_ids = retired_row_labels(df)
 
     uuid_to_name = {uuid: attr.column for uuid, attr in portfolio.security_attributes.items()}
     requested_columns = [uuid_to_name.get(col.strip(), col.strip()) for col in fields.split(',')]
     selected_columns = normalize_columns(requested_columns, list(df.columns))
-    shows_price_date = 'latestPriceDate' in selected_columns
-    if 'latestPrice' in selected_columns and not shows_price_date:  # in the tables the freshness of the price shows instead
-        selected_columns.insert(selected_columns.index('latestPrice') + 1, 'latestPriceDate')
+    if 'securityId' not in selected_columns:  # identifies the row for the drill-down, not part of the output
+        df = df.set_index('securityId')
 
+    retired_ids = retired_row_labels(df)
+    freshness = price_freshness(df['latestPriceDate'], by)  # in the tables marks the latest price instead of its date
     df = df[selected_columns]
 
     if 'isRetired' in df.columns and 'isRetired' not in fields:
@@ -142,9 +152,8 @@ def print_securities(  # pylint: disable=too-many-locals
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
             show_index=False,
-            table_hidden_columns=(*(() if requested_by_user else ('securityId',)), *(() if shows_price_date else ('latestPriceDate',))),
-            value_formatter=price_freshness_formatter(attribute_value_formatter(portfolio.security_attributes),
-                                                      {'latestPrice': price_freshness(df.get('latestPriceDate', pd.Series(dtype='datetime64[ns]')), by)}),
+            table_hidden_columns=() if requested_by_user else ('securityId',),
+            value_formatter=price_freshness_formatter(attribute_value_formatter(portfolio.security_attributes), {'latestPrice': freshness}),
             non_summable_columns=percent_attribute_columns(portfolio.security_attributes),
             dimmed_rows=retired_ids
         )

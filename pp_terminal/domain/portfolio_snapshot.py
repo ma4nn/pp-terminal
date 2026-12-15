@@ -86,10 +86,7 @@ class PortfolioSnapshot:
     def share_balances(self) -> pd.Series:
         """Net share balance per account/security/currency, including negative balances that indicate data errors."""
         transactions = self.securities_account_transactions
-        transactions['shares'] = transactions.apply(
-            lambda row: -1 if row['type'] in enum_list_to_values(_NEGATIVE_SECURITIES_ACCOUNT_TRANSACTION_TYPES) else 1,
-            axis=1
-        ) * transactions['shares']
+        transactions.loc[transactions['type'].isin(enum_list_to_values(_NEGATIVE_SECURITIES_ACCOUNT_TRANSACTION_TYPES)), 'shares'] *= -1
 
         shares = transactions.pipe(filter_by_type, transaction_types=[
             TransactionType.BUY,

@@ -18,7 +18,8 @@ check:
 	uv run mypy .
 
 test:
-	uv run coverage run --data-file=tests/.coverage -m pytest tests
+	uv run coverage run --data-file=tests/.coverage -m pytest -n auto tests
+	uv run coverage combine --quiet --data-file=tests/.coverage
 
 screenshots:
 	uv run python scripts/screenshots.py

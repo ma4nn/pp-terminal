@@ -26,9 +26,10 @@ from typing import Any
 import pandas as pd
 import rich
 from rich.console import NewLine
+from rich.text import Text
 from rich.theme import Theme
 
-from .table_decorator import TableDecorator, TableOptions, colorize
+from .table_decorator import TableDecorator, TableOptions, colorize, sequence_columns, tree_labels
 
 
 class OutputFormat(str, Enum):
@@ -93,6 +94,9 @@ class OutputStrategy(ABC):
     def render_messages(self, messages: list[str], is_error: bool) -> str:  # pylint: disable=unused-argument
         return '; '.join(messages)
 
+    def render_violations(self, messages: list[str], is_error: bool, columns: dict[str, bool]) -> Any:  # pylint: disable=unused-argument
+        return self.render_messages(messages, is_error)
+
     def empty_result(self) -> str:
         return ''
 
@@ -108,6 +112,8 @@ class RichOutputStrategy(OutputStrategy):
         if df is None or df.empty:
             return [self.empty_result(), NewLine()]
 
+        if options.tree is not None:
+            df = df.assign(**{options.tree.column: tree_labels(df, options.tree)})
         df = df.drop(columns=list(options.table_hidden_columns), errors='ignore')
         options = replace(options, show_index=options.show_index and df.index.name not in options.table_hidden_columns)
         table = TableDecorator(options)
@@ -142,7 +148,8 @@ class CsvOutputStrategy(OutputStrategy):
         if df is None:
             return self.empty_result()
 
-        return (df.to_csv(index=options.show_index, float_format='%.2f'), )
+        df = df.drop(columns=sequence_columns(df))
+        return (Text(df.to_csv(index=options.show_index, float_format='%.2f')), )  # as text, not markup: brackets in the values stay
 
 
 class JsonOutputStrategy(OutputStrategy):
@@ -157,7 +164,7 @@ class JsonOutputStrategy(OutputStrategy):
 
         if options.show_index:
             df = df.reset_index()
-        return (df.apply(iso_dates).to_json(orient='records'), )
+        return (Text(df.apply(iso_dates).to_json(orient='records')), )
 
 
 def iso_dates(column: pd.Series) -> pd.Series:

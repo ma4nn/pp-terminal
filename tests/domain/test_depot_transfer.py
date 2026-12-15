@@ -26,7 +26,8 @@ import pytest
 from _pytest.logging import LogCaptureFixture
 
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df
-from pp_terminal.domain.cost_basis import SellContext, calculate_total_cost_basis, enrich_fifo_lots
+from pp_terminal.data.filters import filter_by_security
+from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, calculate_total_cost_basis, enrich_fifo_lots
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema
@@ -189,6 +190,41 @@ def test_fifo_matching_is_scoped_per_security_within_an_account() -> None:
     assert set(lots['securityId']) == {'sec1'}
     assert lots['shares'].sum() == pytest.approx(10.0)
     assert lots.iloc[0]['purchasePrice'] == pytest.approx(100.0)
+
+
+def test_cost_basis_by_security_equals_the_one_of_each_security_alone() -> None:
+    securities = pd.DataFrame(
+        [['ETF One', 'IE00B4L5Y983', 'EUR'], ['ETF Two', 'IE00B4L5YC18', 'EUR'], ['ETF Three', 'IE00B4L5YX21', 'EUR']],
+        columns=['name', 'wkn', 'currency'], index=['sec1', 'sec2', 'sec3'])
+    securities.index.name = 'securityId'
+
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 10.0, None],
+        [datetime(2021, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1500.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2022, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 15.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2022, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 15.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.SELL.value, 1200.0, 12.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2020, 6, 15), 'depot1', 'sec2', TransactionType.BUY.value, -5000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2020, 7, 15), 'depot2', 'sec2', TransactionType.DELIVERY_INBOUND.value, -600.0, 2.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 1, 10), 'depot1', 'sec2', TransactionType.SELL.value, 3000.0, 4.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2020, 2, 15), 'depot1', 'sec3', TransactionType.BUY.value, -800.0, 8.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 2, 15), 'depot1', 'sec3', TransactionType.SELL.value, 900.0, 8.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ], securities=securities)
+    transactions = portfolio.securities_account_transactions
+
+    cost_basis = calculate_cost_basis_by_security(transactions)
+
+    # sec1: the transfer moves the first lot and 5 of the second, the sell in depot2 consumes the first lot and 2 more,
+    # depot1 keeps 5 @ 150 (750), depot2 keeps 3 @ 150 (450)
+    # sec2: depot1 keeps 6 of 10 @ 500 (3000), depot2 keeps its delivery (600); sec3 is sold off
+    assert cost_basis.to_dict() == pytest.approx({'sec1': 1200.0, 'sec2': 3600.0})
+    for security_id in securities.index:
+        alone = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id=security_id))
+        assert cost_basis.get(security_id, 0.0) == pytest.approx(alone)
+
+
+def test_cost_basis_by_security_of_no_transactions_is_empty() -> None:
+    assert calculate_cost_basis_by_security(build_portfolio([]).securities_account_transactions).empty
 
 
 def test_same_day_transfers_between_distinct_pairs_do_not_collide() -> None:

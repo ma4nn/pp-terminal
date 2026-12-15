@@ -25,7 +25,7 @@ from rich.console import Console
 
 from pp_terminal.output.strategy import THEME
 from pp_terminal.domain.schemas import Attribute, PriceFreshness
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions, total_row, attribute_value_formatter, format_value, price_freshness_formatter
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, total_row, attribute_value_formatter, format_value, price_freshness_formatter, sort_tree, tree_labels
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -193,7 +193,7 @@ def test_hidden_index_is_not_rendered() -> None:
 
 
 def test_camel_case_headers_are_upper_cased_words() -> None:
-    df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z']})
+    df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z'], 'expectedReturn1': ['a'], 'capitalP10': ['b']})
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
     table.add_df(df)
 
@@ -202,6 +202,8 @@ def test_camel_case_headers_are_upper_cased_words() -> None:
     assert 'MEAN BALANCE' in out
     assert 'ACCOUNT ID' in out
     assert 'WKN' in out
+    assert 'EXPECTED RETURN 1' in out
+    assert 'CAPITAL P10' in out
     assert 'meanBalance' not in out
     assert 'accountId' not in out
 
@@ -345,6 +347,84 @@ def test_prices_are_marked_with_their_freshness() -> None:
     assert '●' not in _line_with(out, 'Unpriced')
     assert out.count('●') == 2  # not the shares
     assert re.search(r'10\.00\S* \S*●', _line_with(out, 'Fresh'))  # after the price, so the prices stay aligned
+
+
+def test_a_series_of_values_renders_as_sparkline_colored_by_its_direction() -> None:
+    df = pd.DataFrame({'name': ['Rising', 'Falling', 'Flat'], 'priceTrend': [(1.0, 2.0, 3.0), (3.0, 1.0, 2.0), (5.0, 5.0)]}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '\x1b[32m▁▅█' in _line_with(out, 'Rising')  # green
+    assert '\x1b[31m█▁▅' in _line_with(out, 'Falling')  # red
+    assert '▄▄' in _line_with(out, 'Flat')  # at half height
+
+
+def test_bar_columns_draw_a_bar_scaled_to_the_largest_value_after_it() -> None:
+    df = pd.DataFrame({'name': ['Large', 'Half', 'Small'], 'share': [0.5, 0.25, 0.0125]}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, bars=('share',)))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '█' * 10 in _line_with(out, 'Large')
+    assert '█' * 5 + '⠀' * 5 in _line_with(out, 'Half')
+    assert '▎' in _line_with(out, 'Small')  # an eighth of a cell at least
+    plain = re.sub(r'\x1b\[[0-9;]*m', '', out)
+    assert len({len(_line_with(plain, name).rstrip()) for name in ('Large', 'Half', 'Small')}) == 1  # padded, so the values stay aligned
+
+
+def test_columns_without_bars_stay_plain() -> None:
+    df = pd.DataFrame({'name': ['One'], 'share': [0.5]}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    assert '█' not in _render(table)
+
+
+def test_bars_are_left_out_of_a_table_too_narrow_for_them() -> None:
+    df = pd.DataFrame({'name': ['Large'], 'share': [0.5]}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, bars=('share',)))
+    table.add_df(df)
+
+    console = Console(force_terminal=True, width=14, theme=THEME)
+    with console.capture() as capture:
+        console.print(table)
+
+    assert '0.50' in capture.get()
+    assert '█' not in capture.get()
+
+
+_TREE_DF = pd.DataFrame({
+    'name': ['World', 'America', 'USA', 'Canada', 'Europe', 'Germany'],
+    'depth': [0, 1, 2, 2, 1, 2],
+    'value': [100.0, 70.0, 60.0, 10.0, 30.0, 30.0],
+})
+
+
+def test_tree_labels_draw_the_branches_to_each_row() -> None:
+    assert list(tree_labels(_TREE_DF, Tree('name', 'depth'))) == [
+        'World',
+        '├─ America',
+        '│  ├─ USA',
+        '│  └─ Canada',
+        '└─ Europe',
+        '   └─ Germany',
+    ]
+
+
+def test_sorting_a_tree_sorts_the_subcategories_among_themselves() -> None:
+    ascending = sort_tree(_TREE_DF, Tree('name', 'depth'), 'value', ascending=True)
+
+    assert list(ascending['name']) == ['World', 'Europe', 'Germany', 'America', 'Canada', 'USA']
+
+
+def test_rows_without_a_value_are_sorted_last_in_both_directions() -> None:
+    df = _TREE_DF.assign(value=[100.0, None, 60.0, 10.0, 30.0, 30.0])
+
+    for ascending in (True, False):
+        assert list(sort_tree(df, Tree('name', 'depth'), 'value', ascending)['name'])[1:3] == ['Europe', 'Germany']
 
 
 def test_date_attributes_are_shown_without_time() -> None:

@@ -119,7 +119,7 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         prices = (pd.read_sql_query('select datetime(tstamp) as date, * from price', self._db.connection, index_col=['date', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'value': np.float64})
                           .rename(columns={'value': 'price'}))[['price']]
         prices['price'] = prices['price'] / _SCALE
-        prices.index.set_names(['date', 'securityId'], inplace=True)
+        prices.index = prices.index.set_names(['date', 'securityId'])
 
         return SecurityPriceSchema.validate(prices)
 
@@ -139,7 +139,7 @@ left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfol
         ) * transactions['amount'] / _CENTS_PER_EURO
         transactions['taxes'] = transactions['taxes'] / _CENTS_PER_EURO
         transactions['fees'] = transactions['fees'] / _CENTS_PER_EURO
-        transactions.index.set_names(['date', 'accountId', 'securityId'], inplace=True)
+        transactions.index = transactions.index.set_names(['date', 'accountId', 'securityId'])
 
         return TransactionSchema.validate(transactions)
 

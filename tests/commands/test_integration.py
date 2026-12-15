@@ -35,21 +35,21 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.main import app
 
 
-def test_vap_2025_csv_output(request: TopRequest) -> None:
+def test_vap_2024_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     xml_file = fixtures_dir / 'kommer.ids.xml'
-    golden_file = fixtures_dir / 'expected_vap_2025_kommer.csv'
+    golden_file = fixtures_dir / 'expected_vap_2024_kommer.csv'
 
     result = runner.invoke(app, [
         '--file', str(xml_file),
+        '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
         '--no-cache',
         'simulate', 'vap',
-        '--year', '2025',
-        '--base-rate', '2.53',
+        '--year', '2024',
+        '--base-rate', '2.29',
         '--tax-rate', '26.375',
-        '--exempt-rate', '0',
         '--allowance', '0'
     ])
 
@@ -69,8 +69,8 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
             '--output', 'csv',
             '--no-cache',
             'simulate', 'vap',
-            '--year', '2025',
-            '--base-rate', '2.53',
+            '--year', '2024',
+            '--base-rate', '2.29',
             '--tax-rate', '26.375',
             '--exempt-rate', '0',
             *extra,
@@ -86,40 +86,6 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
 
     assert raw > 0
     assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
-
-
-def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(request: TopRequest, tmp_path: Path) -> None:
-    csv_file = tmp_path / 'paid_taxes.csv'
-    csv_file.write_text('isin;year;deemed_income\nUS0231351067;2023;0.1\nUS0231351067;2024;2.4033779\n', encoding='utf-8')  # Amazon, only 2023 deviates
-    config_file = tmp_path / 'config.toml'
-    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n\n[commands.validate.securities]\n'
-                           'rules = [{type = "paid-tax-validation", severity = "warning", tolerance = 0.001}]\n', encoding='utf-8')
-
-    result = CliRunner().invoke(app, [
-        '--file', str(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'),
-        '--config', str(config_file),
-        '--output', 'json',
-        '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
-    ])
-
-    assert result.exit_code == 0, f"Command failed with: {result.output}"
-    messages = {row['name']: row['messages'] for row in json.loads(result.stdout)}
-    assert messages['Amazon.com Inc.'] is None
-    assert messages['iShares Core MSCI Europe UCITS ETF EUR (Dist)'] == {
-        'severity': 'warning', 'text': 'unexpected/missing paid tax values: 2024 (calc: 0.39, csv: 0.00, +inf%)'}  # not the other years
-
-
-def test_vap_without_paid_tax_validation_has_no_messages(request: TopRequest) -> None:
-    result = CliRunner().invoke(app, [
-        '--file', str(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'),
-        '--output', 'json',
-        '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
-    ])
-
-    assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert all('messages' not in row for row in json.loads(result.stdout))
 
 
 def test_share_sell_csv_output(request: TopRequest) -> None:
@@ -971,7 +937,7 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
 
     result = CliRunner().invoke(app, [
         '--file', str(xml_file), '--no-cache', '--output', 'excel',
-        'simulate', 'vap', '--year', '2025', '--base-rate', '2.53', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

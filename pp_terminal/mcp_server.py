@@ -17,16 +17,19 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import functools
 import json
 import logging
 import math
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, ParamSpec, TypeVar, cast
 
 import pandas as pd
 import typer
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
 from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
@@ -40,7 +43,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
 from pp_terminal.exceptions import InputError
-from pp_terminal.output.strategy import JsonOutputStrategy
+from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances
@@ -75,7 +78,7 @@ native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteu
 
 _SUMMARY_COLUMNS = ['securityName', 'account', 'currency', 'shares', 'salePrice', 'costBasis',
                     'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                    'taxableGain', 'totalTax', 'netProceeds']
+                    'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 
 def _is_empty(value: Any) -> bool:
@@ -87,11 +90,28 @@ def _is_empty(value: Any) -> bool:
 
 
 def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
-    records = df.to_dict(orient='records')
+    records = df.apply(iso_dates).to_dict(orient='records')
     return [
         {k: v for k, v in record.items() if not _is_empty(v)}
         for record in records
     ]
+
+_P = ParamSpec('_P')
+_R = TypeVar('_R')
+
+
+def _report_input_errors(reported_as: type[ToolError | ResourceError]) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """MCPServer hides the message of any exception other than ToolError/ResourceError from the client."""
+    def decorator(handler: Callable[_P, _R]) -> Callable[_P, _R]:
+        @functools.wraps(handler)
+        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+            try:
+                return handler(*args, **kwargs)
+            except (InputError, ValueError) as error:
+                raise reported_as(str(error)) from error
+        return wrapper
+    return decorator
+
 
 def _resolve_security(portfolio: Portfolio, security: str) -> str:
     if security in portfolio.securities.index:
@@ -112,7 +132,7 @@ def _resolve_security(portfolio: Portfolio, security: str) -> str:
     raise InputError(f"Security '{security}' not found by ID or ISIN OR WKN")
 
 
-def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: disable=too-many-locals,too-many-statements
+def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
     builder = CachedPpPortfolioBuilder()
     output = JsonOutputStrategy()  # plain (icon-free) validation messages for MCP records
     state: dict[str, Any] = {
@@ -120,7 +140,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         'checksum': checksum(file_path),
     }
 
-    mcp = FastMCP(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
+    mcp = MCPServer(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
 
     def _ensure_fresh_portfolio() -> Portfolio:
         current_checksum = checksum(file_path)
@@ -131,6 +151,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return cast(Portfolio, state['portfolio'])
 
     @mcp.resource("portfolio://accounts", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def accounts_resource() -> str:
         """All portfolio accounts (deposit and securities) with their metadata."""
         portfolio = _ensure_fresh_portfolio()
@@ -140,6 +161,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.resource("portfolio://securities", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def securities_resource() -> str:
         """All portfolio securities with their metadata."""
         portfolio = _ensure_fresh_portfolio()
@@ -148,6 +170,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def taxonomies_resource() -> str:
         """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target allocation."""
         portfolio = _ensure_fresh_portfolio()
@@ -155,6 +178,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_securities(
         date: str | None = None,
         include_inactive: bool = False,
@@ -178,9 +202,10 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_accounts(
         date: str | None = None,
-        account_type: str | None = None,
+        account_type: Literal['DEPOSIT', 'SECURITIES'] | None = None,
         include_inactive: bool = False,
     ) -> list[dict[str, Any]]:
         """List all accounts with balances and validation warnings.
@@ -200,6 +225,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df.reset_index())
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_cash_flows(
         date: str | None = None,
         account_id: str | None = None,
@@ -239,6 +265,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_vap(
         year: int | None = None,
         tax_rate: float | None = None,
@@ -279,6 +306,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return sell_date, effective_tax_rate
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_fifo_lots(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         security: str | None = None,
         account_id: str | None = None,
@@ -290,7 +318,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
 
         Each row is one purchase lot (FIFO order) showing: securityName, isin, account, purchase date, shares,
         currency, purchasePrice, costBasis, fees, salePrice, grossProceeds, capitalGain,
-        deemedIncome (Vorabpauschale), taxableGain, totalTax, netProceeds.
+        deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
 
         Args:
             security: ISIN (e.g. 'IE00B4L5Y983') or securityId UUID to filter (defaults to all)
@@ -311,6 +340,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(result) if not result.empty else []
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_all(
         date: str | None = None,
         tax_rate: float | None = None,
@@ -320,7 +350,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         Use this to answer questions like 'what if I sell everything?' or 'how much tax on my portfolio?'.
         Each row is one security per account showing: securityName, account, currency, shares, salePrice,
         costBasis, fees, grossProceeds, capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax,
-        netProceeds. For individual FIFO lot detail, use query_fifo_lots instead.
+        taxRatio (totalTax / grossProceeds), netProceeds. For individual FIFO lot detail, use query_fifo_lots instead.
         To target a specific net amount (e.g. 'I need 1000 EUR after tax'), use simulate_sell_target_net instead.
 
         Args:
@@ -341,6 +371,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(summarize_sell_plan(lots)[_SUMMARY_COLUMNS])
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_shares(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         security: str,
         shares: float | None = None,
@@ -353,8 +384,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
 
         Returns the FIFO purchase lots consumed by the sale. Each row is one lot showing:
         securityName, purchase date, shares sold from that lot, currency, purchasePrice,
-        costBasis, fees, salePrice, grossProceeds, capitalGain, deemedIncome (Vorabpauschale),
-        taxableGain, totalTax, netProceeds.
+        costBasis, fees, salePrice, grossProceeds, capitalGain, deemedIncome (Vorabpauschale), exemptRate,
+        taxableGain, totalTax, taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
         To find the optimal shares to sell for a target net amount, use simulate_sell_target_net instead.
 
         Args:
@@ -377,6 +408,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(result) if not result.empty else []
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_target_net(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         target_net: float,
         security: str | None = None,
@@ -400,7 +432,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         (avoids dust trades); the remaining classes still reach the full target.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
-        capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax, netProceeds.
+        capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
         With a taxonomy each row also carries assetClass and classShare (the class's share of total gross proceeds).
 
         Args:
@@ -425,6 +458,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(result) if not result.empty else []
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_target_gross(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         target_gross: float,
         security: str | None = None,
@@ -446,7 +480,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         whose gross sale would fall below it (avoids dust trades); the remaining classes still reach the full target.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
-        capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax, netProceeds.
+        capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
         With a taxonomy each row also carries assetClass and classShare (the class's share of total gross proceeds).
 
         Args:

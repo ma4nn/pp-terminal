@@ -20,6 +20,7 @@
 # pylint: disable=duplicate-code
 
 import json
+import logging
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -67,3 +68,65 @@ def test_vap_checks_the_valid_months_of_the_paid_tax_validation_against_today(tm
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert any(row.get('messages') for row in json.loads(result.stdout)) is is_shown
+
+
+def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(tmp_path: Path) -> None:
+    csv_file = tmp_path / 'paid_taxes.csv'
+    csv_file.write_text('isin;year;deemed_income\nUS0231351067;2023;0.1\nUS0231351067;2024;2.4033779\n', encoding='utf-8')  # Amazon, only 2023 deviates
+    config_file = tmp_path / 'config.toml'
+    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n\n[commands.validate.securities]\n'
+                           'rules = [{type = "paid-tax-validation", severity = "warning", tolerance = 0.001}]\n', encoding='utf-8')
+
+    result = CliRunner().invoke(app, [
+        '--file', str(FIXTURES / 'kommer.ids.xml'),
+        '--config', str(config_file),
+        '--output', 'json',
+        '--no-cache',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    messages = {row['name']: row['messages'] for row in json.loads(result.stdout)}
+    assert messages['Amazon.com Inc.'] is None
+    assert messages['iShares Core MSCI Europe UCITS ETF EUR (Dist)'] == {
+        'severity': 'warning', 'text': 'unexpected/missing paid tax values: 2024 (calc: 0.39, csv: 0.00, +inf%)'}  # not the other years
+
+
+def test_vap_without_paid_tax_validation_has_no_messages() -> None:
+    result = CliRunner().invoke(app, [
+        '--file', str(FIXTURES / 'kommer.ids.xml'),
+        '--output', 'json',
+        '--no-cache',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert all('messages' not in row for row in json.loads(result.stdout))
+
+
+@pytest.mark.parametrize('config, hinted', [(('--config', 'kommer.toml'), False), ((), True)])
+def test_vap_hints_at_the_exempt_rate_attribute_only_without_one(monkeypatch: pytest.MonkeyPatch, config: tuple[str, ...], hinted: bool) -> None:
+    monkeypatch.chdir(FIXTURES)
+
+    result = CliRunner().invoke(app, [
+        '--file', 'kommer.ids.xml', *config, '--output', 'table', '--no-cache',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('custom security attribute' in result.output) is hinted
+
+
+@pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])
+def test_vap_warns_on_outdated_year_end_prices(caplog: pytest.LogCaptureFixture, year: str, outdated: bool) -> None:
+    xml_file = FIXTURES / 'kommer.ids.xml'  # its prices end on 2025-01-20
+
+    with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
+        result = CliRunner().invoke(app, [
+            '--file', str(xml_file), '--output', 'csv', '--no-cache',
+            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('outdated prices on 2025-12-31' in caplog.text) is outdated
+    assert ('iShares MSCI EM UCITS ETF (Dist) (2025-01-20)' in caplog.text) is outdated

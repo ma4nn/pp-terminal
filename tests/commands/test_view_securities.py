@@ -55,7 +55,7 @@ def provide_securities_portfolio() -> Portfolio:
         [datetime(2022, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, 5000.0, 50.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
         [datetime(2023, 6, 10), 'depot1', 'sec1', TransactionType.BUY.value, 7000.0, 30.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
         [datetime(2024, 1, 5), 'depot1', 'sec1', TransactionType.SELL.value, 2000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
-        [datetime(2023, 3, 20), 'depot1', 'sec2', TransactionType.BUY.value, 9000.0, 25.5, AccountType.SECURITIES.value, 'USD', 0.0],
+        [datetime(2023, 3, 20), 'depot1', 'sec2', TransactionType.BUY.value, 9000.0, 25.5, AccountType.SECURITIES.value, 'USD', 0.0, 0.0],
     ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
     transactions = transactions.set_index(['date', 'accountId', 'securityId'])
 
@@ -327,7 +327,7 @@ def test_latest_price_date_is_in_json_when_asked_for(securities_portfolio: Portf
 
     records = json.loads(capsys.readouterr().out)
 
-    assert {pd.to_datetime(record['latestPriceDate'], unit='ms') for record in records} == {pd.Timestamp(2024, 12, 31)}
+    assert {record['latestPriceDate'] for record in records} == {'2024-12-31'}
 
 
 def test_price_trend_over_the_past_year_is_shown_when_asked_for(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:

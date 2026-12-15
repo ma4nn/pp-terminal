@@ -51,7 +51,7 @@ def fifo_sell(transactions: pd.DataFrame, ctx: SellContext, shares_to_sell: floa
     if lots.empty:
         return TaxLotSellSchema.empty()
 
-    return finalize_sell_lots(FixedSharesStrategy(shares_to_sell).select_lots(lots), ctx.tax_rate)
+    return finalize_sell_lots(FixedSharesStrategy(shares_to_sell).select_lots(lots))
 
 
 @pytest.fixture(autouse=True)

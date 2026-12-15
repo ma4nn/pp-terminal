@@ -106,6 +106,8 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
         converter = attribute_types[column_name]
         if 'Percent' in converter and isinstance(value, float):
             return format_percent(value)
+        if 'DateConverter' in converter and isinstance(value, pd.Timestamp):
+            return str(value.strftime('%Y-%m-%d'))
 
     if isinstance(value, Money):
         formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
@@ -197,6 +199,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     table_hidden_columns: tuple[str, ...] = ()  # a listed index name hides the index as well
     show_total: bool = True
     non_summable_columns: tuple[str, ...] = ()  # numeric columns whose sum is meaningless, e.g. percentages
+    ratio_columns: dict[str, tuple[str, str]] = field(default_factory=dict)  # totalled as sum(numerator) / sum(denominator)
     footer_lines: int = 0
     value_formatter: Callable[[Any, str, pd.Series], str] = format_value
     dimmed_rows: set[Any] = field(default_factory=set)
@@ -209,7 +212,11 @@ def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
     summed_rows = df.iloc[:-options.footer_lines] if options.footer_lines > 0 else df
     numeric = summed_rows.select_dtypes(include='number')
     prices = [col for col in numeric.columns if str(col).lower().endswith('price')]  # summing prices is meaningless
-    row = numeric.sum().drop([*options.non_summable_columns, *prices], errors='ignore').astype(object)
+    sums = numeric.sum()
+    row = sums.drop([*options.non_summable_columns, *prices, *options.ratio_columns], errors='ignore').astype(object)
+    for column, (numerator, denominator) in options.ratio_columns.items():
+        if column in df.columns and sums.get(denominator):
+            row[column] = float(sums[numerator] / sums[denominator])
     if 'currency' in df.columns and not (currency_mode := df['currency'].mode()).empty:
         row['currency'] = currency_mode[0]
     if not options.show_index:

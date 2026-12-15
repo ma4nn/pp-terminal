@@ -58,7 +58,7 @@ from pp_terminal.commands.metadata import CommandMetadata, DrillDown, Link, get_
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.exceptions import InputError
-from pp_terminal.output.strategy import AMBER, RED, THEME, RichOutputStrategy
+from pp_terminal.output.strategy import RED, THEME, RichOutputStrategy
 from pp_terminal.output.table_decorator import TableOptions, camel_case_to_title
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import footer
@@ -483,7 +483,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
                                  {uuid: attribute.column for uuid, attribute in (portfolio.security_attributes | portfolio.account_attributes).items()})
 
         cursor, gray, light_gray = '#0050c8', '#555555', '#777777'
-        self.register_theme(Theme(name='amber', primary=AMBER, accent='#00d7ff', error=RED, warning='#ffd700', success='green', foreground='#ffffff',
+        self.register_theme(Theme(name='amber', primary='#fb8b1e', accent='#00d7ff', error=RED, warning='#ffd700', success='green', foreground='#ffffff',
                                   background='#000000', surface='#000000', panel='#1c1c1c', dark=True, variables={
                                       'border-blurred': gray, 'block-cursor-background': cursor, 'block-cursor-foreground': 'white',
                                       'block-cursor-blurred-background': cursor, 'block-cursor-blurred-foreground': 'white',

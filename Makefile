@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-CHECK_DIRS = pp_terminal tests
+CHECK_DIRS = pp_terminal tests scripts
 
 all: install check test build
 
@@ -20,6 +20,9 @@ check:
 test:
 	uv run coverage run --data-file=tests/.coverage -m pytest -n auto tests
 	uv run coverage combine --quiet --data-file=tests/.coverage
+
+screenshots:
+	uv run python scripts/screenshots.py
 
 test-mutations:
 	uv run mutmut run; status=$$?; uv run mutmut results; exit $$status

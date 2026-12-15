@@ -171,17 +171,41 @@ def _calculate_cost_basis(df: DataFrame[TaxLotSchema]) -> DataFrame[TaxLotSchema
     return TaxLotSchema.validate(df)
 
 
-def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema], tax_rate: Percent) -> DataFrame[TaxLotSellSchema]:
-    df = _calculate_cost_basis(df)
+def _order_keys(df: pd.DataFrame) -> list[Any]:
+    return [df[key] if key in df.columns else df.index.get_level_values(key) for key in ('accountId', 'securityId')]
+
+
+def _apply_tax(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
+    df['totalTax'] = df['taxableGain'] * (df['taxRate'] / 100.0)
+    df['netProceeds'] = df['grossProceeds'] - df['totalTax']
+    return df
+
+
+def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
+    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees'].fillna(0)
     df['grossProceeds'] = df['shares'] * df['salePrice']
     df['capitalGain'] = df['grossProceeds'] - df['costBasis']
 
     adjusted_gain = (df['capitalGain'] - df['deemedIncome']).clip(lower=0)
     df['taxableGain'] = (adjusted_gain * (1 - df['exemptRate'] / 100)).clip(lower=0)
-    df['totalTax'] = (df['taxableGain'] * (tax_rate / 100.0)).clip(lower=0)
-    df['netProceeds'] = df['grossProceeds'] - df['totalTax']
-    df['netProceedsPerShare'] = df['netProceeds'] / df['shares']
-    return df
+    return _apply_tax(df)
+
+
+def signed_taxable_gain(df: pd.DataFrame) -> pd.Series:
+    """Taxable gain of each lot before netting, negative for a lot realizing a loss."""
+    return (df['capitalGain'] - df['deemedIncome']) * (1 - df['exemptRate'] / 100)
+
+
+def _net_taxable_gain_per_order(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
+    """The bank taxes the gain of a whole sale order, so losing lots offset the gaining lots of the same security
+    and account; the order's taxable gain is attributed to its gaining lots in proportion to their gains."""
+    lot_gain = signed_taxable_gain(df)
+    order = _order_keys(df)
+    order_gain = lot_gain.groupby(order).transform('sum').clip(lower=0)
+    gaining = lot_gain.clip(lower=0)
+    gaining_total = gaining.groupby(order).transform('sum')
+    df['taxableGain'] = (gaining / gaining_total.where(gaining_total > 0) * order_gain).fillna(0.0)
+    return _apply_tax(df)
 
 
 def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContext) -> DataFrame[TaxLotSellSchema]:
@@ -192,14 +216,14 @@ def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContex
 
     df = TaxLotSchema.validate(df)
     df['salePrice'] = ctx.sell_price
+    df['taxRate'] = ctx.tax_rate
     df['exemptRate'] = ctx.exempt_rate
     df['deemedIncome'] = calculate_prepaid_tax_per_lot(df, ctx.sell_date, ctx.tax_csv_data).values
 
     df['feePerShare'] = df['fees'].fillna(0) / df['shares']
     df['deemedIncomePerShare'] = df['deemedIncome'] / df['shares']
 
-    df = _compute_sell_metrics(df, ctx.tax_rate)
-    return df
+    return _compute_sell_metrics(df)
 
 
 def enrich_fifo_lots_per_security(transactions: DataFrame[TransactionSchema], contexts: dict[str, SellContext]) -> DataFrame[TaxLotSellSchema]:
@@ -213,13 +237,12 @@ def enrich_fifo_lots_per_security(transactions: DataFrame[TransactionSchema], co
     return cast(DataFrame[TaxLotSellSchema], pd.concat(enriched)) if enriched else TaxLotSellSchema.empty()
 
 
-def finalize_sell_lots(lots: DataFrame[TaxLotSellSchema], tax_rate: Percent) -> DataFrame[TaxLotSellSchema]:
-    """Recalculate sell metrics after a strategy has adjusted shares."""
+def finalize_sell_lots(lots: pd.DataFrame) -> DataFrame[TaxLotSellSchema]:
+    """Recalculate sell metrics for the lots actually sold, netting gains and losses within each sale order."""
     df = lots.copy()
     df['fees'] = df['feePerShare'] * df['shares']
     df['deemedIncome'] = df['deemedIncomePerShare'] * df['shares']
-    df = _compute_sell_metrics(df, tax_rate)
-    return df
+    return _net_taxable_gain_per_order(_compute_sell_metrics(df))
 
 
 def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Money:

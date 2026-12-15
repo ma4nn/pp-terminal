@@ -101,6 +101,21 @@ def test_vap_hints_at_the_exempt_rate_attribute_only_without_one(request: TopReq
     assert ('custom security attribute' in result.output) is hinted
 
 
+@pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])
+def test_vap_warns_on_outdated_year_end_prices(request: TopRequest, caplog: pytest.LogCaptureFixture, year: str, outdated: bool) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'  # its prices end on 2025-01-20
+
+    with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
+        result = CliRunner().invoke(app, [
+            '--file', str(xml_file), '--output', 'csv', '--no-cache',
+            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('outdated prices on 2025-12-31' in caplog.text) is outdated
+    assert ('iShares MSCI EM UCITS ETF (Dist) (2025-01-20)' in caplog.text) is outdated
+
+
 def test_share_sell_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'

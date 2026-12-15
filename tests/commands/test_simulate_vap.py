@@ -54,8 +54,10 @@ class _February(datetime):
 def test_vap_checks_the_valid_months_of_the_paid_tax_validation_against_today(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                               valid_month: int, is_shown: bool) -> None:
     monkeypatch.setattr('pp_terminal.domain.portfolio_snapshot.datetime', _February)
+    csv_file = tmp_path / 'paid_taxes.csv'
+    csv_file.write_text('isin;year;deemed_income\nUS0231351067;2024;2.4033779\n', encoding='utf-8')
     config_file = tmp_path / 'config.toml'
-    config_file.write_text(f'[tax]\nfiles = ["{FIXTURES / "paid_taxes_kommer.csv"}"]\n\n[commands.validate.securities]\n'
+    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n\n[commands.validate.securities]\n'
                            f'rules = [{{type = "paid-tax-validation", severity = "warning", valid-months = [{valid_month}]}}]\n', encoding='utf-8')
 
     result = CliRunner().invoke(app, [

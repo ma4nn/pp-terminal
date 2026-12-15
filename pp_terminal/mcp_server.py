@@ -31,7 +31,12 @@ from mcp.server.fastmcp import FastMCP
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
-from pp_terminal.commands.view_prices import prepare_prices_df, resolve_security
+from pp_terminal.commands.view_prices import (
+    build_price_index,
+    resolve_security,
+    security_currency,
+    slice_prices_df,
+)
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns
@@ -64,7 +69,7 @@ Tool selection guide:
 - "Sell X EUR worth" / "Liquidate X of market value" / "Realize X gross" / "Withdraw grossPerYear from a plan" → simulate_sell_target_gross
 - "What if I sell N shares of X?" → simulate_sell_shares
 - "Show FIFO lots for X" / "Purchase history for X" → query_fifo_lots
-- "Show historical prices for X" / "Price history of X" → query_security_prices
+- "Show historical prices for X" / "Price history of X" → query_security_prices (or query_securities_prices for multiple securities)
 - "Calculate Vorabpauschale" / "VAP for year X" → simulate_vap
 
 The sell/FIFO tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
@@ -154,6 +159,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
     state: dict[str, Any] = {
         'portfolio': builder.construct(file_path),
         'checksum': checksum(file_path),
+        'prices_index': None,
     }
 
     mcp = FastMCP(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
@@ -164,7 +170,13 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             log.info("XML file changed, rebuilding portfolio")
             state['portfolio'] = builder.construct(file_path)
             state['checksum'] = current_checksum
+            state['prices_index'] = None
         return cast(Portfolio, state['portfolio'])
+
+    def _get_price_index(portfolio: Portfolio) -> dict[str, pd.DataFrame]:
+        if state['prices_index'] is None:
+            state['prices_index'] = build_price_index(portfolio)
+        return cast(dict[str, pd.DataFrame], state['prices_index'])
 
     @mcp.resource("portfolio://accounts", mime_type="application/json")
     def accounts_resource() -> str:
@@ -257,8 +269,49 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         security_id = resolve_security(portfolio, security)
         parsed_from = datetime.fromisoformat(from_date) if from_date else None
         parsed_to = datetime.fromisoformat(to_date) if to_date else None
-        df = prepare_prices_df(portfolio, security_id, parsed_from, parsed_to, limit)
+        df = slice_prices_df(
+            _get_price_index(portfolio).get(security_id),
+            security_currency(portfolio, security_id),
+            parsed_from,
+            parsed_to,
+            limit,
+        )
         return _clean_records(df)
+
+    @mcp.tool()
+    def query_securities_prices(
+        securities: list[str] | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        limit: int | None = _DEFAULT_PRICE_LIMIT,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Batch-fetch historical prices for multiple securities in one call.
+
+        Args:
+            securities: List of securityId UUIDs, ISINs, or WKNs (defaults to all securities)
+            from_date: Inclusive start date as ISO string, e.g. '2024-01-01' (defaults to earliest available)
+            to_date: Inclusive end date as ISO string, e.g. '2025-12-31' (defaults to latest available)
+            limit: Maximum number of most recent entries per security in chronological order (defaults to 250; pass null for all)
+        """
+        portfolio = _ensure_fresh_portfolio()
+        parsed_from = datetime.fromisoformat(from_date) if from_date else None
+        parsed_to = datetime.fromisoformat(to_date) if to_date else None
+        price_index = _get_price_index(portfolio)
+        targets = (
+            [(item, resolve_security(portfolio, item)) for item in securities]
+            if securities is not None
+            else [(str(sid), str(sid)) for sid in portfolio.securities.index]
+        )
+        return {
+            key: _clean_records(slice_prices_df(
+                price_index.get(sid),
+                security_currency(portfolio, sid),
+                parsed_from,
+                parsed_to,
+                limit,
+            ))
+            for key, sid in targets
+        }
 
     @mcp.tool()
     def query_accounts(

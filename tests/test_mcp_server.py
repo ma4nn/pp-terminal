@@ -32,7 +32,7 @@ def provide_mcp_server(request: TopRequest) -> FastMCP:
 def _call(mcp: FastMCP, tool: str, arguments: dict[str, Any] | None = None) -> Any:
     """Invokes a tool the way a client does and returns its structured result."""
     _, structured = cast(tuple[Any, dict[str, Any]], asyncio.run(mcp.call_tool(tool, arguments or {})))
-    return structured['result']
+    return structured['result'] if 'result' in structured else structured
 
 
 def test_query_cash_flows_reports_every_currency(mcp: FastMCP) -> None:
@@ -151,3 +151,39 @@ def test_query_holdings_is_offered_to_the_model(mcp: FastMCP) -> None:
 
     assert 'query_holdings' in tools
     assert set(tools['query_holdings'].inputSchema['properties']) == {'include_inactive', 'in_stock_only'}
+
+
+def test_query_securities_prices_batches_multiple_securities(mcp: FastMCP) -> None:
+    batch = _call(mcp, 'query_securities_prices', {
+        'securities': ['IE00B1YZSC51', 'DE0007100000', 'dfd4a396-34fe-484c-8130-4fecde91039d'],
+        'from_date': '2025-01-15',
+        'to_date': '2025-01-20',
+        'limit': 2,
+    })
+
+    assert set(batch) == {'IE00B1YZSC51', 'DE0007100000', 'dfd4a396-34fe-484c-8130-4fecde91039d'}
+    assert batch['IE00B1YZSC51'] == [
+        {'date': '2025-01-17', 'price': 32.595, 'currency': 'EUR'},
+        {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'},
+    ]
+    assert batch['DE0007100000'] == _call(mcp, 'query_security_prices', {
+        'security': 'DE0007100000',
+        'from_date': '2025-01-15',
+        'to_date': '2025-01-20',
+        'limit': 2,
+    })
+    assert batch['dfd4a396-34fe-484c-8130-4fecde91039d'] == []
+
+    all_securities = _call(mcp, 'query_securities_prices', {'limit': 1})
+    assert len(all_securities) >= 3
+    assert all(len(prices) <= 1 for prices in all_securities.values())
+    assert sum(1 for prices in all_securities.values() if len(prices) == 1) >= 2
+    assert all_securities['dfd4a396-34fe-484c-8130-4fecde91039d'] == []
+    assert _call(mcp, 'query_securities_prices', {'securities': []}) == {}
+
+
+def test_query_securities_prices_is_offered_to_the_model(mcp: FastMCP) -> None:
+    tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+    assert 'query_securities_prices' in tools
+    assert set(tools['query_securities_prices'].inputSchema['properties']) == {'securities', 'from_date', 'to_date', 'limit'}

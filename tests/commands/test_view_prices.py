@@ -17,7 +17,7 @@ import pytest
 from _pytest.fixtures import TopRequest
 from typer.testing import CliRunner
 
-from pp_terminal.commands.view_prices import prepare_prices_df, resolve_security
+from pp_terminal.commands.view_prices import build_price_index, prepare_prices_df, resolve_security, slice_prices_df
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.exceptions import InputError
 from pp_terminal.main import app
@@ -108,3 +108,16 @@ def test_cli_view_prices_outputs_json_and_csv(request: TopRequest) -> None:
     assert csv_result.exit_code == 0, csv_result.output
     assert 'date,price,currency' in csv_result.stdout
     assert '2025-01-21' in csv_result.stdout
+
+
+def test_build_price_index_and_slice_prices_df() -> None:
+    portfolio = _portfolio()
+    index = build_price_index(portfolio)
+
+    assert set(index) == {'sec-1', 'sec-2'}
+    sliced = slice_prices_df(index['sec-1'], 'EUR', limit=2)
+    assert sliced.to_dict('records') == [
+        {'date': '2025-01-02', 'price': 101.0, 'currency': 'EUR'},
+        {'date': '2025-01-03', 'price': 102.5, 'currency': 'EUR'},
+    ]
+    assert slice_prices_df(None, 'EUR').empty

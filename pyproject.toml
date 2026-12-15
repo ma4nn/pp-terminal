@@ -1,8 +1,7 @@
 [project]
 name = "pp-terminal"
-description = "The Analytic Companion for Portfolio Performance"
+description = "Your Analytics Companion for Portfolio Performance"
 authors = [{ name = "Christoph Massmann", email = "chris@dev-investor.de" }]
-readme = "README.md"
 requires-python = ">=3.13,<4.0.0"
 license = "GPL-3.0-or-later"
 dependencies = [
@@ -20,16 +19,27 @@ dependencies = [
 ]
 scripts = { pp-terminal = "pp_terminal.main:app" }
 entry-points = { "pp_terminal.commands" = { "view.accounts" = "pp_terminal.commands.view_accounts:app", "view.cash-flows" = "pp_terminal.commands.view_cash_flows:app", "view.securities" = "pp_terminal.commands.view_securities:app", "view.taxonomies" = "pp_terminal.commands.view_taxonomies:app", "simulate.vorabpauschale" = "pp_terminal.commands.simulate_vap:app", "simulate.interest" = "pp_terminal.commands.simulate_interest:app", "simulate.share-sell" = "pp_terminal.commands.simulate_share_sell:app", "simulate.pmt" = "pp_terminal.commands.simulate_pmt:app", "simulate.pmt-outlook" = "pp_terminal.commands.simulate_pmt_outlook:app", "validate" = "pp_terminal.commands.validate:app", "export" = "pp_terminal.commands.export:app", "init" = "pp_terminal.commands.init:app" } }
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 
 
 [build-system]
-requires = ["hatchling>=1.27,<2", "hatch-vcs>=0.4,<1"]
+requires = ["hatchling>=1.27,<2", "hatch-vcs>=0.4,<1", "hatch-fancy-pypi-readme>=25.1,<26"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
 source = "vcs"
 raw-options = { local_scheme = "no-local-version" }
+
+# PyPI does not resolve relative image paths
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(docs/'
+replacement = '](https://raw.githubusercontent.com/ma4nn/pp-terminal/master/docs/'
 
 [tool.hatch.build.targets.wheel]
 # hatchling >=1.32 defaults to metadata 2.5, which twine in gh-action-pypi-publish rejects (packaging <26.1)
@@ -51,6 +61,7 @@ dev = [
     "bandit>=1.8.2,<2.0.0",
     "mutmut>=3.4.0,<4.0.0",
     "coverage>=7.13.1,<8.0.0",
+    "resvg-py>=0.5.0",
 ]
 
 [tool.mutmut]

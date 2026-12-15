@@ -13,10 +13,12 @@ import asyncio
 import shutil
 import json
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any, cast
 
 import pytest
 from _pytest.fixtures import TopRequest
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp_types import CallToolResult
@@ -98,7 +100,7 @@ def test_resource_reports_an_xml_file_that_became_unreadable(request: TopRequest
 
 def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
     mcp = create_mcp_server(Path(__file__).parent / 'fixtures' / 'account_attribute.ids.xml', empty_config())
-    contents = asyncio.run(mcp.read_resource('portfolio://accounts'))
+    contents = cast(Iterable[ReadResourceContents], asyncio.run(mcp.read_resource('portfolio://accounts')))
 
     accounts = json.loads(next(iter(contents)).content)
 

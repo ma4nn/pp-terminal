@@ -35,21 +35,21 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.main import app
 
 
-def test_vap_2025_csv_output(request: TopRequest) -> None:
+def test_vap_2024_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     xml_file = fixtures_dir / 'kommer.ids.xml'
-    golden_file = fixtures_dir / 'expected_vap_2025_kommer.csv'
+    golden_file = fixtures_dir / 'expected_vap_2024_kommer.csv'
 
     result = runner.invoke(app, [
         '--file', str(xml_file),
+        '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
         '--no-cache',
         'simulate', 'vap',
-        '--year', '2025',
-        '--base-rate', '2.53',
+        '--year', '2024',
+        '--base-rate', '2.29',
         '--tax-rate', '26.375',
-        '--exempt-rate', '0',
         '--allowance', '0'
     ])
 
@@ -69,8 +69,8 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
             '--output', 'csv',
             '--no-cache',
             'simulate', 'vap',
-            '--year', '2025',
-            '--base-rate', '2.53',
+            '--year', '2024',
+            '--base-rate', '2.29',
             '--tax-rate', '26.375',
             '--exempt-rate', '0',
             *extra,
@@ -942,7 +942,7 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
 
     result = CliRunner().invoke(app, [
         '--file', str(xml_file), '--no-cache', '--output', 'excel',
-        'simulate', 'vap', '--year', '2025', '--base-rate', '2.53', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

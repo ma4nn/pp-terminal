@@ -22,11 +22,7 @@ You can run the single commands individually or _pp-terminal_ can act as an [MCP
 
 This application **supports specific tax concepts** like FIFO, [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale), [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
 [Grundfreibetrag](https://de.wikipedia.org/wiki/Grundfreibetrag_(Deutschland)), [Günstigerprüfung](https://de.wikipedia.org/wiki/G%C3%BCnstigerpr%C3%BCfung)
-and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(Deutschland)).  
-
-> [!IMPORTANT]
-> I am not a tax consultant. All results of this application are just a non-binding indication and without guarantee.
-> They may deviate from the actual values.
+and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(Deutschland)).
 
 For example, _pp-terminal_ lets you find out which shares to sell to receive a certain amount after taxes:
 ![Share sell simulation in pp-terminal](docs/sample_share_sell.svg)
@@ -34,8 +30,9 @@ For example, _pp-terminal_ lets you find out which shares to sell to receive a c
 Or to calculate the Vorabpauschale (preliminary taxes) for Germany:
 ![Vorabpauschale command in pp-terminal](docs/sample_vorabpauschale.svg)
 
-> [!TIP]
-> Using MoneyMoney for managing your finances? Check out how to [export Sankey Charts](https://github.com/ma4nn/moneymoney-sankey).
+> [!IMPORTANT]
+> I am not a tax consultant. All results of this application are just a non-binding indication and without guarantee.
+> They may deviate from the actual values.
 
 1. [Available Commands](#available-commands)
 2. [Requirements](#requirements)
@@ -182,6 +179,9 @@ pp-terminal --file depot.xml --anonymize export anonymized.xml
 Per-attribute anonymization is configured under `[anonymize.attributes."<uuid>"]` — a `provider` from
 [Faker](https://faker.readthedocs.io/en/master/providers.html) plus optional `args`; the section's presence alone enables
 anonymization. Run `pp-terminal init` for the format.
+
+> [!TIP]
+> Using MoneyMoney for managing your finances? Check out my extension to [export interactive Sankey Charts](https://github.com/ma4nn/moneymoney-sankey).
 
 ## Requirements
 
@@ -349,7 +349,7 @@ If your command makes sense for a broader audience, I'm happy to accept a [pull 
 
 In case you are experiencing any problems:
 1. Use the [kommer sample](tests/fixtures/kommer.toml) or create an [anonymized version](#export) of your portfolio (verify!)
-2. Add the `--verbose` option (or its synonym `--debug`) to the command that is causing the issue
+2. Add the `--debug` option to the command that is causing the issue
 3. And [submit a new issue](https://github.com/ma4nn/pp-terminal/issues/new) and include the results from steps 1. and 2.
 
 ## License

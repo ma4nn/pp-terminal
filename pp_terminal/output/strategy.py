@@ -52,15 +52,14 @@ THEME = Theme({
     'tag.hint': 'bold black on cornflower_blue',
     'tag.warning': f'bold black on {YELLOW}',
     'tag.error': f'bold black on {RED}',
+    'tag.info': 'bold black on white',
+    'tag.debug': 'bold black on grey50',
     'message.warning': YELLOW,
     'message.error': RED,
     'price.current': 'green',
     'price.recent': YELLOW,
     'price.outdated': RED,
     'command': AMBER,
-    'logging.level.warning': YELLOW,
-    'logging.level.error': f'bold {RED}',
-    'logging.level.critical': f'bold reverse {RED}',
 })
 
 

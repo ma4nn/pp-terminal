@@ -101,6 +101,8 @@ the assumptions of the model.
 
 `simulate share-sell` reuses the global `taxonomy` as the default for `--preserve-allocation`, and
 `[commands.simulate.share-sell] min-amount` sets a per-order floor below which small holdings are consolidated or left unsold.
+`--fields` selects the columns, e.g. `--summary --fields=SecurityName,TotalTax,NetProceeds`; the per-lot view and the `--summary`
+plan offer different columns, `--fields=xx` lists the available ones.
 
 `simulate vap` calculates the Vorabpauschale (preliminary taxes) for Germany:
 ![Vorabpauschale command in pp-terminal](docs/sample_vorabpauschale.svg)

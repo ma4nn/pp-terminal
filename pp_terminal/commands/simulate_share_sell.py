@@ -39,6 +39,7 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.utils.config import Config, ConfigModel, command_config
 from pp_terminal.utils.helper import footer, format_percent, format_money
 from pp_terminal.utils.options import tax_rate_callback
+from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
@@ -71,6 +72,7 @@ _PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency'
                          'grossProceeds', 'capitalGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 _TAX_RATIO = ('totalTax', 'grossProceeds')
+_TABLE_HIDDEN_COLUMNS = ('salePriceDate', 'exemptRate', 'accountId', 'securityId')
 
 
 def tax_ratio(df: pd.DataFrame) -> pd.Series:
@@ -118,6 +120,10 @@ def _loss_offset_hint(lots: pd.DataFrame, tax_rate: Percent) -> str | None:
              for currency, row in losses.iterrows()]
     return (f'Losses of {", ".join(parts)} are not offset against the gains of other securities, '
             "as your bank's loss pot would do (stock losses only against stock gains).")
+
+
+def select_fields(result: pd.DataFrame, fields: str) -> list[str]:
+    return normalize_columns(fields.split(','), list(result.columns))
 
 
 def get_today() -> datetime:
@@ -322,6 +328,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         taxonomy: Annotated[str | None, typer.Option("--preserve-allocation", metavar="TAXONOMY", help="Preserve the asset allocation while reaching --target-net/--target-gross using this taxonomy's classes; defaults to config")] = None,
         min_amount: Annotated[Money | None, typer.Option("--min-amount", help="Minimum gross size per sell order; small holdings consolidate within their class or stay unsold (preserve-allocation only); defaults to config", min=0.01)] = None,
         summary: Annotated[bool, typer.Option("--summary", help="Aggregate the FIFO lots into one row per security (an actionable sell plan)")] = False,
+        fields: Annotated[str | None, typer.Option(help="Comma-separated columns to show, an unknown one lists all available")] = None,
         tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
 ) -> None:
     """
@@ -357,10 +364,6 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         console.print(output.empty_result())
         return
 
-    console.print(output.introduction(_sell_introduction(
-        _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount, tax_rate
-    )))
-
     loss_offset_hint = _loss_offset_hint(result, tax_rate)
 
     if summary:
@@ -371,11 +374,21 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
 
     title = "Share Sale Plan" if summary else "Share Sale Simulation"
     freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
+    requested = [column.strip().lower() for column in fields.split(',')] if fields is not None else []
+    if fields is not None:
+        result = result[select_fields(result, fields)]
+
+    console.print(output.introduction(_sell_introduction(
+        _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount, tax_rate
+    )))
     console.print(*output.result_table(
         result,
-        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate', 'exemptRate', 'accountId', 'securityId'),
+        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True,
+                     keep_columns=tuple(result.columns) if fields is not None else (),
+                     table_hidden_columns=tuple(column for column in _TABLE_HIDDEN_COLUMNS if column.lower() not in requested),
                      value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
-                     non_summable_columns=('classShare',), ratio_columns={'taxRatio': _TAX_RATIO})
+                     non_summable_columns=('classShare', 'taxRatio'),
+                     ratio_columns={'taxRatio': _TAX_RATIO} if set(_TAX_RATIO) <= set(result.columns) else {})
     ))
 
     if loss_offset_hint:

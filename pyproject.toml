@@ -62,6 +62,7 @@ dev = [
     "mutmut>=3.4.0,<4.0.0",
     "coverage>=7.13.1,<8.0.0",
     "resvg-py>=0.5.0",
+    "fonttools>=4.60",
 ]
 
 [tool.mutmut]

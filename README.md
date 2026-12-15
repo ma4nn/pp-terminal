@@ -1,18 +1,20 @@
-# pp-terminal - The Analytic Companion for Portfolio Performance
+# pp-terminal - Your Analytics for Portfolio Performance
 
 ![build status](https://github.com/ma4nn/pp-terminal/actions/workflows/ci.yml/badge.svg) [![Join My Discord](https://dev-investor.de/wp-content/uploads/join-discord.svg)](https://dev-investor.de/chat)
 
-A powerful command-line interface (CLI) that allows programmatic access to [Portfolio Performance](https://www.portfolio-performance.info/) data 
-to offer a whole new level of insights into your assets.
+![pp-terminal — Your Analytics for Portfolio Performance](docs/social_preview.png)
 
-_pp-terminal_ is a lightweight tool for all the nice-to-have features that won't make it into the official Portfolio Performance app.
-This can be because of (country-)specific tax rules, complex Java implementation, highly individual requirements, 
-too many edge-cases, etc.
+_pp-terminal_ reads your [Portfolio Performance](https://www.portfolio-performance.info/) file and answers questions beyond the app:
+which shares to sell to minimize taxes, how much Vorabpauschale is due or how much you can withdraw each year.
+Use it on the command line, export the results as JSON, CSV or Excel, or let an AI assistant query it as an MCP server.
+
+It covers the nice-to-have features that won't make it into the official Portfolio Performance app, be it because of
+(country-)specific tax rules, complex Java implementation, highly individual requirements or too many edge-cases.
 
 ## Use Cases
 
-You can run the single commands individually or _pp-terminal_ can act as an [MCP server](#mcp-server) to give AI models like Claude Opus, Gemini or Qwen access to your 
-(anonymized) portfolio to help you answer questions like:
+Ask an AI assistant like Claude Opus, Gemini or Qwen about your (anonymized) portfolio via the [MCP server](#mcp-server),
+or run the matching commands yourself:
 - "Give me an overview of my portfolio"
 - "Show me the top 5 positions of my portfolio"
 - "What do you think about my portfolio allocation? Am I overweight anywhere?"
@@ -20,27 +22,25 @@ You can run the single commands individually or _pp-terminal_ can act as an [MCP
 - "I need 1k EUR after tax. Which securities should I sell to minimize taxes?"
 - "How much money can I take from my portfolio using PMT simulation?"
 
-Thís application **supports specific tax concepts** like FIFO, [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
+This application **supports specific tax concepts** like FIFO, [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale), [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
 [Grundfreibetrag](https://de.wikipedia.org/wiki/Grundfreibetrag_(Deutschland)), [Günstigerprüfung](https://de.wikipedia.org/wiki/G%C3%BCnstigerpr%C3%BCfung)
-and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(Deutschland)).  
+and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(Deutschland)).
+
+For example, _pp-terminal_ lets you find out which shares to sell to receive a certain amount after taxes:
+![Share sell simulation in pp-terminal](docs/sample_share_sell.svg)
 
 > [!IMPORTANT]
 > I am not a tax consultant. All results of this application are just a non-binding indication and without guarantee.
 > They may deviate from the actual values.
 
-For example, _pp-terminal_ includes a CLI command to calculate the [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale) (preliminary taxes) for Germany:
-![Vorabpauschale command in pp-terminal](docs/sample_vorabpauschale.png)
+## Quick Start
 
-> [!TIP]
-> Using MoneyMoney for managing your finances? Check out how to [export Sankey Charts](https://github.com/ma4nn/moneymoney-sankey).
+```bash
+pipx install pp-terminal
+pp-terminal --file depot.xml view accounts
+```
 
-1. [Available Commands](#available-commands)
-2. [Requirements](#requirements)
-3. [Installing](#installing)
-4. [Usage](#usage-)
-5. [Contributing](#contributing)
-6. [Known Limitations](#known-limitations-)
-7. [License](#license)
+See [Installing](#installing) for alternatives with uv or Docker and [Usage](#usage-) for the configuration file.
 
 ## Available Commands
 
@@ -68,7 +68,7 @@ pp-terminal mcp
 
 | Command            | Description                                                                            |
 |--------------------|----------------------------------------------------------------------------------------|
-| `view accounts`    | Get detailed information about the balances per each deposit and/or securities account |
+| `view accounts`    | Get detailed information about the balances per deposit and/or securities account      |
 | `view cash-flows`  | Get the cumulative deposits, withdrawals and net contributions per currency            |
 | `view securities`  | Get detailed information about the securities                                          |
 | `view taxonomies`  | Get detailed information about the taxonomies                                          |
@@ -77,11 +77,16 @@ The displayed columns are configurable via `[commands.view.accounts]` / `[comman
 [configuration file](#configuration-file) — run `pp-terminal init` for the field reference, and call a command with
 `--fields=xx` to list all available fields.
 
+A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
+counted in trading days (Monday to Friday, without public holidays) before the reporting date:
+green for the last trading day, yellow for the last week and red for older prices. In the CSV and JSON output, the
+price date is given instead (`latestPriceDate` / `salePriceDate`).
+
 ### Simulate Scenarios
 
 | Command               | Description                                                                                        |
 |-----------------------|----------------------------------------------------------------------------------------------------|
-| `simulate interest`   | Calculate how much interest you should have been earned per account and compare with actual values |
+| `simulate interest`   | Calculate how much interest you should have earned per account and compare with actual values      |
 | `simulate pmt`        | Calculate this year's net (after German tax) withdrawal so the portfolio lasts exactly N years at an assumed real return (amortization / annuity, recompute yearly) |
 | `simulate pmt-outlook`| Simulate how that yearly recomputed withdrawal holds up over random market paths: the range of net withdrawals to expect and how often they fall short of your need |
 | `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains)      |
@@ -90,37 +95,19 @@ The displayed columns are configurable via `[commands.view.accounts]` / `[comman
 Tax parameters (`[tax]`) and per-command assumptions (`[commands.simulate.*]`) live in the
 [configuration file](#configuration-file); run `pp-terminal init` for the fully annotated reference (CLI options take precedence).
 
-For `simulate pmt`, each `returns` entry is one scenario. An entry may be a fixed rate, or a per-category
-table that is blended over your current asset allocation into a single rate (holdings not assigned to a
-category in the taxonomy weigh in at 0%). The reserved `"*"` key sets a default rate for every category you
-do not list explicitly, so you only override the ones that differ. Mixing entries lets you compare fixed
-rates against your allocation:
-```toml
-taxonomy = "Asset Allocation"  # the Portfolio Performance taxonomy representing your asset allocation
-
-[commands.simulate.pmt]
-# fixed scenarios plus one blended from the allocation; keys are taxonomy category names
-returns = [2, 4, 6, { "*" = 4.0, "Eigenkapital" = 5.0, "Fremdkapital" = 1.9 }]
-```
-Any such per-category returns are shown as a `Expected Return` column (one per scenario) in `view taxonomies`, next to the
-category's assignment counts, so you can cross-check them against your allocation.
-
-`simulate pmt-outlook` replays the same plan over random markets. It compares one row per assumed return against
-identical market paths and then asks which of them to show in detail, as the course over the years. With a single
-`--return` that course follows right away; `--per-year` prints nothing but the course, e.g. for `--output json`:
-```bash
-pp-terminal --file depot.xml simulate pmt-outlook --return 3 --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31
-pp-terminal --output json --file depot.xml simulate pmt-outlook --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31 --per-year
-```
-`--return` is the real return the plan assumes (it sets how much is withdrawn early versus late), while `--expected-return` and
-`--volatility` describe the market the plan is tested against; they default to `expected-return` and `volatility` in
-`[commands.simulate.pmt]`, as `--minimum-net` does to `minimum-net`. The outlook is a simplified model: one lognormal return
-distribution for the whole capital with independent years, a constant tax rate and allowance, and no cash buffer kept apart.
+`simulate pmt` and `simulate pmt-outlook` take one or more assumed real returns, optionally blended from your asset allocation.
+See [Withdrawal Planning](https://github.com/ma4nn/pp-terminal/blob/master/docs/simulate_pmt.md) for the configuration and
+the assumptions of the model.
 
 `simulate share-sell` reuses the global `taxonomy` as the default for `--preserve-allocation`, and
 `[commands.simulate.share-sell] min-amount` sets a per-order floor below which small holdings are consolidated or left unsold.
+`--fields` selects the columns, e.g. `--summary --fields=SecurityName,TotalTax,NetProceeds`; the per-lot view and the `--summary`
+plan offer different columns, `--fields=xx` lists the available ones.
 
-`simulate vap` is based on the historical prices stored in Portfolio Performance. Banks calculate the Vorabpauschale from the
+`simulate vap` calculates the Vorabpauschale (preliminary taxes) for Germany:
+![Vorabpauschale command in pp-terminal](docs/sample_vorabpauschale.svg)
+
+The calculation is based on the historical prices stored in Portfolio Performance. Banks calculate the Vorabpauschale from the
 redemption price of the fund company, so with stock exchange prices as quote source the result may slightly deviate
 from the bank statement. Distributions are only deducted if booked as dividends with the number of shares and,
 where the deposit account's currency differs from the security's, the exchange rate.
@@ -148,13 +135,17 @@ value = 30
 severity = "warning"
 ```
 
+Rules check the portfolio as of the reporting date (today, or `--by` in `view accounts` / `view securities`):
+`price-staleness` measures the age of the latest price up to that date, and `date-passed-from-attribute` compares
+against it.
+
 **Built-in rule:** `negative-share-balance` runs by default (severity `warning`, tolerance `0.001` shares) and flags
 securities with a negative share balance in any account — a sign of missing or inconsistent transactions, since short
 positions aren't supported by Portfolio Performance. Configuring the rule yourself replaces the built-in default; set
 `valid-months = []` to disable it.
 
-**Temporal constraints:** every rule accepts `valid-months` (e.g. `[12, 1]`) to run only in the given calendar months —
-useful for seasonal checks like VAP liquidity in December/January.
+**Temporal constraints:** every rule accepts `valid-months` (e.g. `[12, 1]`) to run only when the reporting date falls
+into the given calendar months — useful for seasonal checks like VAP liquidity in December/January.
 
 ### Export
 
@@ -170,6 +161,9 @@ pp-terminal --file depot.xml --anonymize export anonymized.xml
 Per-attribute anonymization is configured under `[anonymize.attributes."<uuid>"]` — a `provider` from
 [Faker](https://faker.readthedocs.io/en/master/providers.html) plus optional `args`; the section's presence alone enables
 anonymization. Run `pp-terminal init` for the format.
+
+> [!TIP]
+> Using MoneyMoney for managing your finances? Check out my extension to [export interactive Sankey Charts](https://github.com/ma4nn/moneymoney-sankey).
 
 ## Requirements
 
@@ -230,7 +224,7 @@ The container does not see your configuration file (e.g. anonymization settings)
 > The application **does not modify** the original Portfolio Performance file and works completely offline.
 
 All commands require the Portfolio Performance XML file as input.    
-You can either provide that file as first option to the command
+You can either pass it with the `--file` option
 ```
 pp-terminal --file=depot.xml view accounts
 ```
@@ -253,11 +247,11 @@ mkdir -p ~/.config/pp-terminal && pp-terminal init > ~/.config/pp-terminal/confi
 ```
 
 ### Customize Number Formats
-If you want another formatting for numbers, assure that the terminal has the correct language settings, e.g. for Germany 
+If you want another formatting for numbers, make sure that the terminal has the correct language settings, e.g. for Germany 
 set environment variable `LANG=de_DE.UTF-8`.
 
 ### Disable Colored Output
-To disable all colors in the console output for a better readability, you can set the `NO_COLOR=1` [environment variable](https://no-color.org/).
+To disable all colors in the console output for better readability, you can set the `NO_COLOR=1` [environment variable](https://no-color.org/).
 
 ## Contributing
 
@@ -271,11 +265,11 @@ To contribute improvements to _pp-terminal_ just follow these steps:
 4. Create a new branch based on `master`: `git checkout master && git pull && git checkout -b your-patch`
 5. Implement your changes in this new branch
 6. Run `make` to verify everything is fine
-7. Submit a [Pull Request](https://docs.github.com/de/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests)
+7. Submit a [Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests)
 
 ### Create Your Own Command ⚒️
 
-Developers can easily extend the default _pp-terminal_ functionality by implementing their own commands. Therefore, the Python
+Developers can easily extend the default _pp-terminal_ functionality by implementing their own commands. For this, the Python
 [entry point](https://packaging.python.org/en/latest/specifications/entry-points/) `pp_terminal.commands` is provided.
 To hook into a sub-command, e.g. `view`, you have to prefix the entry point name with `view.`.
 
@@ -332,12 +326,12 @@ If your command makes sense for a broader audience, I'm happy to accept a [pull 
 ## Issues 🚧
 
 > [!IMPORTANT]
-> The script is still in beta version, so there might be Portfolio Performance files that are not compatible with and also
-> public APIs, config or option names may change.
+> The application is still in beta: some Portfolio Performance files may not be compatible yet, and public APIs, config
+> or option names may change.
 
 In case you are experiencing any problems:
 1. Use the [kommer sample](tests/fixtures/kommer.toml) or create an [anonymized version](#export) of your portfolio (verify!)
-2. Add the `--verbose` option (or its synonym `--debug`) to the command that is causing the issue
+2. Add the `--debug` option to the command that is causing the issue
 3. And [submit a new issue](https://github.com/ma4nn/pp-terminal/issues/new) and include the results from steps 1. and 2.
 
 ## License

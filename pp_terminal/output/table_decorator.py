@@ -30,7 +30,7 @@ from rich.text import Text
 
 from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.utils.helper import format_money, format_shares, format_percent
-from pp_terminal.domain.schemas import Attribute, Money
+from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
 
 TOTAL_LABEL = 'TOTAL'
 
@@ -76,12 +76,14 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
         converter = attribute_types[column_name]
         if 'Percent' in converter and isinstance(value, float):
             return format_percent(value)
+        if 'DateConverter' in converter and isinstance(value, pd.Timestamp):
+            return str(value.strftime('%Y-%m-%d'))
 
     if isinstance(value, Money):
         formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
         return colorize(formatted, 'negative') if round(value, 2) < 0 else formatted
 
-    return str(value)
+    return '' if value is pd.NaT else str(value)
 
 
 def percent_attribute_columns(attributes: dict[str, Attribute]) -> tuple[str, ...]:
@@ -99,6 +101,16 @@ def attribute_value_formatter(attributes: dict[str, Attribute]) -> Callable[[Any
     return formatter
 
 
+def price_freshness_formatter(formatter: Callable[[Any, str, pd.Series], str], freshness: dict[str, pd.Series]) -> Callable[[Any, str, pd.Series], str]:
+    """Marks the prices of the columns given, by the freshness per row label."""
+    def format_with_freshness(value: Any, column_name: str, row: pd.Series) -> str:
+        formatted = formatter(value, column_name, row)
+        state = freshness[column_name].get(row.name) if column_name in freshness and pd.notna(value) else None
+        return f'{formatted} {colorize("●", f"price.{state.value}")}' if isinstance(state, PriceFreshness) else formatted
+
+    return format_with_freshness
+
+
 @dataclass
 class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     title: str = ''
@@ -108,6 +120,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     table_hidden_columns: tuple[str, ...] = ()  # a listed index name hides the index as well
     show_total: bool = True
     non_summable_columns: tuple[str, ...] = ()  # numeric columns whose sum is meaningless, e.g. percentages
+    ratio_columns: dict[str, tuple[str, str]] = field(default_factory=dict)  # totalled as sum(numerator) / sum(denominator)
     footer_lines: int = 0
     value_formatter: Callable[[Any, str, pd.Series], str] = format_value
     dimmed_rows: set[Any] = field(default_factory=set)
@@ -117,7 +130,11 @@ def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
     summed_rows = df.iloc[:-options.footer_lines] if options.footer_lines > 0 else df
     numeric = summed_rows.select_dtypes(include='number')
     prices = [col for col in numeric.columns if str(col).lower().endswith('price')]  # summing prices is meaningless
-    row = numeric.sum().drop([*options.non_summable_columns, *prices], errors='ignore').astype(object)
+    sums = numeric.sum()
+    row = sums.drop([*options.non_summable_columns, *prices, *options.ratio_columns], errors='ignore').astype(object)
+    for column, (numerator, denominator) in options.ratio_columns.items():
+        if column in df.columns and sums.get(denominator):
+            row[column] = float(sums[numerator] / sums[denominator])
     if 'currency' in df.columns and not (currency_mode := df['currency'].mode()).empty:
         row['currency'] = currency_mode[0]
     if not options.show_index:

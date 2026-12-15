@@ -66,6 +66,12 @@ class TransactionType(Enum):
     TAX_REFUND = "TAX_REFUND"
 
 
+class PriceFreshness(Enum):
+    CURRENT = 'current'  # of the last trading day
+    RECENT = 'recent'  # of the last week
+    OUTDATED = 'outdated'
+
+
 class AccountType(Enum):
     SECURITIES = "portfolio"
     DEPOSIT = "account"
@@ -143,13 +149,13 @@ class TaxLotSchema(_CoercingSchema):
 
 class TaxLotSellSchema(TaxLotSchema):
     salePrice: Series[Money]
+    taxRate: Series[Percent]
     exemptRate: Series[Percent]
     capitalGain: Series[Money]
     grossProceeds: Series[Money]
     deemedIncome: Series[Money]
     feePerShare: Series[Money]
     deemedIncomePerShare: Series[Money]
-    netProceedsPerShare: Series[Money]
     taxableGain: Series[Money] = pa.Field(ge=0)
     totalTax: Series[Money]
     netProceeds: Series[Money]

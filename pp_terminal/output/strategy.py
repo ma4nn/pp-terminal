@@ -19,6 +19,7 @@
 
 from abc import abstractmethod, ABC
 from dataclasses import replace
+from datetime import datetime, time
 from enum import Enum
 from typing import Any
 
@@ -37,7 +38,7 @@ class OutputFormat(str, Enum):
     EXCEL = 'excel'
 
 
-AMBER = '#fb8b1e'
+AMBER = 'dark_orange'
 BOLD_AMBER = f'bold {AMBER}'
 RED = 'red'
 YELLOW = 'yellow'
@@ -48,15 +49,17 @@ THEME = Theme({
     'table.footer': BOLD_AMBER,
     'negative': RED,
     'positive': 'green',
-    'tag.hint': 'bold black on #5f87ff',
+    'tag.hint': 'bold black on cornflower_blue',
     'tag.warning': f'bold black on {YELLOW}',
     'tag.error': f'bold black on {RED}',
+    'tag.info': 'bold black on white',
+    'tag.debug': 'bold black on grey50',
     'message.warning': YELLOW,
     'message.error': RED,
+    'price.current': 'green',
+    'price.recent': YELLOW,
+    'price.outdated': RED,
     'command': AMBER,
-    'logging.level.warning': YELLOW,
-    'logging.level.error': f'bold {RED}',
-    'logging.level.critical': f'bold reverse {RED}',
 })
 
 
@@ -103,14 +106,14 @@ class OutputStrategy(ABC):
 class RichOutputStrategy(OutputStrategy):
     def result_table(self, df: pd.DataFrame | None, options: TableOptions) -> Any:
         if df is None or df.empty:
-            return self.empty_result(), NewLine()
+            return [self.empty_result(), NewLine()]
 
         df = df.drop(columns=list(options.table_hidden_columns), errors='ignore')
         options = replace(options, show_index=options.show_index and df.index.name not in options.table_hidden_columns)
         table = TableDecorator(options)
         table.add_df(df)
 
-        return NewLine(), table, NewLine()
+        return [NewLine(), table, NewLine()]
 
     def hint(self, message: str) -> str:
         return _tag('HINT', 'tag.hint') + ' ' + self.text(message)
@@ -154,4 +157,14 @@ class JsonOutputStrategy(OutputStrategy):
 
         if options.show_index:
             df = df.reset_index()
-        return (df.to_json(orient='records'), )
+        return (df.apply(iso_dates).to_json(orient='records'), )
+
+
+def iso_dates(column: pd.Series) -> pd.Series:
+    """Dates as Portfolio Performance stores them: a plain date if no value of the column has a time, ISO 8601 otherwise."""
+    is_datetime = column.map(lambda value: isinstance(value, datetime) and pd.notna(value))
+    if not is_datetime.any():
+        return column
+
+    date_only = all(value.time() == time() for value in column[is_datetime])
+    return column.astype(object).where(~is_datetime, column[is_datetime].map(lambda value: value.strftime('%Y-%m-%d') if date_only else value.isoformat()))

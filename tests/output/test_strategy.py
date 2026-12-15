@@ -17,6 +17,8 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
+
 import pandas as pd
 from rich.console import Console
 
@@ -64,3 +66,18 @@ def test_table_hidden_columns_are_left_out_of_the_table_only() -> None:
     assert 'Alpha' in table
     assert 'acc-1' not in table and 'sec-1' not in table
     assert 'acc-1' in csv and 'sec-1' in csv
+
+
+def test_json_dates_are_iso_and_plain_dates_without_time() -> None:
+    df = pd.DataFrame({
+        'priceDate': [pd.Timestamp('2024-12-31'), pd.NaT],
+        'validUntil': [pd.Timestamp('2025-06-30'), None],
+        'bookedAt': [pd.Timestamp('2024-02-16 07:17:00'), pd.Timestamp('2024-02-17')],
+    })
+
+    records = json.loads(JsonOutputStrategy().result_table(df, TableOptions(show_index=False))[0])
+
+    assert records == [
+        {'priceDate': '2024-12-31', 'validUntil': '2025-06-30', 'bookedAt': '2024-02-16T07:17:00'},
+        {'priceDate': None, 'validUntil': None, 'bookedAt': '2024-02-17T00:00:00'},
+    ]

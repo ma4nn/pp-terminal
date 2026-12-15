@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 pp-terminal is a command-line analytics tool for Portfolio Performance (https://www.portfolio-performance.info/).  
 It reads Portfolio Performance XML files and provides analytical commands for portfolio insights, particularly German tax calculations like Vorabpauschale.
 
-The tool uses ppxml2db (included as git submodule in ppxml2db/) to convert Portfolio Performance XML to SQLite, then loads the data into pandas DataFrames for analysis.
+The tool uses [ppxml2db](https://github.com/pfalcon/ppxml2db) (included as git submodule in ppxml2db/) to convert Portfolio Performance XML to SQLite, then loads the data into pandas DataFrames for analysis.
 
 The name and look'n'feel is inspired by the legendary [Bloomberg Terminal](https://professional.bloomberg.com/products/bloomberg-terminal/).
 
@@ -20,12 +20,13 @@ In this repo, after every code edit you make, run `make check` and at least any 
 - The original Portfolio Performance XML file may NEVER be written to
 - pylint code quality MUST be 10/10
 - If config format changes, adapt the Pydantic config models (in `utils/config.py` and the command modules), the `CONFIG_TEMPLATE` annotated reference in `commands/init.py` (a test validates it against the models), and `README.md` accordingly
-- Never use `pylint: disable=protected-access` in tests
+- Never enforce `pylint: disable=protected-access` in tests
 - Attention to properly use the correct financial terms for naming variables/methods/classes/files 
 - Do NOT care about backwards compatibility unless explicitly stated (just leave a notice)
 - AVOID unnecessary comments (including method descriptions) at best
 - Do NOT build workarounds for probable data errors in Portfolio Performance (e.g. shares transferred in without a purchase): no guessing or repairing of missing data, only emit a warning or an error that tells the user what to fix in Portfolio Performance
 - Only fix (and report in reviews) cases that realistically occur in data created with Portfolio Performance, not constructed ones (e.g. chained depot transfers at the identical timestamp)
+- Push back on (MCP) features that the official Portfolio Performance release already contains - focus on additional value
 
 ### DataFrame Handling
 
@@ -68,6 +69,7 @@ make                    # Full build: install, check, test, build
 make install            # Install dependencies via uv and apply ppxml2db patch
 make build              # Install dependencies, then build the distribution (no checks/tests)
 make clean              # Remove build artifacts
+make screenshots        # Regenerate the README screenshots (docs/*.svg) from the test fixtures and the GitHub social preview (docs/social_preview.png)
 ```
 
 The install step applies a patch (`patch_ppxml2db.diff`) to the ppxml2db submodule (the module itself is still under heavy development).  

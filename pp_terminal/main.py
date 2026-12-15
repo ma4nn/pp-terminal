@@ -28,7 +28,6 @@ from typing import Any, Optional
 from rich import print # pylint: disable=redefined-builtin
 from rich.console import Console as RichConsole
 from rich.highlighter import NullHighlighter
-from rich.logging import RichHandler
 import typer
 from typer import rich_utils
 from typer.core import TyperGroup
@@ -39,6 +38,7 @@ from pp_terminal.output.strategy_factory import create_strategy
 from pp_terminal.utils.config import validated_config_callback, get_config, get_config_path
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.helper import set_precision
+from pp_terminal.output.log_handler import TaggedRichHandler
 from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
@@ -77,7 +77,7 @@ LOG_CONSOLE = RichConsole(stderr=True, theme=THEME)
 
 # init default logging (this is e.g. import for errors during command plugin load)
 logging.basicConfig(level=logging.WARN, format="%(message)s", datefmt="[%X]",
-                    handlers=[RichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
+                    handlers=[TaggedRichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 log = logging.getLogger(__name__)
 
 locale.setlocale(category=locale.LC_ALL, locale='')
@@ -124,7 +124,7 @@ def _create_anonymized_temp_file(original_file: Path) -> Path:
 @app.callback(
     invoke_without_command=True,
     epilog="Small insights today, bigger returns tomorrow.",
-    help=f"[bold]pp-terminal[/bold] version {__version__} by [link=https://dev-investor.de]dev-investor[/link]\n\nThe Analytic Companion for Portfolio Performance"
+    help=f"[bold]pp-terminal[/bold] version {__version__} by [link=https://dev-investor.de]dev-investor[/link]\n\nYour Analytics for Portfolio Performance"
 )
 @use_config(validated_config_callback)
 def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -147,7 +147,7 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
 
     if verbose:
         logging.basicConfig(force=True, level=logging.DEBUG, format="%(message)s", datefmt="[%X]",
-                            handlers=[RichHandler(rich_tracebacks=True, show_time=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
+                            handlers=[TaggedRichHandler(rich_tracebacks=True, show_time=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 
     if config_path := get_config_path():
         log.debug('Loaded config from file "%s"', config_path)

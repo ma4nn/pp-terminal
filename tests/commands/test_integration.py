@@ -35,21 +35,21 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.main import app
 
 
-def test_vap_2025_csv_output(request: TopRequest) -> None:
+def test_vap_2024_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     xml_file = fixtures_dir / 'kommer.ids.xml'
-    golden_file = fixtures_dir / 'expected_vap_2025_kommer.csv'
+    golden_file = fixtures_dir / 'expected_vap_2024_kommer.csv'
 
     result = runner.invoke(app, [
         '--file', str(xml_file),
+        '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
         '--no-cache',
         'simulate', 'vap',
-        '--year', '2025',
-        '--base-rate', '2.53',
+        '--year', '2024',
+        '--base-rate', '2.29',
         '--tax-rate', '26.375',
-        '--exempt-rate', '0',
         '--allowance', '0'
     ])
 
@@ -69,8 +69,8 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
             '--output', 'csv',
             '--no-cache',
             'simulate', 'vap',
-            '--year', '2025',
-            '--base-rate', '2.53',
+            '--year', '2024',
+            '--base-rate', '2.29',
             '--tax-rate', '26.375',
             '--exempt-rate', '0',
             *extra,
@@ -86,6 +86,34 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
 
     assert raw > 0
     assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
+
+
+@pytest.mark.parametrize('config, hinted', [(('--config', 'kommer.toml'), False), ((), True)])
+def test_vap_hints_at_the_exempt_rate_attribute_only_without_one(request: TopRequest, monkeypatch: pytest.MonkeyPatch, config: tuple[str, ...], hinted: bool) -> None:
+    monkeypatch.chdir(request.path.parent.parent / 'fixtures')
+
+    result = CliRunner().invoke(app, [
+        '--file', 'kommer.ids.xml', *config, '--output', 'table', '--no-cache',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('custom security attribute' in result.output) is hinted
+
+
+@pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])
+def test_vap_warns_on_outdated_year_end_prices(request: TopRequest, caplog: pytest.LogCaptureFixture, year: str, outdated: bool) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'  # its prices end on 2025-01-20
+
+    with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
+        result = CliRunner().invoke(app, [
+            '--file', str(xml_file), '--output', 'csv', '--no-cache',
+            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('outdated prices on 2025-12-31' in caplog.text) is outdated
+    assert ('iShares MSCI EM UCITS ETF (Dist) (2025-01-20)' in caplog.text) is outdated
 
 
 def test_share_sell_csv_output(request: TopRequest) -> None:
@@ -108,6 +136,26 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
     assert result.output == expected_output
+
+
+@pytest.mark.parametrize('extra, markers', [((), 1), (('--price', '100'), 0)])
+def test_share_sell_marks_only_the_freshness_of_the_latest_price(request: TopRequest, extra: tuple[str, ...], markers: int) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'),
+        '--config', str(fixtures_dir / 'kommer.toml'),
+        '--output', 'table',
+        '--no-cache',
+        'simulate', 'share-sell',
+        '99b9419f-8c70-422e-8e8e-05eadb4507ec',
+        '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
+        '--summary',
+        *extra,
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert result.output.count('●') == markers
 
 
 def test_share_sell_summary_aggregates_per_security(request: TopRequest) -> None:
@@ -909,7 +957,7 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
 
     result = CliRunner().invoke(app, [
         '--file', str(xml_file), '--no-cache', '--output', 'excel',
-        'simulate', 'vap', '--year', '2025', '--base-rate', '2.53', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

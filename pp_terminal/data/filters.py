@@ -86,10 +86,10 @@ def drop_empty_values(df: pd.DataFrame | pd.Series, keep_columns: tuple[str, ...
         else:
             df = df[~df.isna()]
 
-    df.dropna(how='all', axis=0, inplace=True)
+    df = df.dropna(how='all', axis=0)
     if isinstance(df, pd.DataFrame):
         empty = [column for column in df.columns if column not in keep_columns and df[column].isna().all()]
-        df.drop(columns=empty, inplace=True)
+        df = df.drop(columns=empty)
 
     return df
 
@@ -146,6 +146,6 @@ def unstack_column_by_currency(df: pd.DataFrame, column: str, base_currency: str
     df_modified = df_modified.join(column_unstacked, how='outer')
 
     if base_currency in df_modified:
-        df_modified.sort_values(by=base_currency, inplace=True)
+        df_modified = df_modified.sort_values(by=base_currency)
 
     return df_modified

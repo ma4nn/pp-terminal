@@ -31,7 +31,9 @@ from pp_terminal.utils.options import tax_rate_callback, exempt_rate_callback, a
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import Percent, Money
+from pp_terminal.domain.schemas import Percent, Money, PriceFreshness
+from pp_terminal.domain.price_freshness import price_freshness
+from pp_terminal.data.tax import has_exempt_rate_attribute
 from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, apply_allowance_to_vap
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
 
@@ -79,13 +81,16 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     config = cast(Config, ctx.obj.config)
 
     exempt_rate_uuid = config.tax.exemption_rate_attribute
-    console.print(output.hint('You can define the exempt rate per each security individually by creating a custom security attribute of type "Percent Number" in Portfolio Performance and add it to pp-terminal configuration file.'))
+    if not has_exempt_rate_attribute(portfolio, exempt_rate_uuid):
+        console.print(output.hint('You can define the exempt rate per each security individually by creating a custom security attribute of type "Percent Number" in Portfolio Performance and add it to pp-terminal configuration file.'))
 
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(year.year, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(year.year, 12, 31))
 
     result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, exempt_rate, exempt_rate_uuid)
     result = apply_allowance_to_vap(result, allowance, tax_rate)
+    for snapshot in (snapshot_begin, snapshot_end):
+        _warn_on_outdated_prices(result, snapshot)
 
     vap_totals = {}
     if not result.empty:
@@ -112,3 +117,15 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     allowance_note = f'Applies your Sparerpauschbetrag of up to {allowance:.2f}. ' if allowance > 0 else ''
     console.print(output.warning(f'{allowance_note}This simulation assumes that all amounts are in EUR. Banks use the redemption price of the fund company, results based on stock exchange prices may slightly deviate.'))
     console.print(output.text(footer()), style="dim")
+
+
+def _warn_on_outdated_prices(result: pd.DataFrame, snapshot: PortfolioSnapshot) -> None:
+    price_dates = snapshot.latest_price_dates.reindex(result.index)
+    outdated = price_dates[price_freshness(price_dates, snapshot.date) == PriceFreshness.OUTDATED]
+    if outdated.empty:
+        return
+
+    securities = ', '.join(sorted(f"{result.at[security_id, 'name']} ({date.strftime('%Y-%m-%d') if pd.notna(date) else 'no price'})"
+                                  for security_id, date in outdated.items()))
+    log.warning('The Vorabpauschale is based on outdated prices on %s, update them in Portfolio Performance: %s',
+                snapshot.date.strftime('%Y-%m-%d'), securities)

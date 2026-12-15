@@ -42,7 +42,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
 from pp_terminal.exceptions import InputError
-from pp_terminal.output.strategy import JsonOutputStrategy
+from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances
@@ -77,7 +77,7 @@ native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteu
 
 _SUMMARY_COLUMNS = ['securityName', 'account', 'currency', 'shares', 'salePrice', 'costBasis',
                     'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                    'taxableGain', 'totalTax', 'netProceeds']
+                    'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 
 def _is_empty(value: Any) -> bool:
@@ -89,7 +89,7 @@ def _is_empty(value: Any) -> bool:
 
 
 def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
-    records = df.to_dict(orient='records')
+    records = df.apply(iso_dates).to_dict(orient='records')
     return [
         {k: v for k, v in record.items() if not _is_empty(v)}
         for record in records
@@ -317,7 +317,8 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
 
         Each row is one purchase lot (FIFO order) showing: securityName, isin, account, purchase date, shares,
         currency, purchasePrice, costBasis, fees, salePrice, grossProceeds, capitalGain,
-        deemedIncome (Vorabpauschale), taxableGain, totalTax, netProceeds.
+        deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
 
         Args:
             security: ISIN (e.g. 'IE00B4L5Y983') or securityId UUID to filter (defaults to all)
@@ -348,7 +349,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
         Use this to answer questions like 'what if I sell everything?' or 'how much tax on my portfolio?'.
         Each row is one security per account showing: securityName, account, currency, shares, salePrice,
         costBasis, fees, grossProceeds, capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax,
-        netProceeds. For individual FIFO lot detail, use query_fifo_lots instead.
+        taxRatio (totalTax / grossProceeds), netProceeds. For individual FIFO lot detail, use query_fifo_lots instead.
         To target a specific net amount (e.g. 'I need 1000 EUR after tax'), use simulate_sell_target_net instead.
 
         Args:
@@ -382,8 +383,8 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
 
         Returns the FIFO purchase lots consumed by the sale. Each row is one lot showing:
         securityName, purchase date, shares sold from that lot, currency, purchasePrice,
-        costBasis, fees, salePrice, grossProceeds, capitalGain, deemedIncome (Vorabpauschale),
-        taxableGain, totalTax, netProceeds.
+        costBasis, fees, salePrice, grossProceeds, capitalGain, deemedIncome (Vorabpauschale), exemptRate,
+        taxableGain, totalTax, taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
         To find the optimal shares to sell for a target net amount, use simulate_sell_target_net instead.
 
         Args:
@@ -430,7 +431,8 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
         (avoids dust trades); the remaining classes still reach the full target.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
-        capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax, netProceeds.
+        capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
         With a taxonomy each row also carries assetClass and classShare (the class's share of total gross proceeds).
 
         Args:
@@ -477,7 +479,8 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
         whose gross sale would fall below it (avoids dust trades); the remaining classes still reach the full target.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
-        capitalGain, deemedIncome (Vorabpauschale), taxableGain, totalTax, netProceeds.
+        capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
+        taxRatio (totalTax / grossProceeds), netProceeds, accountId, securityId.
         With a taxonomy each row also carries assetClass and classShare (the class's share of total gross proceeds).
 
         Args:

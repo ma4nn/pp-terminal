@@ -11,6 +11,7 @@
 
 import asyncio
 import shutil
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -93,3 +94,12 @@ def test_resource_reports_an_xml_file_that_became_unreadable(request: TopRequest
 
     with pytest.raises(ResourceError, match='unable to import'):
         asyncio.run(mcp.read_resource('portfolio://accounts'))
+
+
+def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
+    mcp = create_mcp_server(Path(__file__).parent / 'fixtures' / 'account_attribute.ids.xml', empty_config())
+    contents = asyncio.run(mcp.read_resource('portfolio://accounts'))
+
+    accounts = json.loads(next(iter(contents)).content)
+
+    assert {account['name']: account.get('Gültig Bis') for account in accounts}['Girokonto'] == '2025-12-31'

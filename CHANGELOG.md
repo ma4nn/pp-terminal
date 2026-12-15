@@ -11,12 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
+- A colored dot after the latest price in `view securities` and `simulate share-sell` shows whether the price is
+  up-to-date; the CSV and JSON output contain the price date (`latestPriceDate`, `salePriceDate`) instead
 
 ### Changed
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
 - `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
 - The MCP server requires `mcp` 2.x
+- `price-staleness` and `price-limit` check the latest price as of the reporting date (e.g. `--by`) instead of the
+  latest price overall, and `price-staleness` measures its age from that date instead of today
+- `valid-months` and `date-passed-from-attribute` refer to the reporting date (e.g. `--by`) instead of today
 
 ### Fixed
 

@@ -20,10 +20,12 @@
 import re
 
 import pandas as pd
+import pytest
 from rich.console import Console
 
 from pp_terminal.output.strategy import THEME
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions
+from pp_terminal.domain.schemas import Attribute, PriceFreshness
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, total_row, attribute_value_formatter, format_value, price_freshness_formatter
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -123,6 +125,22 @@ def test_footer_skips_non_summable_columns() -> None:
     assert '0.1' in out  # the column itself is still rendered, only its total is dropped
 
 
+def test_ratio_column_totals_as_ratio_of_sums() -> None:
+    df = pd.DataFrame({'tax': [10.0, 30.0], 'proceeds': [100.0, 100.0], 'ratio': [0.1, 0.3]})
+
+    row = total_row(df, TableOptions(ratio_columns={'ratio': ('tax', 'proceeds')}))
+
+    assert row['ratio'] == pytest.approx(0.2)
+
+
+def test_ratio_column_total_stays_empty_without_denominator() -> None:
+    df = pd.DataFrame({'tax': [0.0], 'proceeds': [0.0], 'ratio': [float('nan')]})
+
+    row = total_row(df, TableOptions(ratio_columns={'ratio': ('tax', 'proceeds')}))
+
+    assert 'ratio' not in row.index
+
+
 def test_non_summable_columns_stay_right_justified() -> None:
     """Dropping a column from the total must not turn it into a left-justified text column."""
     df = pd.DataFrame({'name': ['Alpha'], 'ter': [0.1]}, index=['a'])
@@ -205,6 +223,14 @@ def test_nan_money_value_renders_blank() -> None:
 
     assert re.search(r'\d', _line_with(out, 'Full'))
     assert not re.search(r'\d', _line_with(out, 'Void'))
+
+
+def test_missing_date_renders_blank() -> None:
+    df = pd.DataFrame({'name': ['Dated', 'Undated'], 'date': pd.to_datetime(['2024-01-01', None])}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    assert 'NaT' not in _line_with(_render(table), 'Undated')
 
 
 def test_shares_column_renders_with_share_precision() -> None:
@@ -303,3 +329,31 @@ def test_total_is_separated_by_a_rule() -> None:
     lines = _render(table).splitlines()
 
     assert '─' in lines[next(i for i, line in enumerate(lines) if 'TOTAL' in line) - 1]
+
+
+def test_prices_are_marked_with_their_freshness() -> None:
+    df = pd.DataFrame({'name': ['Fresh', 'Stale', 'Unpriced'], 'latestPrice': [10.0, 20.0, None], 'shares': [1.0, 2.0, 3.0]}, index=['a', 'b', 'c'])
+    freshness = pd.Series([PriceFreshness.CURRENT, PriceFreshness.OUTDATED, PriceFreshness.OUTDATED], index=['a', 'b', 'c'])
+    formatter = price_freshness_formatter(format_value, {'latestPrice': freshness})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '\x1b[32m●' in _line_with(out, 'Fresh')  # green
+    assert '\x1b[31m●' in _line_with(out, 'Stale')  # red
+    assert '●' not in _line_with(out, 'Unpriced')
+    assert out.count('●') == 2  # not the shares
+    assert re.search(r'10\.00\S* \S*●', _line_with(out, 'Fresh'))  # after the price, so the prices stay aligned
+
+
+def test_date_attributes_are_shown_without_time() -> None:
+    df = pd.DataFrame({'name': ['Tagesgeld', 'Depot'], 'Gültig Bis': [pd.Timestamp('2025-12-31'), pd.NaT]}, index=['a', 'b'])
+    formatter = attribute_value_formatter({'u': Attribute(uuid='u', name='Gültig Bis', converter='name.abuchen.portfolio.model.AttributeType$DateConverter')})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '2025-12-31' in _line_with(out, 'Tagesgeld')
+    assert '00:00' not in out

@@ -67,6 +67,10 @@ class PortfolioSnapshot:
         return prices
 
     @property
+    def latest_price_dates(self) -> pd.Series:
+        return self.prices.groupby('securityId').head(1).reset_index('date')['date']
+
+    @property
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:
         transactions = self._portfolio.securities_account_transactions
 

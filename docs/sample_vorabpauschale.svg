@@ -19,121 +19,121 @@
         font-weight: 700;
     }
 
-    .terminal-1899704735-matrix {
+    .terminal-4027135328-matrix {
         font-family: Fira Code, monospace;
         font-size: 20px;
         line-height: 24.4px;
         font-variant-east-asian: full-width;
     }
 
-    .terminal-1899704735-title {
+    .terminal-4027135328-title {
         font-size: 18px;
         font-weight: bold;
         font-family: arial;
     }
 
-    .terminal-1899704735-r1 { fill: #0dbc79;font-weight: bold }
-.terminal-1899704735-r2 { fill: #e5e5e5;font-weight: bold }
-.terminal-1899704735-r3 { fill: #e5e5e5 }
-.terminal-1899704735-r4 { fill: #000000;font-weight: bold }
-.terminal-1899704735-r5 { fill: #ff8700;font-weight: bold }
-.terminal-1899704735-r6 { fill: #0dbc79 }
-.terminal-1899704735-r7 { fill: #898989 }
+    .terminal-4027135328-r1 { fill: #0dbc79;font-weight: bold }
+.terminal-4027135328-r2 { fill: #e5e5e5;font-weight: bold }
+.terminal-4027135328-r3 { fill: #e5e5e5 }
+.terminal-4027135328-r4 { fill: #000000;font-weight: bold }
+.terminal-4027135328-r5 { fill: #ff8700;font-weight: bold }
+.terminal-4027135328-r6 { fill: #0dbc79 }
+.terminal-4027135328-r7 { fill: #898989 }
     </style>
 
     <defs>
-    <clipPath id="terminal-1899704735-clip-terminal">
+    <clipPath id="terminal-4027135328-clip-terminal">
       <rect x="0" y="0" width="1951.0" height="487.0" />
     </clipPath>
-    <clipPath id="terminal-1899704735-line-0">
+    <clipPath id="terminal-4027135328-line-0">
     <rect x="0" y="1.5" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-1">
+<clipPath id="terminal-4027135328-line-1">
     <rect x="0" y="25.9" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-2">
+<clipPath id="terminal-4027135328-line-2">
     <rect x="0" y="50.3" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-3">
+<clipPath id="terminal-4027135328-line-3">
     <rect x="0" y="74.7" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-4">
+<clipPath id="terminal-4027135328-line-4">
     <rect x="0" y="99.1" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-5">
+<clipPath id="terminal-4027135328-line-5">
     <rect x="0" y="123.5" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-6">
+<clipPath id="terminal-4027135328-line-6">
     <rect x="0" y="147.9" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-7">
+<clipPath id="terminal-4027135328-line-7">
     <rect x="0" y="172.3" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-8">
+<clipPath id="terminal-4027135328-line-8">
     <rect x="0" y="196.7" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-9">
+<clipPath id="terminal-4027135328-line-9">
     <rect x="0" y="221.1" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-10">
+<clipPath id="terminal-4027135328-line-10">
     <rect x="0" y="245.5" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-11">
+<clipPath id="terminal-4027135328-line-11">
     <rect x="0" y="269.9" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-12">
+<clipPath id="terminal-4027135328-line-12">
     <rect x="0" y="294.3" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-13">
+<clipPath id="terminal-4027135328-line-13">
     <rect x="0" y="318.7" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-14">
+<clipPath id="terminal-4027135328-line-14">
     <rect x="0" y="343.1" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-15">
+<clipPath id="terminal-4027135328-line-15">
     <rect x="0" y="367.5" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-16">
+<clipPath id="terminal-4027135328-line-16">
     <rect x="0" y="391.9" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-17">
+<clipPath id="terminal-4027135328-line-17">
     <rect x="0" y="416.3" width="1952" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-1899704735-line-18">
+<clipPath id="terminal-4027135328-line-18">
     <rect x="0" y="440.7" width="1952" height="24.65"/>
             </clipPath>
     </defs>
 
-    <rect fill="#000000" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1968" height="536" rx="8"/><text class="terminal-1899704735-title" fill="#e5e5e5" text-anchor="middle" x="984" y="27">pp-terminal&#160;-&#160;Your&#160;Analytics&#160;Companion&#160;for&#160;Portfolio&#160;Performance</text>
+    <rect fill="#000000" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1968" height="536" rx="8"/><text class="terminal-4027135328-title" fill="#e5e5e5" text-anchor="middle" x="984" y="27">pp-terminal&#160;-&#160;Your&#160;Analytics&#160;for&#160;Portfolio&#160;Performance</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
             <circle cx="44" cy="0" r="7" fill="#28c840"/>
             </g>
         
-    <g transform="translate(9, 41)" clip-path="url(#terminal-1899704735-clip-terminal)">
+    <g transform="translate(9, 41)" clip-path="url(#terminal-4027135328-clip-terminal)">
     <rect fill="#ff8700" x="0" y="74.7" width="829.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#ff8700" x="829.6" y="74.7" width="12.2" height="24.65" shape-rendering="crispEdges"/><rect fill="#e5e510" x="0" y="391.9" width="73.2" height="24.65" shape-rendering="crispEdges"/>
-    <g class="terminal-1899704735-matrix">
-    <text class="terminal-1899704735-r1" x="0" y="20" textLength="24.4" clip-path="url(#terminal-1899704735-line-0)">$&#160;</text><text class="terminal-1899704735-r2" x="24.4" y="20" textLength="817.4" clip-path="url(#terminal-1899704735-line-0)">pp-terminal&#160;simulate&#160;vap&#160;--year&#160;2024&#160;--base-rate&#160;2.29&#160;--allowance&#160;0</text><text class="terminal-1899704735-r3" x="1952" y="20" textLength="12.2" clip-path="url(#terminal-1899704735-line-0)">
-</text><text class="terminal-1899704735-r3" x="1952" y="44.4" textLength="12.2" clip-path="url(#terminal-1899704735-line-1)">
-</text><text class="terminal-1899704735-r3" x="1952" y="68.8" textLength="12.2" clip-path="url(#terminal-1899704735-line-2)">
-</text><text class="terminal-1899704735-r4" x="0" y="93.2" textLength="829.6" clip-path="url(#terminal-1899704735-line-3)">&#160;Estimated&#160;Taxes&#160;on&#160;Vorabpauschale&#160;2024&#160;(§18&#160;InvStG)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1899704735-r3" x="1952" y="93.2" textLength="12.2" clip-path="url(#terminal-1899704735-line-3)">
-</text><text class="terminal-1899704735-r5" x="0" y="117.6" textLength="73.2" clip-path="url(#terminal-1899704735-line-4)">WKN&#160;&#160;&#160;</text><text class="terminal-1899704735-r5" x="97.6" y="117.6" textLength="610" clip-path="url(#terminal-1899704735-line-4)">NAME&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1899704735-r5" x="732" y="117.6" textLength="97.6" clip-path="url(#terminal-1899704735-line-4)">&#160;&#160;&#160;DEPOT</text><text class="terminal-1899704735-r3" x="1952" y="117.6" textLength="12.2" clip-path="url(#terminal-1899704735-line-4)">
-</text><text class="terminal-1899704735-r3" x="0" y="142" textLength="841.8" clip-path="url(#terminal-1899704735-line-5)">─────────────────────────────────────────────────────────────────────</text><text class="terminal-1899704735-r3" x="1952" y="142" textLength="12.2" clip-path="url(#terminal-1899704735-line-5)">
-</text><text class="terminal-1899704735-r3" x="0" y="166.4" textLength="841.8" clip-path="url(#terminal-1899704735-line-6)">ETF013&#160;&#160;Lyxor&#160;MSCI&#160;Pacific&#160;UCITS&#160;ETF&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 1.79&#160;</text><text class="terminal-1899704735-r3" x="1952" y="166.4" textLength="12.2" clip-path="url(#terminal-1899704735-line-6)">
-</text><text class="terminal-1899704735-r3" x="0" y="190.8" textLength="841.8" clip-path="url(#terminal-1899704735-line-7)">A0RL83&#160;&#160;iShares&#160;Core&#160;Euro&#160;Government&#160;Bond&#160;UCITS&#160;ETF&#160;(Dist)&#160;&#160;&#160;&#160;€ 1.03&#160;</text><text class="terminal-1899704735-r3" x="1952" y="190.8" textLength="12.2" clip-path="url(#terminal-1899704735-line-7)">
-</text><text class="terminal-1899704735-r3" x="0" y="215.2" textLength="841.8" clip-path="url(#terminal-1899704735-line-8)">A0MZWQ&#160;&#160;iShares&#160;Core&#160;MSCI&#160;Europe&#160;UCITS&#160;ETF&#160;EUR&#160;(Dist)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 4.53&#160;</text><text class="terminal-1899704735-r3" x="1952" y="215.2" textLength="12.2" clip-path="url(#terminal-1899704735-line-8)">
-</text><text class="terminal-1899704735-r3" x="0" y="239.6" textLength="841.8" clip-path="url(#terminal-1899704735-line-9)">A2DK6R&#160;&#160;iShares&#160;Diversified&#160;Commodity&#160;Swap&#160;UCITS&#160;ETF&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 6.06&#160;</text><text class="terminal-1899704735-r3" x="1952" y="239.6" textLength="12.2" clip-path="url(#terminal-1899704735-line-9)">
-</text><text class="terminal-1899704735-r3" x="0" y="264" textLength="841.8" clip-path="url(#terminal-1899704735-line-10)">A0HGWC&#160;&#160;iShares&#160;MSCI&#160;EM&#160;UCITS&#160;ETF&#160;(Dist)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 7.03&#160;</text><text class="terminal-1899704735-r3" x="1952" y="264" textLength="12.2" clip-path="url(#terminal-1899704735-line-10)">
-</text><text class="terminal-1899704735-r3" x="0" y="288.4" textLength="841.8" clip-path="url(#terminal-1899704735-line-11)">A0J201&#160;&#160;iShares&#160;MSCI&#160;North&#160;America&#160;UCITS&#160;ETF&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 9.62&#160;</text><text class="terminal-1899704735-r3" x="1952" y="288.4" textLength="12.2" clip-path="url(#terminal-1899704735-line-11)">
-</text><text class="terminal-1899704735-r3" x="0" y="312.8" textLength="841.8" clip-path="url(#terminal-1899704735-line-12)">─────────────────────────────────────────────────────────────────────</text><text class="terminal-1899704735-r3" x="1952" y="312.8" textLength="12.2" clip-path="url(#terminal-1899704735-line-12)">
-</text><text class="terminal-1899704735-r5" x="0" y="337.2" textLength="73.2" clip-path="url(#terminal-1899704735-line-13)">TOTAL&#160;</text><text class="terminal-1899704735-r5" x="732" y="337.2" textLength="97.6" clip-path="url(#terminal-1899704735-line-13)">&#160;€ 30.06</text><text class="terminal-1899704735-r3" x="1952" y="337.2" textLength="12.2" clip-path="url(#terminal-1899704735-line-13)">
-</text><text class="terminal-1899704735-r3" x="0" y="361.6" textLength="732" clip-path="url(#terminal-1899704735-line-14)">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;Related&#160;Account&#160;Balance&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1899704735-r6" x="732" y="361.6" textLength="97.6" clip-path="url(#terminal-1899704735-line-14)">€ 593.87</text><text class="terminal-1899704735-r3" x="1952" y="361.6" textLength="12.2" clip-path="url(#terminal-1899704735-line-14)">
-</text><text class="terminal-1899704735-r3" x="1952" y="386" textLength="12.2" clip-path="url(#terminal-1899704735-line-15)">
-</text><text class="terminal-1899704735-r4" x="0" y="410.4" textLength="73.2" clip-path="url(#terminal-1899704735-line-16)">&#160;WARN&#160;</text><text class="terminal-1899704735-r3" x="73.2" y="410.4" textLength="1817.8" clip-path="url(#terminal-1899704735-line-16)">&#160;This&#160;simulation&#160;assumes&#160;that&#160;all&#160;amounts&#160;are&#160;in&#160;EUR.&#160;Banks&#160;use&#160;the&#160;redemption&#160;price&#160;of&#160;the&#160;fund&#160;company,&#160;results&#160;based&#160;on&#160;stock&#160;exchange&#160;prices&#160;may&#160;</text><text class="terminal-1899704735-r3" x="1952" y="410.4" textLength="12.2" clip-path="url(#terminal-1899704735-line-16)">
-</text><text class="terminal-1899704735-r3" x="0" y="434.8" textLength="207.4" clip-path="url(#terminal-1899704735-line-17)">slightly&#160;deviate.</text><text class="terminal-1899704735-r3" x="1952" y="434.8" textLength="12.2" clip-path="url(#terminal-1899704735-line-17)">
-</text><text class="terminal-1899704735-r7" x="0" y="459.2" textLength="1085.8" clip-path="url(#terminal-1899704735-line-18)">All&#160;results&#160;are&#160;non-binding&#160;and&#160;provided&#160;without&#160;any&#160;guarantee.&#160;Actual&#160;values&#160;may&#160;differ.</text><text class="terminal-1899704735-r3" x="1952" y="459.2" textLength="12.2" clip-path="url(#terminal-1899704735-line-18)">
-</text><text class="terminal-1899704735-r3" x="1952" y="483.6" textLength="12.2" clip-path="url(#terminal-1899704735-line-19)">
+    <g class="terminal-4027135328-matrix">
+    <text class="terminal-4027135328-r1" x="0" y="20" textLength="24.4" clip-path="url(#terminal-4027135328-line-0)">$&#160;</text><text class="terminal-4027135328-r2" x="24.4" y="20" textLength="1073.6" clip-path="url(#terminal-4027135328-line-0)">pp-terminal&#160;--config&#160;kommer.toml&#160;simulate&#160;vap&#160;--year&#160;2024&#160;--base-rate&#160;2.29&#160;--allowance&#160;0</text><text class="terminal-4027135328-r3" x="1952" y="20" textLength="12.2" clip-path="url(#terminal-4027135328-line-0)">
+</text><text class="terminal-4027135328-r3" x="1952" y="44.4" textLength="12.2" clip-path="url(#terminal-4027135328-line-1)">
+</text><text class="terminal-4027135328-r3" x="1952" y="68.8" textLength="12.2" clip-path="url(#terminal-4027135328-line-2)">
+</text><text class="terminal-4027135328-r4" x="0" y="93.2" textLength="829.6" clip-path="url(#terminal-4027135328-line-3)">&#160;Estimated&#160;Taxes&#160;on&#160;Vorabpauschale&#160;2024&#160;(§18&#160;InvStG)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-4027135328-r3" x="1952" y="93.2" textLength="12.2" clip-path="url(#terminal-4027135328-line-3)">
+</text><text class="terminal-4027135328-r5" x="0" y="117.6" textLength="73.2" clip-path="url(#terminal-4027135328-line-4)">WKN&#160;&#160;&#160;</text><text class="terminal-4027135328-r5" x="97.6" y="117.6" textLength="610" clip-path="url(#terminal-4027135328-line-4)">NAME&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-4027135328-r5" x="732" y="117.6" textLength="97.6" clip-path="url(#terminal-4027135328-line-4)">&#160;&#160;&#160;DEPOT</text><text class="terminal-4027135328-r3" x="1952" y="117.6" textLength="12.2" clip-path="url(#terminal-4027135328-line-4)">
+</text><text class="terminal-4027135328-r3" x="0" y="142" textLength="841.8" clip-path="url(#terminal-4027135328-line-5)">─────────────────────────────────────────────────────────────────────</text><text class="terminal-4027135328-r3" x="1952" y="142" textLength="12.2" clip-path="url(#terminal-4027135328-line-5)">
+</text><text class="terminal-4027135328-r3" x="0" y="166.4" textLength="841.8" clip-path="url(#terminal-4027135328-line-6)">ETF013&#160;&#160;Lyxor&#160;MSCI&#160;Pacific&#160;UCITS&#160;ETF&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 1.79&#160;</text><text class="terminal-4027135328-r3" x="1952" y="166.4" textLength="12.2" clip-path="url(#terminal-4027135328-line-6)">
+</text><text class="terminal-4027135328-r3" x="0" y="190.8" textLength="841.8" clip-path="url(#terminal-4027135328-line-7)">A0RL83&#160;&#160;iShares&#160;Core&#160;Euro&#160;Government&#160;Bond&#160;UCITS&#160;ETF&#160;(Dist)&#160;&#160;&#160;&#160;€ 1.03&#160;</text><text class="terminal-4027135328-r3" x="1952" y="190.8" textLength="12.2" clip-path="url(#terminal-4027135328-line-7)">
+</text><text class="terminal-4027135328-r3" x="0" y="215.2" textLength="841.8" clip-path="url(#terminal-4027135328-line-8)">A0MZWQ&#160;&#160;iShares&#160;Core&#160;MSCI&#160;Europe&#160;UCITS&#160;ETF&#160;EUR&#160;(Dist)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 4.53&#160;</text><text class="terminal-4027135328-r3" x="1952" y="215.2" textLength="12.2" clip-path="url(#terminal-4027135328-line-8)">
+</text><text class="terminal-4027135328-r3" x="0" y="239.6" textLength="841.8" clip-path="url(#terminal-4027135328-line-9)">A2DK6R&#160;&#160;iShares&#160;Diversified&#160;Commodity&#160;Swap&#160;UCITS&#160;ETF&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 6.06&#160;</text><text class="terminal-4027135328-r3" x="1952" y="239.6" textLength="12.2" clip-path="url(#terminal-4027135328-line-9)">
+</text><text class="terminal-4027135328-r3" x="0" y="264" textLength="841.8" clip-path="url(#terminal-4027135328-line-10)">A0HGWC&#160;&#160;iShares&#160;MSCI&#160;EM&#160;UCITS&#160;ETF&#160;(Dist)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 7.03&#160;</text><text class="terminal-4027135328-r3" x="1952" y="264" textLength="12.2" clip-path="url(#terminal-4027135328-line-10)">
+</text><text class="terminal-4027135328-r3" x="0" y="288.4" textLength="841.8" clip-path="url(#terminal-4027135328-line-11)">A0J201&#160;&#160;iShares&#160;MSCI&#160;North&#160;America&#160;UCITS&#160;ETF&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;€ 9.62&#160;</text><text class="terminal-4027135328-r3" x="1952" y="288.4" textLength="12.2" clip-path="url(#terminal-4027135328-line-11)">
+</text><text class="terminal-4027135328-r3" x="0" y="312.8" textLength="841.8" clip-path="url(#terminal-4027135328-line-12)">─────────────────────────────────────────────────────────────────────</text><text class="terminal-4027135328-r3" x="1952" y="312.8" textLength="12.2" clip-path="url(#terminal-4027135328-line-12)">
+</text><text class="terminal-4027135328-r5" x="0" y="337.2" textLength="73.2" clip-path="url(#terminal-4027135328-line-13)">TOTAL&#160;</text><text class="terminal-4027135328-r5" x="732" y="337.2" textLength="97.6" clip-path="url(#terminal-4027135328-line-13)">&#160;€ 30.06</text><text class="terminal-4027135328-r3" x="1952" y="337.2" textLength="12.2" clip-path="url(#terminal-4027135328-line-13)">
+</text><text class="terminal-4027135328-r3" x="0" y="361.6" textLength="732" clip-path="url(#terminal-4027135328-line-14)">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;Related&#160;Account&#160;Balance&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-4027135328-r6" x="732" y="361.6" textLength="97.6" clip-path="url(#terminal-4027135328-line-14)">€ 593.87</text><text class="terminal-4027135328-r3" x="1952" y="361.6" textLength="12.2" clip-path="url(#terminal-4027135328-line-14)">
+</text><text class="terminal-4027135328-r3" x="1952" y="386" textLength="12.2" clip-path="url(#terminal-4027135328-line-15)">
+</text><text class="terminal-4027135328-r4" x="0" y="410.4" textLength="73.2" clip-path="url(#terminal-4027135328-line-16)">&#160;WARN&#160;</text><text class="terminal-4027135328-r3" x="73.2" y="410.4" textLength="1817.8" clip-path="url(#terminal-4027135328-line-16)">&#160;This&#160;simulation&#160;assumes&#160;that&#160;all&#160;amounts&#160;are&#160;in&#160;EUR.&#160;Banks&#160;use&#160;the&#160;redemption&#160;price&#160;of&#160;the&#160;fund&#160;company,&#160;results&#160;based&#160;on&#160;stock&#160;exchange&#160;prices&#160;may&#160;</text><text class="terminal-4027135328-r3" x="1952" y="410.4" textLength="12.2" clip-path="url(#terminal-4027135328-line-16)">
+</text><text class="terminal-4027135328-r3" x="0" y="434.8" textLength="207.4" clip-path="url(#terminal-4027135328-line-17)">slightly&#160;deviate.</text><text class="terminal-4027135328-r3" x="1952" y="434.8" textLength="12.2" clip-path="url(#terminal-4027135328-line-17)">
+</text><text class="terminal-4027135328-r7" x="0" y="459.2" textLength="1085.8" clip-path="url(#terminal-4027135328-line-18)">All&#160;results&#160;are&#160;non-binding&#160;and&#160;provided&#160;without&#160;any&#160;guarantee.&#160;Actual&#160;values&#160;may&#160;differ.</text><text class="terminal-4027135328-r3" x="1952" y="459.2" textLength="12.2" clip-path="url(#terminal-4027135328-line-18)">
+</text><text class="terminal-4027135328-r3" x="1952" y="483.6" textLength="12.2" clip-path="url(#terminal-4027135328-line-19)">
 </text>
     </g>
     </g>

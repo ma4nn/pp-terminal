@@ -1,6 +1,6 @@
 [project]
 name = "pp-terminal"
-description = "Your Analytics Companion for Portfolio Performance"
+description = "Your Analytics for Portfolio Performance"
 authors = [{ name = "Christoph Massmann", email = "chris@dev-investor.de" }]
 requires-python = ">=3.13,<4.0.0"
 license = "GPL-3.0-or-later"

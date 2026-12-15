@@ -35,7 +35,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 FIXTURES_DIR = ROOT_DIR / 'tests' / 'fixtures'
 DOCS_DIR = ROOT_DIR / 'docs'
 WIDTH = 160
-TITLE = 'pp-terminal - Your Analytics Companion for Portfolio Performance'
+TITLE = 'pp-terminal - Your Analytics for Portfolio Performance'
 SOCIAL_PREVIEW = DOCS_DIR / 'social_preview.png'
 FONTS_DIR = ROOT_DIR / 'build' / 'fonts'
 # the OFL licensed fonts are fetched from npm, pinned by the sha256 of the tarball
@@ -73,10 +73,11 @@ TERMINAL_THEME = TerminalTheme(
 
 
 def render(command: list[str]) -> Text:
+    command = ['--config', 'kommer.toml', *command]
     env = os.environ | {'FORCE_COLOR': '1', 'TTY_COMPATIBLE': '1', 'COLUMNS': str(WIDTH)} | dict.fromkeys(('LANGUAGE', 'LC_ALL', 'LC_NUMERIC', 'LANG'), 'C')  # the system locale would format the amounts
     env.pop('NO_COLOR', None)
     result = subprocess.run(  # nosec B603
-        [sys.executable, '-m', 'pp_terminal.main', '--config', 'kommer.toml', '--no-cache', *command],
+        [sys.executable, '-m', 'pp_terminal.main', '--no-cache', *command],
         cwd=FIXTURES_DIR, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True,
     )
 
@@ -139,7 +140,7 @@ def render_social_preview() -> bytes:
   <text x="80" y="30" font-size="22" font-weight="bold" fill="#000000">PP-TERMINAL \u2502 ATH</text>
   <g transform="translate(49, 0)">{_share_sale()}
   <text x="506" y="300" font-size="88" font-weight="bold" font-family="{TITLE_FONT_FAMILY}" fill="#ffffff">pp-terminal</text>
-  <text x="509" y="368" font-size="32" fill="#e5e5e5">Your Analytics Companion for</text>
+  <text x="509" y="368" font-size="32" fill="#e5e5e5">Your Analytics for</text>
   <text x="509" y="412" font-size="32" fill="#e5e5e5">Portfolio Performance<tspan fill="{AMBER}">\u2588</tspan></text></g>
   <rect y="596" width="1280" height="44" fill="#1c1c1c"/>
   <text x="80" y="625" font-size="20" xml:space="preserve">{keys}</text>

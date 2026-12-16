@@ -48,7 +48,7 @@ def _configured_feeds(ctx: typer.Context, param: typer.CallbackParam, value: lis
 
 def _format_news(value: Any, column_name: str, row: pd.Series) -> str:
     if column_name == 'date':
-        return '' if pd.isna(value) else f'{value:%Y-%m-%d %H:%M}'
+        return '' if pd.isna(value) else f'{value:%d.%m. %H:%M}'
     return escape(value) if isinstance(value, str) else format_value(value, column_name, row)  # the feeds are not to be trusted
 
 

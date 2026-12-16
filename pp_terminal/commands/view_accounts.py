@@ -121,7 +121,8 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
     output: OutputStrategy,
     by: datetime,
     account_type: AccountType | None = None,
-    include_inactive: bool = False
+    include_inactive: bool = False,
+    with_balance_only: bool = False
 ) -> pd.DataFrame:
     snapshot = PortfolioSnapshot(portfolio, by)
 
@@ -134,6 +135,8 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
         df2 = calculate_securities_accounts_sum(snapshot, include_inactive)
 
     df = pd.concat([df1, df2])
+    if with_balance_only:
+        df = df[df['balance'].round(2) != 0]
 
     validation_results = validate_accounts(portfolio, snapshot, config)
     render = messages_renderer(validation_results, output)
@@ -159,11 +162,12 @@ def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: st
 
 @app.command(name="accounts")
 @command_metadata(mnemonic='ACCT', title='Accounts', menu_position=0, available_fields=available_fields)
-def print_accounts(  # pylint: disable=too-many-locals
+def print_accounts(  # pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
     ctx: typer.Context,
     type: AccountType | None = None,  # pylint: disable=redefined-builtin
     by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the balances (defaults to today)", show_default=False)] = None,
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) accounts")] = False,
+    with_balance: Annotated[bool, typer.Option("--with-balance", help="Only show accounts with a balance (hides empty accounts, keeps overdrawn ones)")] = False,
     fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """
@@ -179,7 +183,7 @@ def print_accounts(  # pylint: disable=too-many-locals
     if fields is None:
         fields = 'AccountId,Name,Type,Balance,Messages'
 
-    df = prepare_accounts_df(portfolio, config, output, by, type, inactive)
+    df = prepare_accounts_df(portfolio, config, output, by, type, inactive, with_balance)
     snapshot = PortfolioSnapshot(portfolio, by)
 
     uuid_to_name = {uuid: attr.column for uuid, attr in portfolio.account_attributes.items()}

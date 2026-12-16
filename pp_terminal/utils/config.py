@@ -69,17 +69,12 @@ class TaxConfig(ConfigModel):
         return [value] if isinstance(value, str) else value
 
 
-class TuiConfig(ConfigModel):
-    theme: str = 'amber'
-
-
 class AppConfig(ConfigModel):
     file: str | None = None
     precision: int | None = Field(None, ge=0)
     taxonomy: str | None = None
     anonymize: AnonymizeConfig | None = None
     tax: TaxConfig = Field(default_factory=TaxConfig)
-    tui: TuiConfig = Field(default_factory=TuiConfig)
 
 
 Config = AppConfig

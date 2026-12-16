@@ -64,12 +64,6 @@ pp-terminal --file depot.xml
 - **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook and an outlook row to its course over the years, charted for the net withdrawal and the capital.
 - **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
 
-The colors follow a [Textual theme](https://textual.textualize.io/guide/design/#themes), switch it with `ctrl+p` or in the configuration file:
-```toml
-[tui]
-theme = "nord"  # default: "amber"
-```
-
 ### MCP Server
 
 The application can be used to access Portfolio Performance data using an [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro).  

@@ -95,16 +95,30 @@ class _TerminalBuffer(io.StringIO):
         return value[start:].strip()
 
 
+_DEFAULT_THEME = 'amber'
+
+
 def _state_file() -> Path:
     xdg = os.environ.get('XDG_STATE_HOME')
     return (Path(xdg) if xdg else Path.home() / '.local' / 'state') / 'pp-terminal' / 'tui.json'
 
 
-def _saved_state() -> dict[str, dict[str, Any]]:
+def _saved_state() -> dict[str, Any]:
     try:
-        return cast(dict[str, dict[str, Any]], json.loads(_state_file().read_text(encoding='utf-8')))
+        state = json.loads(_state_file().read_text(encoding='utf-8'))
     except (OSError, ValueError):  # e.g. edited by hand
         return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _portfolios(state: dict[str, Any]) -> dict[str, Any]:
+    portfolios = state.get('portfolios')
+    return portfolios if isinstance(portfolios, dict) else {}
+
+
+def _saved_portfolio_state(key: str) -> dict[str, Any]:
+    state = _portfolios(_saved_state()).get(key)
+    return state if isinstance(state, dict) else {}
 
 
 def _commands(group: TyperGroup, prefix: str = '') -> Iterator[tuple[str, TyperCommand]]:
@@ -354,18 +368,16 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._load_messages: list[tuple[bool, str, str]] = []  # logged while loading the file again
         self._is_saving = True
         self._is_reload_due = False
-        self._last_lines: dict[str, str] = _saved_state().get(self._portfolio_key, {}).get('lines', {})
+        self._last_lines: dict[str, str] = _saved_portfolio_state(self._portfolio_key).get('lines', {})
         self._choices = Choices.of(ctx.obj.portfolio)
 
         cursor, gray, light_gray = '#0050c8', '#555555', '#777777'
-        self.register_theme(Theme(name='amber', primary='#fb8b1e', accent='#00d7ff', error=RED, warning='#ffd700', success='green', foreground='#ffffff',
+        self.register_theme(Theme(name=_DEFAULT_THEME, primary='#fb8b1e', accent='#00d7ff', error=RED, warning='#ffd700', success='green', foreground='#ffffff',
                                   background='#000000', surface='#000000', panel='#1c1c1c', dark=True, variables={
                                       'border-blurred': gray, 'block-cursor-background': cursor, 'block-cursor-foreground': 'white',
                                       'block-cursor-blurred-background': cursor, 'block-cursor-blurred-foreground': 'white',
                                       'scrollbar': gray, 'scrollbar-hover': light_gray, 'scrollbar-active': light_gray,
                                       'scrollbar-background': 'black'}))
-        if ctx.obj.config.tui.theme not in self.available_themes:
-            raise InputError(f'tui theme "{ctx.obj.config.tui.theme}" not found, available are: {", ".join(self.available_themes)}')
 
     @property
     def _portfolio_key(self) -> str:
@@ -397,7 +409,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         yield Footer()
 
     def _saved_panels(self) -> Layout[_Panel]:
-        saved = _saved_state().get(self._portfolio_key, {})
+        saved = _saved_portfolio_state(self._portfolio_key)
         is_collapsed, start = bool(saved.get('parametersCollapsed', False)), _menu(self._commands)[0][0]
 
         def panel(data: dict[str, Any]) -> _Panel:
@@ -434,7 +446,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def on_mount(self) -> None:
         self._panels[0].add_class('-active')
-        self.theme = self._ctx.obj.config.tui.theme
+        theme = _saved_state().get('theme')
+        self.theme = theme if theme in self.available_themes else _DEFAULT_THEME  # e.g. edited by hand
         self.console.push_theme(self._cell_theme())
         self.theme_changed_signal.subscribe(self, self._restyle_cells)
 
@@ -609,11 +622,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             state_file.parent.mkdir(parents=True, exist_ok=True)
             # replaced in one go, so another instance never reads it cut off and drops the other portfolios
             written = state_file.with_name(f'.{state_file.name}.{os.getpid()}')
-            written.write_text(json.dumps(_saved_state() | {self._portfolio_key: state}), encoding='utf-8')
+            saved = _saved_state()
+            written.write_text(json.dumps(saved | {'theme': self.theme, 'portfolios': _portfolios(saved) | {self._portfolio_key: state}}), encoding='utf-8')
             os.replace(written, state_file)
         except OSError as e:
             self._is_saving = False  # told once
-            self.notify(f'The values entered and the panels are not remembered: {e}', severity='warning')
+            self.notify(f'The values entered, the panels and the theme are not remembered: {e}', severity='warning')
 
     @work(thread=True, group=_BACKGROUND)
     def _list_fields(self) -> None:
@@ -687,6 +701,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def _restyle_cells(self, _: Theme) -> None:
         self.console.pop_theme()
         self.console.push_theme(self._cell_theme())
+        self._save()
 
     @on(Input.Submitted, '#command')
     def execute_command_line(self, event: Input.Submitted) -> None:

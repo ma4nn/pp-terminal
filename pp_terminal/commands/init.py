@@ -48,12 +48,6 @@ CONFIG_TEMPLATE = """\
 # Taxonomy used for asset-class grouping, by its name in Portfolio Performance.
 #taxonomy = "Asset Allocation"
 
-# --- Terminal user interface ---
-
-#[tui]
-# Color theme: "amber" or one of the Textual themes, e.g. "nord", "gruvbox", "dracula" or "textual-light".
-#theme = "amber"
-
 # --- Taxes ---
 
 #[tax]

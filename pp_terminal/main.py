@@ -28,7 +28,6 @@ from typing import Any, Optional
 from rich import print # pylint: disable=redefined-builtin
 from rich.console import Console as RichConsole
 from rich.highlighter import NullHighlighter
-from rich.logging import RichHandler
 import typer
 from typer import rich_utils
 from typer.core import TyperGroup
@@ -39,11 +38,14 @@ from pp_terminal.output.strategy_factory import create_strategy
 from pp_terminal.utils.config import validated_config_callback, get_config, get_config_path
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.helper import set_precision
+from pp_terminal.output.log_handler import TaggedRichHandler
 from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
+from pp_terminal.commands.simulate_pmt_outlook import is_interactive
 from pp_terminal.mcp_server import start_mcp
+from pp_terminal.tui import PortfolioTerminalApp
 from . import __version__
 
 VERBOSE_HINT = '%s (run with --verbose for details)'
@@ -69,7 +71,7 @@ rich_utils.STYLE_COMMANDS_TABLE_FIRST_COLUMN = BOLD_AMBER
 rich_utils.STYLE_USAGE = AMBER
 
 
-app = typer.Typer(no_args_is_help=True, rich_markup_mode="rich", cls=ErrorHandlingGroup)
+app = typer.Typer(rich_markup_mode="rich", cls=ErrorHandlingGroup)
 app.add_typer(typer.Typer(no_args_is_help=True), name="simulate", help="Run simulations on the portfolio data, like share sells or German Vorabpauschale.")
 app.add_typer(typer.Typer(no_args_is_help=True), name="view", help="View details about portfolio entities like accounts or securities.")
 
@@ -77,7 +79,7 @@ LOG_CONSOLE = RichConsole(stderr=True, theme=THEME)
 
 # init default logging (this is e.g. import for errors during command plugin load)
 logging.basicConfig(level=logging.WARN, format="%(message)s", datefmt="[%X]",
-                    handlers=[RichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
+                    handlers=[TaggedRichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 log = logging.getLogger(__name__)
 
 locale.setlocale(category=locale.LC_ALL, locale='')
@@ -124,7 +126,7 @@ def _create_anonymized_temp_file(original_file: Path) -> Path:
 @app.callback(
     invoke_without_command=True,
     epilog="Small insights today, bigger returns tomorrow.",
-    help=f"[bold]pp-terminal[/bold] version {__version__} by [link=https://dev-investor.de]dev-investor[/link]\n\nThe Analytic Companion for Portfolio Performance"
+    help=f"[bold]pp-terminal[/bold] version {__version__} by [link=https://dev-investor.de]dev-investor[/link]\n\nYour Analytics for Portfolio Performance"
 )
 @use_config(validated_config_callback)
 def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -147,10 +149,14 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
 
     if verbose:
         logging.basicConfig(force=True, level=logging.DEBUG, format="%(message)s", datefmt="[%X]",
-                            handlers=[RichHandler(rich_tracebacks=True, show_time=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
+                            handlers=[TaggedRichHandler(rich_tracebacks=True, show_time=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 
     if config_path := get_config_path():
         log.debug('Loaded config from file "%s"', config_path)
+
+    if ctx.invoked_subcommand is None and (file is None or not is_interactive()):
+        ctx.get_help()
+        raise typer.Exit(2)
 
     if file is None:
         raise typer.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
@@ -180,6 +186,9 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
 
         log.critical(VERBOSE_HINT, e)
         raise typer.Abort()
+
+    if ctx.invoked_subcommand is None:
+        PortfolioTerminalApp(ctx).run()
 
 
 if __name__ == "__main__":

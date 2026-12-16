@@ -29,8 +29,8 @@ from pp_terminal.utils.options import allowance_callback, exempt_rate_callback, 
 _PARAM = cast(typer.CallbackParam, None)
 
 
-def _make_ctx(config: dict[str, Any]) -> typer.Context:
-    return cast(typer.Context, SimpleNamespace(obj=SimpleNamespace(config=load_config(config))))
+def _make_ctx(config: dict[str, Any], resilient_parsing: bool = False) -> typer.Context:
+    return cast(typer.Context, SimpleNamespace(obj=SimpleNamespace(config=load_config(config)), resilient_parsing=resilient_parsing))
 
 
 def _fail_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,6 +67,16 @@ def test_should_fall_back_to_configured_exempt_rate(monkeypatch: pytest.MonkeyPa
     _fail_prompt(monkeypatch)
 
     assert exempt_rate_callback(_make_ctx({'tax': {'exemption-rate': 30.0}}), _PARAM, None) == pytest.approx(30.0)
+
+def test_should_return_default_tax_rate_instead_of_prompting_while_only_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fail_prompt(monkeypatch)
+
+    assert tax_rate_callback(_make_ctx({}, resilient_parsing=True), _PARAM, None) == pytest.approx(26.375)
+
+def test_should_return_default_exempt_rate_instead_of_prompting_while_only_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fail_prompt(monkeypatch)
+
+    assert exempt_rate_callback(_make_ctx({}, resilient_parsing=True), _PARAM, None) == pytest.approx(30.0)
 
 def test_should_prompt_for_exempt_rate_when_neither_cli_nor_config_provided(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(typer, 'prompt', lambda *args, **kwargs: 70.0)

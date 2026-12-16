@@ -273,6 +273,32 @@ def _print_prices(portfolio: Portfolio, output: RichOutputStrategy | JsonOutputS
     print_securities(ctx, by=by, fields=fields)
 
 
+def test_cost_basis_of_the_shares_held_is_shown_for_each_security(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1), 'SecurityId,CostBasis')
+
+    cost_basis = {record['securityId']: record['costBasis'] for record in json.loads(capsys.readouterr().out)}
+
+    # sec1: the sell consumes 10 of the first 50 @ 100, the 30 @ 233.33 stay; sec3 has no holdings
+    assert cost_basis == pytest.approx({'sec1': 11000.0, 'sec2': 9000.0, 'sec3': 0.0})
+
+
+def test_cost_basis_only_counts_transactions_up_to_the_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2023, 12, 31), 'SecurityId,CostBasis')
+
+    cost_basis = {record['securityId']: record['costBasis'] for record in json.loads(capsys.readouterr().out)}
+
+    # the sell of 2024 is not made yet, sec2 bought in 2023 counts
+    assert cost_basis == pytest.approx({'sec1': 12000.0, 'sec2': 9000.0, 'sec3': 0.0})
+
+
+def test_cost_basis_excludes_purchases_after_the_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2023, 1, 1), 'SecurityId,CostBasis')
+
+    cost_basis = {record['securityId']: record['costBasis'] for record in json.loads(capsys.readouterr().out)}
+
+    assert cost_basis == pytest.approx({'sec1': 5000.0, 'sec2': 0.0, 'sec3': 0.0})
+
+
 def test_latest_price_is_marked_with_its_freshness_instead_of_its_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1))
 
@@ -288,10 +314,29 @@ def test_latest_price_date_is_shown_when_asked_for(securities_portfolio: Portfol
     assert 'LATEST PRICE DATE' in capsys.readouterr().out
 
 
-def test_latest_price_comes_with_its_date_in_json(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+def test_json_contains_only_the_requested_fields(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1))
 
     records = json.loads(capsys.readouterr().out)
 
-    assert list(records[0]) == ['currency', 'name', 'latestPrice', 'latestPriceDate']
+    assert list(records[0]) == ['currency', 'name', 'latestPrice']
+
+
+def test_latest_price_date_is_in_json_when_asked_for(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, JsonOutputStrategy(), datetime(2025, 1, 1), 'Name,LatestPrice,LatestPriceDate')
+
+    records = json.loads(capsys.readouterr().out)
+
     assert {record['latestPriceDate'] for record in records} == {'2024-12-31'}
+
+
+def test_price_trend_over_the_past_year_is_shown_when_asked_for(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    prices = pd.DataFrame([[datetime(2024, 1, 31), 'sec1', 50.0]], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = Portfolio(securities=securities_portfolio.securities, prices=pd.concat([securities_portfolio.prices, prices]))
+
+    _print_prices(portfolio, JsonOutputStrategy(), datetime(2025, 1, 1), 'Name,PriceTrend')
+
+    trends = {record['name']: record['priceTrend'] for record in json.loads(capsys.readouterr().out)}
+
+    assert trends['MSCI World ETF'] == [50.0] * 11 + [100.0]  # no price yet at the first sample
+    assert trends['S&P 500 ETF'] is None  # a single price

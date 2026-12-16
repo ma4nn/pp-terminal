@@ -68,6 +68,17 @@ def test_table_hidden_columns_are_left_out_of_the_table_only() -> None:
     assert 'acc-1' in csv and 'sec-1' in csv
 
 
+def test_series_of_values_are_kept_in_json_but_left_out_of_csv() -> None:
+    df = pd.DataFrame({'name': ['Alpha', 'Beta'], 'priceTrend': [(1.0, 2.0), None]})
+    options = TableOptions(show_index=False, show_total=False)
+
+    csv = str(CsvOutputStrategy().result_table(df, options)[0])
+    records = json.loads(str(JsonOutputStrategy().result_table(df, options)[0]))
+
+    assert csv.splitlines()[0] == 'name'
+    assert records[0]['priceTrend'] == [1.0, 2.0]
+
+
 def test_json_dates_are_iso_and_plain_dates_without_time() -> None:
     df = pd.DataFrame({
         'priceDate': [pd.Timestamp('2024-12-31'), pd.NaT],
@@ -75,7 +86,7 @@ def test_json_dates_are_iso_and_plain_dates_without_time() -> None:
         'bookedAt': [pd.Timestamp('2024-02-16 07:17:00'), pd.Timestamp('2024-02-17')],
     })
 
-    records = json.loads(JsonOutputStrategy().result_table(df, TableOptions(show_index=False))[0])
+    records = json.loads(str(JsonOutputStrategy().result_table(df, TableOptions(show_index=False))[0]))
 
     assert records == [
         {'priceDate': '2024-12-31', 'validUntil': '2025-06-30', 'bookedAt': '2024-02-16T07:17:00'},

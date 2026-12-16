@@ -17,6 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
 import logging
 from collections.abc import Iterator
 from datetime import datetime
@@ -24,11 +25,14 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from _pytest.fixtures import TopRequest
+from typer.testing import CliRunner, Result
 
 from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.commands.simulate_share_sell import (
-    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options, unoffset_losses
+    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options, unoffset_losses, select_fields
 )
+from pp_terminal.main import app
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.exceptions import InputError
 
@@ -374,3 +378,45 @@ def test_unoffset_losses_keep_the_orders_of_different_accounts_apart() -> None:
     lots = pd.DataFrame([_order('Same', 600.0, 110.78, account_id='acc-1'), _order('Same', -500.0, 0.0, account_id='acc-2')])
 
     assert unoffset_losses(lots, 26.375).loc['EUR', 'loss'] == pytest.approx(500.0)
+
+
+def _sell_plan(request: TopRequest, output_format: str, fields: str) -> Result:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    return CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', output_format, '--no-cache',
+        'simulate', 'share-sell', '--date', '2024-12-31', '--target-net', '12000', '--summary', '--fields', fields,
+    ])
+
+
+def test_share_sell_shows_only_the_requested_fields(request: TopRequest) -> None:
+    result = _sell_plan(request, 'json', 'SecurityName,NetProceeds')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert {tuple(row) for row in json.loads(result.output)} == {('currency', 'securityName', 'netProceeds')}
+
+
+def test_share_sell_totals_the_tax_ratio_only_with_its_components(request: TopRequest) -> None:
+    result = _sell_plan(request, 'table', 'SecurityName,TaxRatio')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert '%' not in result.output.split('TOTAL')[1].splitlines()[0]
+
+
+def test_select_fields_returns_only_the_requested_columns_besides_the_currency() -> None:
+    plan = pd.DataFrame(columns=['securityName', 'currency', 'salePrice', 'salePriceDate', 'netProceeds'])
+
+    assert select_fields(plan, 'securityname, SalePrice') == ['currency', 'securityName', 'salePrice']
+
+
+def test_share_sell_marks_the_freshness_of_a_selected_sale_price(request: TopRequest) -> None:
+    result = _sell_plan(request, 'table', 'SecurityName,SalePrice')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert '●' in result.output
+
+
+def test_select_fields_rejects_a_column_of_the_other_view() -> None:
+    plan = pd.DataFrame(columns=['securityName', 'currency', 'netProceeds'])
+
+    with pytest.raises(InputError, match="Column 'date' not found"):
+        select_fields(plan, 'securityName,date')

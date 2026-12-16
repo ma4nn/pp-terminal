@@ -26,7 +26,7 @@ from openpyxl.styles import Font, PatternFill, numbers
 from openpyxl.utils import get_column_letter
 
 from .strategy import OutputStrategy
-from .table_decorator import TOTAL_LABEL, TableOptions, camel_case_to_title, total_row
+from .table_decorator import TOTAL_LABEL, TableOptions, camel_case_to_title, sequence_columns, total_row
 from ..domain.schemas import Money
 
 _HEADER_BG_COLOR = 'D3D3D3'
@@ -75,6 +75,7 @@ class ExcelOutputStrategy(OutputStrategy):
     @staticmethod
     def _prepare_dataframe(df: pd.DataFrame, options: TableOptions) -> pd.DataFrame:
         """Prepare DataFrame by adding totals row if needed."""
+        df = df.drop(columns=sequence_columns(df))
         formatted_df = df.copy()
 
         if options.show_total:

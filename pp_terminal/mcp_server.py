@@ -17,17 +17,21 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import functools
 import json
 import logging
 import math
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, ParamSpec, TypeVar, cast
 
 import pandas as pd
 import typer
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
+from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
@@ -45,6 +49,7 @@ from pp_terminal.domain.cost_basis import calculate_remaining_lots
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
+from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
@@ -101,6 +106,22 @@ def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
         {k: v for k, v in record.items() if not _is_empty(v)}
         for record in records
     ]
+
+_P = ParamSpec('_P')
+_R = TypeVar('_R')
+
+
+def _report_input_errors(reported_as: type[ToolError | ResourceError]) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """MCPServer hides the message of any exception other than ToolError/ResourceError from the client."""
+    def decorator(handler: Callable[_P, _R]) -> Callable[_P, _R]:
+        @functools.wraps(handler)
+        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+            try:
+                return handler(*args, **kwargs)
+            except (InputError, ValueError) as error:
+                raise reported_as(str(error)) from error
+        return wrapper
+    return decorator
 
 
 def prepare_holdings_df(
@@ -204,7 +225,7 @@ def _build_transactions_index(portfolio: Portfolio) -> dict[str, list[dict[str, 
     return index
 
 
-def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: disable=too-many-locals,too-many-statements
+def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
     builder = CachedPpPortfolioBuilder()
     output = JsonOutputStrategy()  # plain (icon-free) validation messages for MCP records
     state: dict[str, Any] = {
@@ -214,7 +235,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         'transactions_index': None,
     }
 
-    mcp = FastMCP(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
+    mcp = MCPServer(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
 
     def _ensure_fresh_portfolio() -> Portfolio:
         current_checksum = checksum(file_path)
@@ -237,6 +258,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return cast(dict[str, list[dict[str, Any]]], state['transactions_index'])
 
     @mcp.resource("portfolio://accounts", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def accounts_resource() -> str:
         """All portfolio accounts (deposit and securities) with their metadata."""
         portfolio = _ensure_fresh_portfolio()
@@ -246,6 +268,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.resource("portfolio://securities", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def securities_resource() -> str:
         """All portfolio securities with their metadata."""
         portfolio = _ensure_fresh_portfolio()
@@ -254,13 +277,15 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def taxonomies_resource() -> str:
-        """All taxonomies with their categories and assignment counts."""
+        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target allocation."""
         portfolio = _ensure_fresh_portfolio()
         df = prepare_taxonomies_df(portfolio)
         return json.dumps(_clean_records(df))
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_securities(
         date: str | None = None,
         include_inactive: bool = False,
@@ -284,6 +309,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_holdings(
         include_inactive: bool = False,
         in_stock_only: bool = False,
@@ -303,6 +329,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_benchmarks() -> list[dict[str, Any]]:
         """List distinct security benchmarks from saved Portfolio Performance charts.
 
@@ -320,6 +347,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(benchmarks.reset_index())
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_security_prices(
         security: str,
         from_date: str | None = None,
@@ -354,6 +382,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_securities_prices(
         securities: list[str] | None = None,
         from_date: str | None = None,
@@ -389,6 +418,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         }
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_securities_transactions(
         securities: list[str] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
@@ -407,9 +437,10 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return {key: tx_index.get(sid, []) for key, sid in targets}
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_accounts(
         date: str | None = None,
-        account_type: str | None = None,
+        account_type: Literal['DEPOSIT', 'SECURITIES'] | None = None,
         include_inactive: bool = False,
     ) -> list[dict[str, Any]]:
         """List all accounts with balances and validation warnings.
@@ -429,6 +460,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df.reset_index())
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_cash_flows(
         date: str | None = None,
         account_id: str | None = None,
@@ -468,6 +500,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_vap(
         year: int | None = None,
         tax_rate: float | None = None,
@@ -508,6 +541,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return sell_date, effective_tax_rate
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_fifo_lots(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         security: str | None = None,
         account_id: str | None = None,
@@ -541,6 +575,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(result) if not result.empty else []
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_all(
         date: str | None = None,
         tax_rate: float | None = None,
@@ -571,6 +606,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(summarize_sell_plan(lots)[_SUMMARY_COLUMNS])
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_shares(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         security: str,
         shares: float | None = None,
@@ -607,6 +643,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(result) if not result.empty else []
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_target_net(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         target_net: float,
         security: str | None = None,
@@ -656,6 +693,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(result) if not result.empty else []
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_target_gross(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         target_gross: float,
         security: str | None = None,
@@ -705,6 +743,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
     return mcp
 
 
+@command_metadata(is_in_tui=False)  # takes over the terminal itself
 def start_mcp(ctx: typer.Context) -> None:
     """Start MCP server for AI client access to portfolio data."""
     file_path = cast(Path, ctx.obj.source_file)

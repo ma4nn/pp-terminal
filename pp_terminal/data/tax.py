@@ -35,6 +35,11 @@ console = Console()
 log = logging.getLogger(__name__)
 
 
+def has_exempt_rate_attribute(portfolio: Portfolio, exempt_rate_attr_uuid: str | None) -> bool:
+    return bool(exempt_rate_attr_uuid) and exempt_rate_attr_uuid in portfolio.securities.columns \
+        and bool(portfolio.securities[exempt_rate_attr_uuid].notna().any())
+
+
 def get_exempt_rate_per_security(
     portfolio: Portfolio,
     default_exempt_rate_percent: Percent,

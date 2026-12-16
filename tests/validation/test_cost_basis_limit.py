@@ -287,6 +287,14 @@ def test_multiple_accounts_aggregated(portfolio_with_purchases_and_sales: Portfo
     assert '5000.00' in results['sec-a'].messages
 
 
+def test_cost_basis_limit_counts_only_the_transactions_up_to_the_reporting_date(portfolio_with_purchases_and_sales: Portfolio) -> None:
+    config = load_config({'commands': {'validate': {'securities': {'rules': [{'type': 'cost-basis-limit', 'value': 3000.0}]}}}})
+
+    results = validate_securities(portfolio_with_purchases_and_sales, PortfolioSnapshot(portfolio_with_purchases_and_sales, datetime(2020, 12, 31)), config)
+
+    assert not results['sec-a'].has_errors  # only the two purchases of 2020 (€2,500), not the one of 2021
+
+
 def test_cost_basis_limit_rule_direct(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING)
 

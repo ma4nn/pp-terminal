@@ -17,6 +17,8 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from typing import cast
+
 import pandas as pd
 import pandera.pandas as pa
 from pandera.errors import SchemaError
@@ -34,6 +36,7 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     _prices: DataFrame[SecurityPriceSchema] = SecurityPriceSchema.empty()
     _attributes: dict[str, dict[str, Attribute]] = {}
     _taxonomies: dict[str, Taxonomy] = {}
+    _taxonomy_categories: pd.DataFrame = pd.DataFrame()  # indexed by categoryId: taxonomyName, parent, name, weight, rank
     _taxonomy_assignments: pd.DataFrame = pd.DataFrame()
     base_currency: str = ''
     benchmark_security_ids: tuple[str, ...] = ()
@@ -46,7 +49,8 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
             prices: DataFrame[SecurityPriceSchema] | None = None,
             attributes: dict[str, dict[str, Attribute]] | None = None,
             taxonomies: dict[str, Taxonomy] | None = None,
-            taxonomy_assignments: pd.DataFrame | None = None
+            taxonomy_assignments: pd.DataFrame | None = None,
+            taxonomy_categories: pd.DataFrame | None = None
     ):
         if accounts is not None:
             try:
@@ -65,6 +69,9 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
                 self._transactions = TransactionSchema.validate(transactions)
             except SchemaError as e:
                 raise InputError(f'transactions schema invalid: {e}') from e
+        # the portfolio never changes, so these are split off once
+        self._securities_account_transactions = self._transactions_of(AccountType.SECURITIES)
+        self._deposit_account_transactions = self._transactions_of(AccountType.DEPOSIT)
 
         if prices is not None:
             try:
@@ -75,6 +82,7 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
         self._attributes = attributes if attributes is not None else {}
         self._taxonomies = taxonomies if taxonomies is not None else {}
         self._taxonomy_assignments = taxonomy_assignments if taxonomy_assignments is not None else pd.DataFrame()
+        self._taxonomy_categories = taxonomy_categories if taxonomy_categories is not None else pd.DataFrame()
 
     @property
     def securities_accounts(self) -> DataFrame[AccountSchema]:
@@ -84,13 +92,16 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     def deposit_accounts(self) -> DataFrame[AccountSchema]:
         return AccountSchema.validate(self._accounts[self._accounts['type'] == AccountType.DEPOSIT.value])
 
+    def _transactions_of(self, account_type: AccountType) -> DataFrame[TransactionSchema]:
+        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == account_type.value].sort_values(by=['date']))
+
     @property
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:
-        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == AccountType.SECURITIES.value].sort_values(by=['date']))
+        return cast(DataFrame[TransactionSchema], self._securities_account_transactions.copy())
 
     @property
     def deposit_account_transactions(self) -> DataFrame[TransactionSchema]:
-        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == AccountType.DEPOSIT.value].sort_values(by=['date']))
+        return cast(DataFrame[TransactionSchema], self._deposit_account_transactions.copy())
 
     @property
     @pa.check_types
@@ -121,6 +132,10 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     @property
     def taxonomy_assignments(self) -> pd.DataFrame:
         return self._taxonomy_assignments
+
+    @property
+    def taxonomy_categories(self) -> pd.DataFrame:
+        return self._taxonomy_categories
 
 
 def get_security_by_id(portfolio: Portfolio, security_id: str) -> Security:

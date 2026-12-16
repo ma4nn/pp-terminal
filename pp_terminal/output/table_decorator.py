@@ -18,7 +18,7 @@
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, Callable, Any
 
 import pandas as pd
@@ -33,6 +33,11 @@ from pp_terminal.utils.helper import format_money, format_shares, format_percent
 from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
 
 TOTAL_LABEL = 'TOTAL'
+_SPARKLINE_BARS = '▁▂▃▄▅▆▇█'
+_BAR_EIGHTHS = ' ▏▎▍▌▋▊▉'
+_BAR_WIDTH = 10
+_UNLIMITED_WIDTH = 10_000
+_BAR_BLANK = '\u2800'  # unlike a space neither stripped nor wrapped at, keeps the values aligned
 
 
 def camel_case_to_title(column_name: str) -> str:
@@ -45,12 +50,13 @@ def camel_case_to_title(column_name: str) -> str:
         isRetired -> Is Retired
         wkn -> WKN
         isin -> ISIN
+        expectedReturn1 -> Expected Return 1
     """
     acronyms = {'Id': 'ID', 'Wkn': 'WKN', 'Isin': 'ISIN', 'Eur': 'EUR', 'Usd': 'USD', 'Vap': 'VAP', 'Ter': 'TER'}
 
     # Insert space before uppercase letters that follow lowercase letters
     # accountId -> account Id
-    text = re.sub('([a-z])([A-Z])', r'\1 \2', column_name)
+    text = re.sub('([a-z])([A-Z0-9])', r'\1 \2', column_name)
 
     # Insert space before uppercase letter followed by lowercase (handles sequences of caps)
     # XMLParser -> XML Parser
@@ -68,7 +74,31 @@ def colorize(text: str, color: str) -> str:
     return f'[{color}]{text}[/{color}]'
 
 
+def sparkline(values: tuple[float, ...]) -> str:
+    low, high = min(values), max(values)
+    if high == low:  # unchanged, at half height
+        return _SPARKLINE_BARS[len(_SPARKLINE_BARS) // 2 - 1] * len(values)
+    scale = (len(_SPARKLINE_BARS) - 1) / (high - low)
+    bars = ''.join(_SPARKLINE_BARS[round((value - low) * scale)] for value in values)
+    return colorize(bars, 'negative' if values[-1] < values[0] else 'positive')
+
+
+def horizontal_bar(value: float, maximum: float, width: int = _BAR_WIDTH) -> str:
+    """A horizontal bar of fixed width, filled in eighths of a cell in proportion to the maximum."""
+    eighths = round(max(value, 0.0) / maximum * width * 8) if maximum > 0 else 0
+    full, rest = divmod(min(eighths, width * 8), 8)
+    return ('█' * full + (_BAR_EIGHTHS[rest] if rest else '')).ljust(width, _BAR_BLANK)
+
+
+def sequence_columns(df: pd.DataFrame) -> list[str]:
+    """Columns holding a series of values per row, e.g. for a sparkline, which flat formats like csv cannot take."""
+    return [column for column in df.columns if df[column].map(lambda value: isinstance(value, tuple)).any()]
+
+
 def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: dict[str, str] | None = None) -> str:
+    if isinstance(value, tuple):
+        return sparkline(value) if value else ''
+
     if column_name.lower() == 'shares' and isinstance(value, float):
         return format_shares(value)
 
@@ -111,6 +141,55 @@ def price_freshness_formatter(formatter: Callable[[Any, str, pd.Series], str], f
     return format_with_freshness
 
 
+@dataclass(frozen=True)
+class Chart:
+    title: str
+    x: str
+    y: tuple[str, ...]  # columns of the same unit, plotted as lines over x
+
+
+@dataclass(frozen=True)
+class Tree:
+    column: str  # labeled with the branches of the tree
+    depth: str  # column of the depth below the root, the rows in tree order
+
+
+def tree_labels(df: pd.DataFrame, tree: Tree) -> pd.Series:
+    """The labels of the tree column prefixed with the branches leading to them."""
+    depths = df[tree.depth].tolist()
+
+    def has_next_sibling(position: int, depth: int) -> bool:
+        following = next((other for other in depths[position + 1:] if other <= depth), None)
+        return following == depth
+
+    prefixes = []
+    for position, depth in enumerate(depths):
+        lines = ''.join('│  ' if has_next_sibling(position, level) else '   ' for level in range(1, depth))
+        prefixes.append(lines + ('├─ ' if has_next_sibling(position, depth) else '└─ ') if depth > 0 else '')
+
+    return pd.Series(prefixes, index=df.index) + df[tree.column].astype(str)
+
+
+def sort_tree(df: pd.DataFrame, tree: Tree, column: str, ascending: bool, key: Callable[[pd.Series], pd.Series] | None = None) -> pd.DataFrame:
+    """Sorts the subcategories of each row among themselves, keeping the tree."""
+    values = (key(df[column]) if key else df[column]).tolist()
+    children: dict[int, list[int]] = {-1: []}
+    parents = [(-1, -1)]
+    for position, depth in enumerate(df[tree.depth]):
+        while parents[-1][1] >= depth:
+            parents.pop()
+        children[parents[-1][0]].append(position)
+        children[position] = []
+        parents.append((position, depth))
+
+    def ordered(parent: int) -> list[int]:
+        missing = [child for child in children[parent] if pd.isna(values[child])]
+        present = sorted((child for child in children[parent] if not pd.isna(values[child])), key=lambda child: values[child], reverse=not ascending)
+        return [position for child in present + missing for position in [child, *ordered(child)]]
+
+    return df.iloc[ordered(-1)]
+
+
 @dataclass
 class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     title: str = ''
@@ -124,6 +203,9 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     footer_lines: int = 0
     value_formatter: Callable[[Any, str, pd.Series], str] = format_value
     dimmed_rows: set[Any] = field(default_factory=set)
+    charts: tuple[Chart, ...] = ()  # drawn by front ends that can, e.g. the tui
+    bars: tuple[str, ...] = ()  # numeric columns drawn with a bar after their value, scaled to the largest one
+    tree: Tree | None = None
 
 
 def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
@@ -147,6 +229,7 @@ def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
 
 class TableDecorator(Table):
     _options: TableOptions
+    _df: pd.DataFrame
 
     def __init__(self, options: TableOptions) -> None:
         self._options = options
@@ -155,6 +238,10 @@ class TableDecorator(Table):
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         if not self.columns:
+            return
+
+        if self._options.bars and console.measure(self, options=options.update_width(_UNLIMITED_WIDTH)).minimum > options.max_width:  # too narrow, the bars are left out
+            yield from TableDecorator(replace(self._options, bars=())).add_df(self._df).__rich_console__(console, options)
             return
 
         title, caption = self._options.title, self._options.caption
@@ -177,7 +264,8 @@ class TableDecorator(Table):
     def show_default_footer(self) -> bool:
         return self._options.show_total and self._options.footer_lines == 0  # multiple footer lines are not supported in rich by default
 
-    def add_df(self, df: pd.DataFrame) -> Table:
+    def add_df(self, df: pd.DataFrame) -> 'TableDecorator':
+        self._df = df
         df = df.pipe(drop_empty_values, self._options.keep_columns)
         if df.empty:
             return self
@@ -226,10 +314,17 @@ class TableDecorator(Table):
             self.add_row(*row_data, style='table.footer' if i == 0 else None)
 
     def _prepare_rows(self, df: pd.DataFrame) -> list[list[str]]:
+        maxima = {column: df[column].max() for column in self._options.bars if column in df.columns}
         rows = []
         for index, row in df.iterrows():
             row_data = [str(index)] if self._options.show_index else []
-            row_data.extend([self._options.value_formatter(value, str(index), row) for index, value in row.drop('currency', errors='ignore').items()])
+            row_data.extend([self._format_cell(value, str(column), row, maxima) for column, value in row.drop('currency', errors='ignore').items()])
             rows.append(row_data)
 
         return rows
+
+    def _format_cell(self, value: Any, column: str, row: pd.Series, maxima: dict[str, Any]) -> str:
+        formatted = self._options.value_formatter(value, column, row)
+        if column not in maxima or not isinstance(value, (int, float)) or pd.isna(value):
+            return formatted
+        return f'{formatted}{_BAR_BLANK}{horizontal_bar(float(value), float(maxima[column]))}'  # not wrapped apart

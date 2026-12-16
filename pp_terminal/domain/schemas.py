@@ -199,3 +199,11 @@ class VapResultSchema(_CoercingSchema):
     class Config:  # pylint: disable=too-few-public-methods
         """Allow additional columns for dynamic account names."""
         strict = False  # Allow additional columns beyond those defined
+
+
+class NewsSchema(_CoercingSchema):
+    date: Series[pa.DateTime] = pa.Field(nullable=True)
+    source: Series[str]
+    title: Series[str]
+    description: Series[str] = pa.Field(nullable=True)
+    link: Series[str] = pa.Field(nullable=True)

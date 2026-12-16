@@ -9,15 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Started without a command, an interactive terminal user interface (TUI) opens: menu, GO command line, parameter forms,
+  side-by-side panels, drill-down into a row and highlighted validation results
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
 - A colored dot after the latest price in `view securities` and `simulate share-sell` shows whether the price is
-  up-to-date; the CSV and JSON output contain the price date (`latestPriceDate`, `salePriceDate`) instead
+  up-to-date; the CSV and JSON output contain the price date (`salePriceDate`, `latestPriceDate` on request) instead
+- `simulate vap` shows the violations of the `paid-tax-validation` rule for the year shown in a `messages` column
 
 ### Changed
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
 - `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
+- The MCP server requires `mcp` 2.x
 - `price-staleness` and `price-limit` check the latest price as of the reporting date (e.g. `--by`) instead of the
   latest price overall, and `price-staleness` measures its age from that date instead of today
 - `valid-months` and `date-passed-from-attribute` refer to the reporting date (e.g. `--by`) instead of today

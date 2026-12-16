@@ -19,6 +19,8 @@
 
 import typer
 
+from pp_terminal.commands.metadata import command_metadata
+
 app = typer.Typer()
 
 # Lines with a commented-out setting start with "#" directly (e.g. "#rate = 26.375"),
@@ -45,6 +47,12 @@ CONFIG_TEMPLATE = """\
 
 # Taxonomy used for asset-class grouping, by its name in Portfolio Performance.
 #taxonomy = "Asset Allocation"
+
+# --- Terminal user interface ---
+
+#[tui]
+# Color theme: "amber" or one of the Textual themes, e.g. "nord", "gruvbox", "dracula" or "textual-light".
+#theme = "amber"
 
 # --- Taxes ---
 
@@ -94,6 +102,12 @@ CONFIG_TEMPLATE = """\
 # Minimum sale amount per position (must be > 0).
 #min-amount = 500
 
+# --- News ---
+
+#[commands.news]
+# RSS or Atom feeds the "news" command reads, newest articles first.
+#feeds = ["https://www.onvista.de/news/feed/rss.xml"]
+
 # --- Validate: account rules ---
 # One [[...rules]] block per rule. Types: balance-limit,
 # balance-limit-from-attribute, date-passed-from-attribute, vap-liquidity.
@@ -135,6 +149,7 @@ CONFIG_TEMPLATE = """\
 
 
 @app.command(name="init")
+@command_metadata(is_in_menu=False)
 def init_config() -> None:
     """
     Print a sample configuration file with every option commented out.

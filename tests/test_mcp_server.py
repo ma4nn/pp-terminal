@@ -10,32 +10,37 @@
 """
 
 import asyncio
+import shutil
 import json
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any, cast
 
 import pytest
 from _pytest.fixtures import TopRequest
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.lowlevel.helper_types import ReadResourceContents
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
+from mcp_types import CallToolResult
 
 from pp_terminal.mcp_server import create_mcp_server
 from pp_terminal.utils.config import empty_config
 
 
 @pytest.fixture(name='mcp')
-def provide_mcp_server(request: TopRequest) -> FastMCP:
+def provide_mcp_server(request: TopRequest) -> MCPServer:
     xml_file = Path(request.path.parent / 'fixtures' / 'kommer.ids.xml')
     return create_mcp_server(xml_file, empty_config())
 
 
-def _call(mcp: FastMCP, tool: str, arguments: dict[str, Any] | None = None) -> Any:
+def _call(mcp: MCPServer, tool: str, arguments: dict[str, Any] | None = None) -> Any:
     """Invokes a tool the way a client does and returns its structured result."""
-    _, structured = cast(tuple[Any, dict[str, Any]], asyncio.run(mcp.call_tool(tool, arguments or {})))
-    return structured['result'] if 'result' in structured else structured
+    result = cast(CallToolResult, asyncio.run(mcp.call_tool(tool, arguments or {})))
+    data = result.structured_content
+    return data['result'] if 'result' in data else data
 
 
-def test_query_cash_flows_reports_every_currency(mcp: FastMCP) -> None:
+def test_query_cash_flows_reports_every_currency(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_cash_flows') == [
         {'currency': 'EUR', 'totalDeposits': 11500.0, 'totalWithdrawals': 0.0, 'netContributions': 11500.0, 'transactionCount': 3},
         {'currency': 'GBP', 'totalDeposits': 2000.0, 'totalWithdrawals': 0.0, 'netContributions': 2000.0, 'transactionCount': 1},
@@ -43,47 +48,115 @@ def test_query_cash_flows_reports_every_currency(mcp: FastMCP) -> None:
     ]
 
 
-def test_query_cash_flows_honours_the_date_argument(mcp: FastMCP) -> None:
+def test_query_cash_flows_honours_the_date_argument(mcp: MCPServer) -> None:
     """The two 2019 deposits count, the later ones do not."""
     assert _call(mcp, 'query_cash_flows', {'date': '2020-01-01'}) == [
         {'currency': 'EUR', 'totalDeposits': 10500.0, 'totalWithdrawals': 0.0, 'netContributions': 10500.0, 'transactionCount': 2},
     ]
 
 
-def test_query_cash_flows_restricts_to_an_account_given_by_name(mcp: FastMCP) -> None:
+def test_query_cash_flows_restricts_to_an_account_given_by_name(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_cash_flows', {'account_id': 'Tagesgeld'}) == [
         {'currency': 'EUR', 'totalDeposits': 500.0, 'totalWithdrawals': 0.0, 'netContributions': 500.0, 'transactionCount': 1},
     ]
 
 
-def test_query_cash_flows_restricts_to_an_account_given_by_id(mcp: FastMCP) -> None:
+def test_query_cash_flows_restricts_to_an_account_given_by_id(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_cash_flows', {'account_id': 'ea9414e0-1787-46c0-92b3-8e2370eb892e'}) == [
         {'currency': 'EUR', 'totalDeposits': 500.0, 'totalWithdrawals': 0.0, 'netContributions': 500.0, 'transactionCount': 1},
     ]
 
 
-def test_query_cash_flows_reports_an_unknown_account_instead_of_an_empty_result(mcp: FastMCP) -> None:
+def test_query_cash_flows_reports_an_unknown_account_instead_of_an_empty_result(mcp: MCPServer) -> None:
     with pytest.raises(ToolError, match="Deposit account 'Girokonto' not found"):
         _call(mcp, 'query_cash_flows', {'account_id': 'Girokonto'})
 
 
-def test_query_cash_flows_is_offered_to_the_model(mcp: FastMCP) -> None:
+def test_query_cash_flows_is_offered_to_the_model(mcp: MCPServer) -> None:
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
     assert 'query_cash_flows' in tools
-    assert set(tools['query_cash_flows'].inputSchema['properties']) == {'date', 'account_id', 'include_transfers'}
+    assert set(tools['query_cash_flows'].input_schema['properties']) == {'date', 'account_id', 'include_transfers'}
+
+
+def test_query_cash_flows_reports_an_invalid_date(mcp: MCPServer) -> None:
+    with pytest.raises(ToolError, match="Invalid isoformat string: 'yesterday'"):
+        _call(mcp, 'query_cash_flows', {'date': 'yesterday'})
+
+
+def test_query_accounts_rejects_an_unknown_account_type(mcp: MCPServer) -> None:
+    with pytest.raises(ToolError, match="account_type"):
+        _call(mcp, 'query_accounts', {'account_type': 'deposit'})
+
+
+def test_resource_reports_an_xml_file_that_became_unreadable(request: TopRequest, tmp_path: Path) -> None:
+    xml_file = tmp_path / 'portfolio.xml'
+    shutil.copy(request.path.parent / 'fixtures' / 'kommer.ids.xml', xml_file)
+    mcp = create_mcp_server(xml_file, empty_config())
+    xml_file.write_text('<client>', encoding='utf-8')
+
+    with pytest.raises(ResourceError, match='unable to import'):
+        asyncio.run(mcp.read_resource('portfolio://accounts'))
 
 
 def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
     mcp = create_mcp_server(Path(__file__).parent / 'fixtures' / 'account_attribute.ids.xml', empty_config())
-    contents = asyncio.run(mcp.read_resource('portfolio://accounts'))
+    contents = cast(Iterable[ReadResourceContents], asyncio.run(mcp.read_resource('portfolio://accounts')))
 
     accounts = json.loads(next(iter(contents)).content)
 
     assert {account['name']: account.get('Gültig Bis') for account in accounts}['Girokonto'] == '2025-12-31'
 
 
-def test_query_security_prices_defaults_to_latest_250_entries_in_chronological_order(mcp: FastMCP) -> None:
+_MINIMAL_TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
+    'query_securities': {},
+    'query_accounts': {},
+    'query_holdings': {},
+    'query_benchmarks': {},
+    'query_security_prices': {'security': 'IE00B1YZSC51', 'limit': 1},
+    'query_securities_prices': {'securities': ['IE00B1YZSC51'], 'limit': 1},
+    'query_securities_transactions': {'securities': ['IE00B1YZSC51']},
+    'query_cash_flows': {},
+    'query_fifo_lots': {'security': 'DE0007100000'},
+    'simulate_vap': {'year': 2024},
+    'simulate_sell_all': {},
+    'simulate_sell_shares': {'security': 'DE0007100000', 'shares': 1},
+    'simulate_sell_target_net': {'target_net': 1000},
+    'simulate_sell_target_gross': {'target_gross': 1000},
+}
+
+
+def test_every_offered_tool_is_smoke_tested(mcp: MCPServer) -> None:
+    assert {tool.name for tool in asyncio.run(mcp.list_tools())} == set(_MINIMAL_TOOL_ARGUMENTS)
+
+
+@pytest.mark.parametrize('tool', _MINIMAL_TOOL_ARGUMENTS)
+def test_tool_returns_records_to_the_client(mcp: MCPServer, tool: str) -> None:
+    records = _call(mcp, tool, _MINIMAL_TOOL_ARGUMENTS[tool])
+
+    assert records
+    if isinstance(records, dict):
+        assert all(isinstance(series, list) for series in records.values())
+    else:
+        assert all(isinstance(record, dict) for record in records)
+
+
+@pytest.mark.parametrize('uri', ['portfolio://accounts', 'portfolio://securities', 'portfolio://taxonomies'])
+def test_resource_returns_json_records(mcp: MCPServer, uri: str) -> None:
+    contents = list(cast(Iterable[ReadResourceContents], asyncio.run(mcp.read_resource(uri))))
+
+    assert contents[0].mime_type == 'application/json'
+    assert json.loads(contents[0].content)
+
+
+@pytest.mark.parametrize('security', ['15b10f6f-15a9-4129-83cb-a99dc43d9fa7', 'DE0007100000', '710000'])
+def test_security_is_found_by_id_isin_or_wkn(mcp: MCPServer, security: str) -> None:
+    lots = _call(mcp, 'query_fifo_lots', {'security': security})
+
+    assert {lot['securityId'] for lot in lots} == {'15b10f6f-15a9-4129-83cb-a99dc43d9fa7'}
+
+
+def test_query_security_prices_defaults_to_latest_250_entries_in_chronological_order(mcp: MCPServer) -> None:
     prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51'})
 
     assert len(prices) == 250
@@ -91,7 +164,7 @@ def test_query_security_prices_defaults_to_latest_250_entries_in_chronological_o
     assert prices[-1] == {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'}
 
 
-def test_query_security_prices_returns_full_history_with_null_limit(mcp: FastMCP) -> None:
+def test_query_security_prices_returns_full_history_with_null_limit(mcp: MCPServer) -> None:
     prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51', 'limit': None})
 
     assert len(prices) == 1523
@@ -99,7 +172,7 @@ def test_query_security_prices_returns_full_history_with_null_limit(mcp: FastMCP
     assert prices[-1] == {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'}
 
 
-def test_query_security_prices_filters_by_date_range_and_limit_with_currency(mcp: FastMCP) -> None:
+def test_query_security_prices_filters_by_date_range_and_limit_with_currency(mcp: MCPServer) -> None:
     prices = _call(mcp, 'query_security_prices', {
         'security': 'DE0007100000',
         'from_date': '2025-01-15',
@@ -118,7 +191,7 @@ def test_query_security_prices_filters_by_date_range_and_limit_with_currency(mcp
     assert index_prices == [{'date': '2025-01-21', 'price': 21000.6895}]
 
 
-def test_query_security_prices_handles_empty_prices_and_invalid_inputs(mcp: FastMCP) -> None:
+def test_query_security_prices_handles_empty_prices_and_invalid_inputs(mcp: MCPServer) -> None:
     assert _call(mcp, 'query_security_prices', {'security': 'dfd4a396-34fe-484c-8130-4fecde91039d'}) == []
 
     with pytest.raises(ToolError, match="not found"):
@@ -129,14 +202,14 @@ def test_query_security_prices_handles_empty_prices_and_invalid_inputs(mcp: Fast
         _call(mcp, 'query_security_prices', {'security': 'DE0007100000', 'limit': 0})
 
 
-def test_query_security_prices_is_offered_to_the_model(mcp: FastMCP) -> None:
+def test_query_security_prices_is_offered_to_the_model(mcp: MCPServer) -> None:
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
     assert 'query_security_prices' in tools
-    assert set(tools['query_security_prices'].inputSchema['properties']) == {'security', 'from_date', 'to_date', 'limit'}
+    assert set(tools['query_security_prices'].input_schema['properties']) == {'security', 'from_date', 'to_date', 'limit'}
 
 
-def test_query_holdings_returns_per_account_holdings_and_watchlist(mcp: FastMCP) -> None:
+def test_query_holdings_returns_per_account_holdings_and_watchlist(mcp: MCPServer) -> None:
     all_rows = _call(mcp, 'query_holdings', {'in_stock_only': False})
     in_stock = _call(mcp, 'query_holdings', {'in_stock_only': True})
 
@@ -150,14 +223,14 @@ def test_query_holdings_returns_per_account_holdings_and_watchlist(mcp: FastMCP)
     )
 
 
-def test_query_holdings_is_offered_to_the_model(mcp: FastMCP) -> None:
+def test_query_holdings_is_offered_to_the_model(mcp: MCPServer) -> None:
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
     assert 'query_holdings' in tools
-    assert set(tools['query_holdings'].inputSchema['properties']) == {'include_inactive', 'in_stock_only'}
+    assert set(tools['query_holdings'].input_schema['properties']) == {'include_inactive', 'in_stock_only'}
 
 
-def test_query_securities_prices_batches_multiple_securities(mcp: FastMCP) -> None:
+def test_query_securities_prices_batches_multiple_securities(mcp: MCPServer) -> None:
     batch = _call(mcp, 'query_securities_prices', {
         'securities': ['IE00B1YZSC51', 'DE0007100000', 'dfd4a396-34fe-484c-8130-4fecde91039d'],
         'from_date': '2025-01-15',
@@ -186,14 +259,14 @@ def test_query_securities_prices_batches_multiple_securities(mcp: FastMCP) -> No
     assert _call(mcp, 'query_securities_prices', {'securities': []}) == {}
 
 
-def test_query_securities_prices_is_offered_to_the_model(mcp: FastMCP) -> None:
+def test_query_securities_prices_is_offered_to_the_model(mcp: MCPServer) -> None:
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
 
     assert 'query_securities_prices' in tools
-    assert set(tools['query_securities_prices'].inputSchema['properties']) == {'securities', 'from_date', 'to_date', 'limit'}
+    assert set(tools['query_securities_prices'].input_schema['properties']) == {'securities', 'from_date', 'to_date', 'limit'}
 
 
-def test_query_securities_transactions_batches_buys_and_sells(mcp: FastMCP) -> None:
+def test_query_securities_transactions_batches_buys_and_sells(mcp: MCPServer) -> None:
     tx_map = _call(mcp, 'query_securities_transactions', {'securities': ['IE00B1YZSC51']})
 
     assert 'IE00B1YZSC51' in tx_map
@@ -204,10 +277,10 @@ def test_query_securities_transactions_batches_buys_and_sells(mcp: FastMCP) -> N
 
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
     assert 'query_securities_transactions' in tools
-    assert set(tools['query_securities_transactions'].inputSchema['properties']) == {'securities'}
+    assert set(tools['query_securities_transactions'].input_schema['properties']) == {'securities'}
 
 
-def test_query_benchmarks_returns_configured_securities_and_reusable_ids(mcp: FastMCP) -> None:
+def test_query_benchmarks_returns_configured_securities_and_reusable_ids(mcp: MCPServer) -> None:
     records = _call(mcp, 'query_benchmarks')
     ids = [row['securityId'] for row in records]
     assert ids == ['66e58ab5-ad42-4588-b512-9d144b8aea4a', 'dfd4a396-34fe-484c-8130-4fecde91039d']

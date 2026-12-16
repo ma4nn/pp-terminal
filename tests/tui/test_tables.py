@@ -312,3 +312,18 @@ def test_taxonomies_are_sorted_as_tree(tui: PortfolioTerminalApp) -> None:
         '   ├─ Japan / Australien',  # the smallest of its subcategories
         '   ├─ Commodities/Rohstoffe',
     ]
+
+
+def test_long_texts_are_shortened_on_small_screens(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[int, int, list[str]]:
+        async with tui.run_test(size=(125, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'TXO --by 2025-01-20')
+            table = _table(tui)
+            width = sum(column.get_render_width(table) for column in table.ordered_columns)
+            return width, table.scrollable_content_region.width, [str(table.get_row_at(i)[0]).rstrip() for i in range(table.row_count)]
+
+    width, available, rows = asyncio.run(drive())
+
+    assert width <= available  # the other columns are visible beside the categories
+    assert any(row.endswith('Risikobehafteter Portfolioteil (Weltportfolio)') for row in rows)  # shortened only when drawn

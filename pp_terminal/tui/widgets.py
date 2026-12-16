@@ -22,6 +22,7 @@ from numbers import Number
 from typing import Any, ClassVar
 
 import pandas as pd
+from rich.cells import cell_len
 from rich.style import StyleType
 from rich.table import Column
 from rich.text import Text
@@ -41,6 +42,7 @@ from pp_terminal.output.table_decorator import Chart, TableDecorator, TableOptio
 _CHART_COLORS = ('primary', 'accent', 'success', 'warning', 'error', 'secondary')
 _CHART_TICKS = 5
 _FLASH_SECONDS = 5.0
+_MIN_TEXT_WIDTH = 20  # the text columns are shortened to it at most, e.g. on small screens
 
 type _Cell = tuple[Hashable, str]  # the key of the row and the header of the column
 type _Cells = dict[_Cell, tuple[str, Any]]  # the text shown and the value
@@ -81,6 +83,8 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         self._before: _Cells | None = None  # of the result before, the cells changed since flash
         self._flash_timer: Timer | None = None
         self._is_shown = df.index.isin(df.index)  # the table leaves out the empty rows
+        self._text_headers: set[str] = set()  # of the columns that may be shortened, e.g. not of numbers
+        self._widths: dict[str, int] = {}  # of the shortened columns, so that the others fit beside them
         self.messages: list[Any] = []  # of the rows shown
         self.border_title = Content(options.title.upper())  # plain content, a str would be parsed as markup
         self.border_subtitle = Content(options.caption)
@@ -88,6 +92,10 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
     def on_mount(self) -> None:
         self._fill()
         self.app.theme_changed_signal.subscribe(self, lambda _: self._fill())  # its marked cells take the colors of the theme
+
+    def on_resize(self) -> None:
+        if self._fit_widths(self._cells) != self._widths:
+            self._fill()
 
     @property
     def result(self) -> tuple[pd.DataFrame, TableOptions]:
@@ -122,13 +130,15 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         self._find_shown()
         markers = [Text('▌', style='message.error' if message['isError'] else 'message.warning') if isinstance(message, dict) else Text() for message in self.messages]
         rows, cells = self._shown_cells(table)
+        self._text_headers = {str(column.header).upper() for column in table.columns if column.justify == 'left'}
+        self._widths = self._fit_widths(cells)
         changes = _changes(self._before, cells) if self._before is not None else {}
         colors = self.app.get_css_variables()
 
         def cell(markup: str, row_style: StyleType | None, column: Column, index: int) -> Text:  # the index after the body for the footer
             message = self.messages[index] if index < len(self.messages) else None
             is_error = message['columns'].get(str(column.header)) if isinstance(message, dict) else None
-            text = Text.from_markup(markup, style=row_style or '', justify=column.justify)
+            text = Text.from_markup(markup, style=row_style or '', justify=column.justify, overflow='ellipsis')
             color = changes.get((rows[index], str(column.header).upper())) or (None if is_error is None else 'error' if is_error else 'warning')
             if color is None:
                 return text
@@ -139,8 +149,10 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         cursor, scroll = self.cursor_coordinate, self.scroll_offset
         cursor_row = self._rows[cursor.row] if cursor.row < len(self._rows) else None
         self.clear(columns=True)
-        for column in ([Text()] if markers else []) + [Text(str(column.header), justify=column.justify) for column in table.columns]:
-            self.add_column(column)
+        if markers:
+            self.add_column(Text())
+        for column in table.columns:
+            self.add_column(Text(str(column.header), justify=column.justify), width=self._widths.get(str(column.header).upper()))
         for index, (row, values) in enumerate(zip(table.rows, zip(*(column.cells for column in table.columns)))):
             self.add_row(*([markers[index] if index < len(markers) else Text()] if markers else []),
                          *(cell(str(value), row.style, column, index) for value, column in zip(values, table.columns)))
@@ -150,6 +162,22 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         self._rows, self._cells = rows, cells
         self.scroll_to(scroll.x, scroll.y, animate=False, immediate=True)
         self.cursor_coordinate = cursor._replace(row=rows.index(cursor_row)) if cursor_row in rows else cursor  # on its row, e.g. moved by a sorting
+
+    def _fit_widths(self, cells: _Cells) -> dict[str, int]:  # the widest text columns are shortened first
+        if not cells or not self.size.width:
+            return {}
+
+        widths: dict[str, int] = {}
+        for (_, column), (text, _) in cells.items():
+            widths[column] = max(widths.get(column, cell_len(column)), cell_len(text))
+        markers = 1 if self.messages else 0
+        available = self.scrollable_content_region.width - (len(widths) + markers) * 2 * self.cell_padding - markers
+        texts = {column: width for column, width in widths.items() if column in self._text_headers and width > _MIN_TEXT_WIDTH}
+        others = sum(width for column, width in widths.items() if column not in texts)
+        limit = max(texts.values(), default=0)
+        while limit > _MIN_TEXT_WIDTH and others + sum(min(width, limit) for width in texts.values()) > available:
+            limit -= 1
+        return {column: limit for column, width in texts.items() if width > limit}
 
     def _find_shown(self) -> None:
         # the table drops the empty rows

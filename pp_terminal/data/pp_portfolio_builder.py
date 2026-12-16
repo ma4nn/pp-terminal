@@ -117,7 +117,19 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         return SecuritySchema.validate(securities)
 
     def _parse_prices(self) -> DataFrame[SecurityPriceSchema]:
-        prices = (pd.read_sql_query('select datetime(tstamp) as date, * from price', self._db.connection, index_col=['date', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'value': np.float64})
+        # the latest quote overrides the historical price of the same day, unless it is outdated (like in Portfolio Performance)
+        prices = (pd.read_sql_query("""
+with latest as (
+    select l.security, date(l.tstamp) as day, l.value
+    from latest_price as l
+    where date(l.tstamp) >= ifnull((select max(date(p.tstamp)) from price as p where p.security = l.security), date(l.tstamp))
+)
+select datetime(p.tstamp) as date, p.security, p.value
+from price as p
+where not exists (select 1 from latest where latest.security = p.security and latest.day = date(p.tstamp))
+union all
+select datetime(day) as date, security, value from latest
+""", self._db.connection, index_col=['date', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'value': np.float64})
                           .rename(columns={'value': 'price'}))[['price']]
         prices['price'] = prices['price'] / _SCALE
         prices.index = prices.index.set_names(['date', 'securityId'])

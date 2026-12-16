@@ -34,7 +34,7 @@ from tests.tui.helpers import _tui, _output, _output_text, _table, _line, _panel
 def test_prices_are_marked_with_their_freshness(tui: PortfolioTerminalApp) -> None:
     output = _run(tui, 'SEC --in-stock --fields Name,LatestPrice')
 
-    assert f'Amazon.com Inc. {format_money(228.34, "USD")} ●' in output
+    assert f'Amazon.com Inc. {format_money(228.40, "USD")} ●' in output
     assert 'LATEST PRICE DATE' not in output
 
 

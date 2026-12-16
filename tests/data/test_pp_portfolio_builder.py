@@ -347,3 +347,12 @@ def test_database_is_closed_if_the_xml_is_invalid(request: TopRequest) -> None:
 
     with pytest.raises(sqlite3.ProgrammingError, match='closed'):
         db.connection.execute('select 1')
+
+
+def test_latest_quote_overrides_historical_price_of_same_day(request: TopRequest) -> None:
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'kommer.xml')
+
+    dax_prices = portfolio.prices.xs('f52d3250-9a9f-4fd5-b4e4-5bcf705e0a15', level='securityId')
+
+    assert dax_prices.loc[pd.Timestamp('2025-01-21'), 'price'] == pytest.approx(20999.61)
+    assert not dax_prices.index.duplicated().any()

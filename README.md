@@ -99,6 +99,10 @@ portfolio and `referenceAccount` for its default cash account. `bookedAmount` is
 as recorded in `bookedCurrency`. Determine direction from `type`. Do not add fees or taxes again.
 Use `query_securities_transactions` for compact per-security chart markers.
 
+After loading or reloading a portfolio, the MCP server collects unused Python objects and,
+on Linux where supported, asks the allocator to release unused memory. See
+[measuring MCP memory](docs/mcp_memory.md) for a reproducible workload and optional container settings.
+
 ### Inspect Portfolio
 
 | Command            | Description                                                                            |

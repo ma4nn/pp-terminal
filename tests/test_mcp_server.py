@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 from collections.abc import Iterable
 from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 from _pytest.fixtures import TopRequest
@@ -23,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp_types import CallToolResult
 
-from pp_terminal.mcp_server import create_mcp_server
+from pp_terminal.mcp_server import _release_load_memory, create_mcp_server
 from pp_terminal.utils.config import empty_config
 
 
@@ -38,6 +39,54 @@ def _call(mcp: MCPServer, tool: str, arguments: dict[str, Any] | None = None) ->
     result = cast(CallToolResult, asyncio.run(mcp.call_tool(tool, arguments or {})))
     data = result.structured_content
     return data['result'] if 'result' in data else data
+
+
+def test_memory_cleanup_only_after_successful_loads(tmp_path: Path) -> None:
+    xml = tmp_path / 'portfolio.xml'
+    source = (Path(__file__).parent / 'fixtures' / 'empty.ids.xml').read_text(encoding='utf-8')
+    xml.write_text(source, encoding='utf-8')
+    with patch('pp_terminal.mcp_server._release_load_memory') as release:
+        server = create_mcp_server(xml, empty_config())
+        release.assert_called_once_with()
+        _call(server, 'query_securities_transactions')
+        _call(server, 'query_benchmarks')
+        release.assert_called_once_with()
+
+        xml.write_text('<client>', encoding='utf-8')
+        with pytest.raises(ResourceError, match='unable to import'):
+            asyncio.run(server.read_resource('portfolio://accounts'))
+        release.assert_called_once_with()
+
+        xml.write_text(source + '\n', encoding='utf-8')
+        _call(server, 'query_benchmarks')
+        _call(server, 'query_benchmarks')
+        assert release.call_count == 2
+
+
+def test_memory_cleanup_trims_on_linux() -> None:
+    with (patch('pp_terminal.mcp_server.sys') as system, patch('ctypes.CDLL') as library,
+          patch('gc.collect') as collect):
+        system.platform = 'linux'
+        _release_load_memory()
+        collect.assert_called_once_with()
+        library.assert_called_once_with(None)
+        trim = library.return_value.malloc_trim
+        trim.assert_called_once()
+        assert trim.call_args.args[0].value == 0
+
+
+@pytest.mark.parametrize('error', [OSError, AttributeError])
+def test_memory_cleanup_tolerates_unavailable_allocator(error: type[Exception]) -> None:
+    with patch('pp_terminal.mcp_server.sys') as system, patch('ctypes.CDLL', side_effect=error):
+        system.platform = 'linux'
+        _release_load_memory()
+
+
+def test_memory_cleanup_skips_native_call_on_other_platforms() -> None:
+    with patch('pp_terminal.mcp_server.sys') as system, patch('ctypes.CDLL') as library:
+        system.platform = 'darwin'
+        _release_load_memory()
+        library.assert_not_called()
 
 
 def test_query_cash_flows_reports_every_currency(mcp: MCPServer) -> None:

@@ -17,10 +17,13 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import ctypes
 import functools
+import gc
 import json
 import logging
 import math
+import sys
 from collections.abc import Callable
 from datetime import date as calendar_date, datetime
 from pathlib import Path
@@ -226,6 +229,19 @@ def _build_transactions_index(portfolio: Portfolio) -> dict[str, list[dict[str, 
     return index
 
 
+def _release_load_memory() -> None:
+    """Collect parser cycles and ask the allocator to return unused pages after a load."""
+    gc.collect()
+    if sys.platform != 'linux':
+        return
+    try:
+        # Use the running process's allocator. Linux builds using e.g. musl may lack this symbol.
+        trim = ctypes.CDLL(None).malloc_trim
+    except (AttributeError, OSError):
+        return
+    trim(ctypes.c_size_t(0))
+
+
 def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
     builder = CachedPpPortfolioBuilder()
     output = JsonOutputStrategy()  # plain (icon-free) validation messages for MCP records
@@ -236,6 +252,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
         'transactions_index': None,
     }
 
+    _release_load_memory()
     mcp = MCPServer(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
 
     def _ensure_fresh_portfolio() -> Portfolio:
@@ -246,6 +263,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
             state['checksum'] = current_checksum
             state['prices_index'] = None
             state['transactions_index'] = None
+            _release_load_memory()
         return cast(Portfolio, state['portfolio'])
 
     def _get_price_index(portfolio: Portfolio) -> dict[str, pd.DataFrame]:

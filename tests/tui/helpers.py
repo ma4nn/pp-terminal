@@ -30,18 +30,25 @@ from textual.widgets import DataTable, Input, Label, SelectionList, Tab, Tabs
 from typer.main import get_command
 
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
+from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.main import app
 from pp_terminal.output.strategy import RichOutputStrategy
 from pp_terminal.tui import PortfolioTerminalApp
+from pp_terminal.tui.live import FileWatch
 from pp_terminal.utils.config import load_config
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 
-def _tui(config: dict[str, Any] | None = None, xml_file: str = 'kommer.ids.xml') -> PortfolioTerminalApp:
-    obj = SimpleNamespace(source_file=FIXTURES / xml_file, portfolio=PpPortfolioBuilder().construct(FIXTURES / xml_file),
-                          output=RichOutputStrategy(), config=load_config(config or {}))
-    return PortfolioTerminalApp(typer.Context(get_command(app), obj=obj))
+def _tui(config: dict[str, Any] | None = None, xml_file: str = 'kommer.ids.xml', file: Path | None = None) -> PortfolioTerminalApp:
+    file = file or FIXTURES / xml_file
+
+    def load() -> Portfolio:
+        return PpPortfolioBuilder().construct(file)
+
+    watch = FileWatch(file)
+    obj = SimpleNamespace(file=file, source_file=file, load=load, portfolio=load(), output=RichOutputStrategy(), config=load_config(config or {}))
+    return PortfolioTerminalApp(typer.Context(get_command(app), obj=obj), watch)
 
 
 def _text(container: DOMNode) -> str:
@@ -110,7 +117,7 @@ def _validation(tui: PortfolioTerminalApp) -> str:
 
 
 def _placeholders(tui: PortfolioTerminalApp) -> dict[str, str]:
-    return {str(row.query_one(Label).render()): str(row.query_one(Input).placeholder) for row in tui.query('_Panel.-active _Parameters Horizontal') if row.query(Input)}
+    return {str(row.query_one(Label).render()): str(row.query_one(Input).placeholder) for row in tui.query('_Panel.-active Parameters Horizontal') if row.query(Input)}
 
 
 async def _settle(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> None:
@@ -130,7 +137,7 @@ async def _enter(tui: PortfolioTerminalApp, pilot: Pilot[None], line: str) -> No
 
 
 async def _open_fields(tui: PortfolioTerminalApp, pilot: Pilot[None]) -> SelectionList[str]:
-    await pilot.click('_Panel.-active _Parameters Button')
+    await pilot.click('_Panel.-active Parameters Button')
     await pilot.pause()
     return tui.screen.query_one(SelectionList)
 

@@ -27,14 +27,14 @@ from tests.tui.helpers import _tui, _output_text, _line, _placeholders, _settle,
 
 
 def _parameters_shown(tui: PortfolioTerminalApp) -> bool:
-    return bool(tui.query_one('_Panel.-active _Parameters').display)
+    return bool(tui.query_one('_Panel.-active Parameters').display)
 
 
 def test_function_key_hides_the_parameters_and_shows_them_with_the_first_one_focused(tui: PortfolioTerminalApp) -> None:
     async def drive() -> tuple[bool, bool, bool]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            parameters = tui.query_one('_Panel.-active _Parameters')
+            parameters = tui.query_one('_Panel.-active Parameters')
             await pilot.press('f3')
             await pilot.pause()
             is_hidden = not parameters.display
@@ -70,21 +70,21 @@ def _run_and_change(tui: PortfolioTerminalApp, command: str, field: str, *keys: 
 
 
 def test_changed_flag_parameter_reruns_the_command(tui: PortfolioTerminalApp) -> None:
-    line, output = _run_and_change(tui, 'view securities --in-stock', '_Panel.-active _Parameters Checkbox.-on', 'space')
+    line, output = _run_and_change(tui, 'view securities --in-stock', '_Panel.-active Parameters Checkbox.-on', 'space')
 
     assert line == 'view securities'
     assert 'Dow Jones' in output
 
 
 def test_changed_text_parameter_reruns_the_command(tui: PortfolioTerminalApp) -> None:
-    line, output = _run_and_change(tui, 'view securities --in-stock', '_Panel.-active _Parameters Input', *'2024-01-01', 'enter')
+    line, output = _run_and_change(tui, 'view securities --in-stock', '_Panel.-active Parameters Input', *'2024-01-01', 'enter')
 
     assert line == 'view securities --by 2024-01-01 --in-stock'
     assert 'ACTIVE SECURITIES' in output
 
 
 def test_unchanged_parameter_does_not_rerun_the_command(tui: PortfolioTerminalApp) -> None:
-    line, _ = _run_and_change(tui, 'view securities --in-stock --inactive', '_Panel.-active _Parameters Input', 'tab')
+    line, _ = _run_and_change(tui, 'view securities --in-stock --inactive', '_Panel.-active Parameters Input', 'tab')
 
     assert line == 'view securities --in-stock --inactive'
 
@@ -95,7 +95,7 @@ def test_untouched_parameter_does_not_rerun_a_command_with_a_preset_choice(tui: 
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SEC')
             await _choose_row(tui, pilot, 'Mercedes')
-            tui.query('_Panel.-active _Parameters Input').first(Input).focus()
+            tui.query('_Panel.-active Parameters Input').first(Input).focus()
             await pilot.press('enter')
             await _settle(tui, pilot)
 
@@ -111,7 +111,7 @@ def test_cleared_parameter_shows_the_default_then_in_use() -> None:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'simulate vap --year 2023 --tax-rate 25')
-            tax_rate = next(row.query_one(Input) for row in tui.query('_Panel.-active _Parameters Horizontal') if str(row.query_one(Label).render()) == 'Tax rate')
+            tax_rate = next(row.query_one(Input) for row in tui.query('_Panel.-active Parameters Horizontal') if str(row.query_one(Label).render()) == 'Tax rate')
             tax_rate.focus()
             tax_rate.clear()
             await pilot.press('enter')

@@ -31,7 +31,7 @@ from pp_terminal.domain.schemas import CashFlowResultSchema, TransactionType
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import Console, OutputStrategy
 from pp_terminal.output.table_decorator import TableOptions
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import footer, now_if_unset
 from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
@@ -99,12 +99,13 @@ def _drill_down(drill_down: DrillDown) -> list[str] | None:
 def print_cash_flows(
         ctx: typer.Context,
         account: Annotated[str | None, typer.Option(help="Restrict to one deposit account, given as its ID or name")] = None,
-        by: datetime = datetime.now(),
+        by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Last day of the cumulated cash flows (defaults to today)", show_default=False)] = None,
         include_transfers: Annotated[bool, typer.Option(help="Include transfers between your own deposit accounts")] = False,
 ) -> None:
     """
     Show cumulative deposits, withdrawals and net contributions per currency.
     """
+    by = now_if_unset(by)
 
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)

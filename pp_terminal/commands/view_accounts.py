@@ -29,7 +29,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.data.filters import clean_for_display, unstack_column_by_currency, pivot_taxonomy_columns, retired_row_labels, \
     filter_not_retired
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import footer, now_if_unset
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType
@@ -167,13 +167,14 @@ def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: st
 def print_accounts(  # pylint: disable=too-many-locals
     ctx: typer.Context,
     type: AccountType | None = None,  # pylint: disable=redefined-builtin
-    by: datetime = datetime.now(),
+    by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the balances (defaults to today)", show_default=False)] = None,
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) accounts")] = False,
     fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """
     Show a detailed table with the current balance per deposit account.
     """
+    by = now_if_unset(by)
 
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)

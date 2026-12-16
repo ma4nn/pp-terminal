@@ -30,7 +30,7 @@ from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.output.table_decorator import TableOptions, Tree, colorize, format_value
 from pp_terminal.utils.config import Config, command_config
-from pp_terminal.utils.helper import footer, format_percent
+from pp_terminal.utils.helper import footer, format_percent, now_if_unset
 from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
@@ -107,8 +107,9 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
 
 @app.command(name="taxonomies")
 @command_metadata(mnemonic='TXO', title='Taxonomies', menu_position=3)
-def print_taxonomies(ctx: typer.Context, by: Annotated[datetime, typer.Option(help="Date of the market values (defaults to today)")] = datetime.now()) -> None:
+def print_taxonomies(ctx: typer.Context, by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the market values (defaults to today)", show_default=False)] = None) -> None:
     """Show all taxonomies with their categories, assignment counts, allocation, target allocation and any configured per-category returns."""
+    by = now_if_unset(by)
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
     config = cast(Config, ctx.obj.config)

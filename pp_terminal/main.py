@@ -42,10 +42,12 @@ from pp_terminal.output.log_handler import TaggedRichHandler
 from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
+from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
 from pp_terminal.commands.simulate_pmt_outlook import is_interactive
 from pp_terminal.mcp_server import start_mcp
 from pp_terminal.tui import PortfolioTerminalApp
+from pp_terminal.tui.live import FileWatch
 from . import __version__
 
 VERBOSE_HINT = '%s (run with --verbose for details)'
@@ -96,19 +98,19 @@ def version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
-def _create_anonymized_temp_file(original_file: Path) -> Path:
-    """Create a deterministic anonymized version of the XML file next to the original."""
-    temp_path = original_file.parent / f".{original_file.stem}.anon{original_file.suffix}"
-
+def _anonymize(original_file: Path, temp_path: Path) -> None:
     # Use deterministic seed based on file path (crc32, as str hashes are randomized per process)
     seed = zlib.crc32(str(original_file.resolve()).encode()) % (2**31)
     log.debug("Anonymizing data with seed %d", seed)
 
     anonymize_config = get_config().anonymize
     attributes = {uuid: spec.model_dump(by_alias=True) for uuid, spec in anonymize_config.attributes.items()} if anonymize_config else {}
-    anonymizer = XmlAnonymizer(seed=seed, config=attributes)
-    anonymizer.anonymize_file(original_file, temp_path)
+    XmlAnonymizer(seed=seed, config=attributes).anonymize_file(original_file, temp_path)
     log.debug("Created anonymized file at %s", temp_path)
+
+
+def _anonymized_temp_path(original_file: Path) -> Path:
+    temp_path = original_file.parent / f".{original_file.stem}.anon{original_file.suffix}"
 
     # Register cleanup on program exit
     def cleanup() -> None:
@@ -165,14 +167,21 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
 
     set_precision(precision)
     should_anonymize = anonymize or get_config().anonymize is not None
-    source_file = _create_anonymized_temp_file(file) if should_anonymize else file
+    source_file = _anonymized_temp_path(file) if should_anonymize else file
+
+    def load() -> Portfolio:
+        if should_anonymize:
+            _anonymize(file, source_file)
+        return (CachedPpPortfolioBuilder() if cache else PpPortfolioBuilder()).construct(source_file)
+
+    watch = FileWatch(file)  # before loading, so a save meanwhile is loaded again
 
     try:
-        builder = CachedPpPortfolioBuilder() if cache else PpPortfolioBuilder()
-
         ctx.obj = SimpleNamespace(
+            file=file,
             source_file=source_file,
-            portfolio=builder.construct(source_file),
+            load=load,  # reads the file again, e.g. once Portfolio Performance saved it
+            portfolio=load(),
             output=create_strategy(output),
             config=get_config(),
             verbose=verbose or False)
@@ -188,7 +197,7 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
         raise typer.Abort()
 
     if ctx.invoked_subcommand is None:
-        PortfolioTerminalApp(ctx).run()
+        PortfolioTerminalApp(ctx, watch).run()
 
 
 if __name__ == "__main__":

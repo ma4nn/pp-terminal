@@ -60,7 +60,7 @@ def test_only_the_active_panel_shows_its_parameter_fields(tui: PortfolioTerminal
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SEC --in-stock')
             panels = tui.query('_Panel')
-            return [any(field.display and field.region.height for field in panel.query('_Parameters Input, _Parameters Checkbox')) for panel in panels]
+            return [any(field.display and field.region.height for field in panel.query('Parameters Input, Parameters Checkbox')) for panel in panels]
 
     assert asyncio.run(drive()) == [False, True]
 
@@ -72,7 +72,7 @@ def test_parameters_fit_into_one_line_unless_the_panel_is_too_narrow(tui: Portfo
             lines = []
             for line in ('ACCT', 'OUTL'):
                 await _enter(tui, pilot, line)
-                lines.append(len({cell.region.y for cell in tui.query('_Panel.-active _Parameters Grid > *')}))
+                lines.append(len({cell.region.y for cell in tui.query('_Panel.-active Parameters Grid > *')}))
             return lines[0], lines[1]
 
     in_one_line, in_several_lines = asyncio.run(drive())
@@ -188,7 +188,7 @@ def test_hidden_parameters_are_hidden_in_all_panels_and_on_the_next_start() -> N
                 await pilot.press('f3')
                 await pilot.press('f9')
                 await _settle(tui, pilot)
-            return [bool(getattr(panel.query_one('_Parameters'), 'collapsed')) for panel in tui.query('_Panel')]
+            return [bool(getattr(panel.query_one('Parameters'), 'collapsed')) for panel in tui.query('_Panel')]
 
     assert asyncio.run(drive(_tui(), True)) == [True, True]
     assert asyncio.run(drive(_tui(), False)) == [True, True]

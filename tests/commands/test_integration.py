@@ -18,6 +18,7 @@
 """
 
 import csv
+from datetime import datetime
 import io
 import json
 import re
@@ -961,3 +962,20 @@ def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypat
     total = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
     assert total['Asset Class'] == 'TOTAL'
     assert pd.isna(total['Class Share'])
+
+
+class _LaterDatetime(datetime):
+    @classmethod
+    def now(cls, tz: Any = None) -> '_LaterDatetime':
+        return cls(2030, 6, 1)
+
+
+@pytest.mark.parametrize('command', ['accounts', 'securities', 'cash-flows', 'taxonomies'])
+def test_view_defaults_to_the_date_of_the_run_not_of_the_start(command: str, request: TopRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    monkeypatch.setattr('pp_terminal.utils.helper.datetime', _LaterDatetime)
+
+    result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', 'view', command])
+
+    assert result.exit_code == 0, result.output
+    assert 'per 2030-06-01' in result.stdout

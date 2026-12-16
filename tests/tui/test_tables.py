@@ -71,7 +71,7 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SEC')
             await _choose_row(tui, pilot, 'Mercedes')
-            return _output_text(tui), tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
+            return _output_text(tui), tui.query('_Panel.-active Parameters Select').first(Select).value, _line(tui)
 
     output, security_id, line = asyncio.run(drive())
 
@@ -86,7 +86,7 @@ def test_sale_opens_as_plan_and_enter_on_a_security_shows_its_lots(tui: Portfoli
             await _enter(tui, pilot, 'SELL')
             plan = _output_text(tui)
             await _choose_row(tui, pilot, 'Mercedes')
-            return plan, _output_text(tui), tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
+            return plan, _output_text(tui), tui.query('_Panel.-active Parameters Select').first(Select).value, _line(tui)
 
     plan, lots, security_id, line = asyncio.run(drive())
 
@@ -101,7 +101,7 @@ def test_enter_on_a_sale_plan_asked_for_explicitly_keeps_its_other_options(tui: 
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SELL --summary --tax-rate 25')
             await _choose_row(tui, pilot, 'Mercedes')
-            return tui.query('_Panel.-active _Parameters Select').first(Select).value, _line(tui)
+            return tui.query('_Panel.-active Parameters Select').first(Select).value, _line(tui)
 
     security_id, line = asyncio.run(drive())
 

@@ -62,7 +62,7 @@ def test_disclaimer_is_shown_once_instead_of_per_output(tui: PortfolioTerminalAp
 
 
 def test_fields_of_the_start_are_chosen_from_the_list_once_listed(tui: PortfolioTerminalApp) -> None:
-    assert _inspect(tui, lambda app: len(app.query('_Panel.-active _Parameters Button'))) == 1
+    assert _inspect(tui, lambda app: len(app.query('_Panel.-active Parameters Button'))) == 1
 
 
 def test_failing_field_list_does_not_close_the_tui(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:

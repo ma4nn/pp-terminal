@@ -29,7 +29,7 @@ from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.vap import calculate_vap_by_security
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import footer, now_if_unset
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
@@ -114,12 +114,13 @@ def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: st
 @command_metadata(mnemonic='SEC', title='Securities', menu_position=1, available_fields=available_fields)
 def print_securities(  # pylint: disable=too-many-locals
     ctx: typer.Context,
-    by: datetime = datetime.now(),
+    by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the market values (defaults to today)", show_default=False)] = None,
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) securities")] = False,
     in_stock: bool = False,
     fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """Show a detailed table with all securities."""
+    by = now_if_unset(by)
 
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)

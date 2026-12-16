@@ -179,6 +179,7 @@ To keep it that way:
 - Commands stay output-agnostic: they only talk through `OutputStrategy` and never check whether they run inside the TUI. TUI-specific rendering is done by overriding hooks of the strategy (e.g. `result_table`, `render_violations`)
 - Commands should not prompt for input; prefer parameters, as the TUI can answer prompts only by faking stdin
 - The fragile part is the capturing of the commands in the TUI (process-wide `redirect_stdout`/`redirect_stderr` around worker threads, faked stdin, Typer/Click internals like `resilient_parsing` and `standalone_mode=False`): re-check it with the TUI tests when upgrading Textual, Typer or Click
+- The live view (`tui/live.py`) loads the file again once it is saved: this reload must stay an item of the command queue and never run alongside a command, as ppxml2db keeps its connection in a global, calls `os.chdir`, and the commands redirect the process-wide streams and swap the root logger handlers
 
 ### Portfolio Performance XML Input
 

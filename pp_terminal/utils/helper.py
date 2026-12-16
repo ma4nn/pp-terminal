@@ -17,7 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Any
 
@@ -74,6 +74,10 @@ def format_percent(value: float) -> str:
 
 def enum_list_to_values(enum_list: List[Any]) -> List[Any]:
     return [item.value for item in enum_list]
+
+
+def now_if_unset(value: datetime | None) -> datetime:
+    return value if value is not None else datetime.now()
 
 
 def get_last_year() -> str:

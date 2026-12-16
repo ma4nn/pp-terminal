@@ -36,6 +36,7 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     _taxonomies: dict[str, Taxonomy] = {}
     _taxonomy_assignments: pd.DataFrame = pd.DataFrame()
     base_currency: str = ''
+    benchmark_security_ids: tuple[str, ...] = ()
 
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             self,

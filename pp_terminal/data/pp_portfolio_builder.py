@@ -18,6 +18,7 @@
 """
 
 import logging
+import re
 from pathlib import Path
 
 import numpy as np
@@ -78,6 +79,7 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         except SchemaError as e:
             raise InputError(f'invalid data in the Portfolio Performance xml file "{file.name}": {e}') from e
 
+        portfolio.benchmark_security_ids = self._benchmark_security_ids()
         base_currency = self._get_property('baseCurrency')
 
         self._db.close()
@@ -88,6 +90,12 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         portfolio.base_currency = base_currency
 
         return portfolio
+
+    def _benchmark_security_ids(self) -> tuple[str, ...]:
+        """Only explicit security benchmarks in saved PP chart series."""
+        pattern = re.compile(r'(?:^|,)\[b\]Security([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?=[;,]|$)')
+        rows = self._db.connection.execute("SELECT data FROM config_entry WHERE instr(data, '[b]Security') > 0 ORDER BY rowid")
+        return tuple(dict.fromkeys(sec_id for (data,) in rows for sec_id in pattern.findall(data)))
 
     def _parse_securities(self, security_attrs: dict[str, Attribute]) -> DataFrame[SecuritySchema]:
         # Build dynamic SQL with CASE statements for each attribute

@@ -205,3 +205,29 @@ def test_query_securities_transactions_batches_buys_and_sells(mcp: FastMCP) -> N
     tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
     assert 'query_securities_transactions' in tools
     assert set(tools['query_securities_transactions'].inputSchema['properties']) == {'securities'}
+
+
+def test_query_benchmarks_returns_configured_securities_and_reusable_ids(mcp: FastMCP) -> None:
+    records = _call(mcp, 'query_benchmarks')
+    ids = [row['securityId'] for row in records]
+    assert ids == ['66e58ab5-ad42-4588-b512-9d144b8aea4a', 'dfd4a396-34fe-484c-8130-4fecde91039d']
+    assert all(row['resolved'] and row['name'] for row in records)
+    assert 'currency' not in records[0]
+    assert set(_call(mcp, 'query_securities_prices', {'securities': ids, 'limit': 1})) == set(ids)
+
+
+def test_query_benchmarks_handles_edits_duplicates_and_stale_references(tmp_path: Path) -> None:
+    xml = tmp_path / 'fixture.xml'
+    source = (Path(__file__).parent / 'fixtures' / 'kommer.ids.xml').read_text(encoding='utf-8')
+    marker = '[b]Security'
+    xml.write_text(source.replace(marker, 'Security'), encoding='utf-8')
+    server = create_mcp_server(xml, empty_config())
+    assert _call(server, 'query_benchmarks') == []
+
+    stale = '00000000-0000-0000-0000-000000000001'
+    first = '66e58ab5-ad42-4588-b512-9d144b8aea4a'
+    edited = source.replace(marker + 'dfd4a396-34fe-484c-8130-4fecde91039d', marker + first + ';#ffffff,' + marker + stale)
+    xml.write_text(edited, encoding='utf-8')
+    records = _call(server, 'query_benchmarks')
+    assert [row['securityId'] for row in records] == [first, stale]
+    assert records[1] == {'securityId': stale, 'resolved': False}

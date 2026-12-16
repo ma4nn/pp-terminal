@@ -64,6 +64,7 @@ Tool selection guide:
 - "Show my holdings per account quickly" → query_holdings
 - "Show my accounts" / "What is my cash balance?" → query_accounts
 - "How much have I deposited?" / "What are my net contributions?" → query_cash_flows
+- "Which securities are configured as benchmarks?" → query_benchmarks
 - "What taxonomies exist?" / "Show asset allocation categories" → portfolio://taxonomies resource
 - "What if I sell everything?" / "Total tax on my portfolio?" → simulate_sell_all
 - "I need X EUR after tax" / "Sell to get X net" / "Minimize taxes for X amount" → simulate_sell_target_net
@@ -300,6 +301,23 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         portfolio = _ensure_fresh_portfolio()
         df = prepare_holdings_df(portfolio, include_inactive, in_stock_only)
         return _clean_records(df)
+
+    @mcp.tool()
+    def query_benchmarks() -> list[dict[str, Any]]:
+        """List distinct security benchmarks from saved Portfolio Performance charts.
+
+        Each result contains securityId and resolved. Resolved entries include name and
+        currency when present. Use their IDs with query_securities_prices. Built-in
+        non-security series and ordinary holdings are excluded.
+        """
+        portfolio = _ensure_fresh_portfolio()
+        identifiers = portfolio.benchmark_security_ids
+        if not identifiers:
+            return []
+        securities = portfolio.securities[['name', 'currency']]
+        benchmarks = securities.reindex(pd.Index(identifiers, name='securityId'))
+        benchmarks['resolved'] = benchmarks.index.isin(securities.index)
+        return _clean_records(benchmarks.reset_index())
 
     @mcp.tool()
     def query_security_prices(

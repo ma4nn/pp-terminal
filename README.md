@@ -64,6 +64,11 @@ The MCP server can be started with the following command:
 pp-terminal mcp
 ```
 
+Use `query_benchmarks()` to discover security benchmarks marked in saved Portfolio Performance charts,
+including securities with no open position. Pass the resolved `securityId` values to `query_securities_prices`.
+Repeated references appear once. A missing security returns its ID and `resolved: false`.
+Built-in indicators without a security ID are outside this list.
+
 ### Inspect Portfolio
 
 | Command            | Description                                                                            |

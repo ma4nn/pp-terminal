@@ -58,7 +58,7 @@ def _drill_down(drill_down: DrillDown) -> Link | None:
 
 
 @app.command(name="news")
-@command_metadata(mnemonic='NEWS', title='News', menu_position=9, drill_down=_drill_down)
+@command_metadata(mnemonic='NEWS', title='News', menu_position=9, drill_down=_drill_down, flashes_changes=False)
 def print_news(
         ctx: typer.Context,
         feed: Annotated[list[str] | None, typer.Option('--feed', help='URL of an RSS or Atom feed (repeatable); defaults to the configured feeds.',

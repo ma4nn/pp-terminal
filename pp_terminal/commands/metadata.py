@@ -73,12 +73,13 @@ class Link:
 
 
 @dataclass(frozen=True)
-class CommandMetadata:
+class CommandMetadata:  # pylint: disable=too-many-instance-attributes
     mnemonic: str | None = None  # defaults to the command name in upper case
     title: str | None = None  # defaults to the short help
     menu_position: int | None = None  # unpositioned ones come last
     is_in_menu: bool = True
     is_in_tui: bool = True
+    flashes_changes: bool = True  # in the TUI once the file is loaded again, e.g. not if the result does not depend on the portfolio
     available_fields: Callable[[Portfolio, Config, OutputStrategy], list[str]] | None = None
     drill_down: Callable[[DrillDown], list[str] | Link | None] | None = None  # the arguments to open the command for a chosen result row, or a link to open in the browser
 

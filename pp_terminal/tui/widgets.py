@@ -93,16 +93,18 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
     def result(self) -> tuple[pd.DataFrame, TableOptions]:
         return self._df, self._options
 
-    def update(self, other: 'ResultTable') -> None:  # keeps the cursor, the scroll position and the sorting
+    def update(self, other: 'ResultTable', flash: bool = True) -> None:  # keeps the cursor, the scroll position and the sorting
         self._df, self._options = other.result
         self.border_title, self.border_subtitle = other.border_title, other.border_subtitle
         self._sort()
-        self._before = self._cells
+        self._before = self._cells if flash else None
         self._fill()
         self._show_message(self.cursor_row)  # e.g. the cursor stays on the first row, which highlights no row again
         if self._flash_timer is not None:
             self._flash_timer.stop()
-        self._flash_timer = self.set_timer(_FLASH_SECONDS, self._end_flash)
+            self._flash_timer = None
+        if flash:
+            self._flash_timer = self.set_timer(_FLASH_SECONDS, self._end_flash)
 
     def _end_flash(self) -> None:
         self._before = None

@@ -201,6 +201,22 @@ def test_only_the_changed_text_flashes(tui: PortfolioTerminalApp, portfolio_file
     assert backgrounds == {colors['accent']}
 
 
+@pytest.mark.usefixtures('long_flash')
+def test_news_do_not_flash(tui: PortfolioTerminalApp, portfolio_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    titles = ['Old article']
+    monkeypatch.setattr('pp_terminal.commands.news.load_news', lambda _: pd.DataFrame(
+        {'date': pd.Timestamp('2026-01-01'), 'source': 'Example', 'title': titles, 'description': None, 'link': None}))
+
+    async def drive(pilot: Pilot[None]) -> list[str]:
+        await _enter(tui, pilot, 'news')
+        titles[0] = 'New article'
+        _save_renamed(portfolio_file)
+        await _until(tui, pilot, lambda: 'New article' in _output_text(tui))
+        return _colored_cells(_table(tui))
+
+    assert not _drive(tui, drive)
+
+
 def test_flash_ends(tui: PortfolioTerminalApp, portfolio_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr('pp_terminal.tui.widgets._FLASH_SECONDS', 0.2)
 

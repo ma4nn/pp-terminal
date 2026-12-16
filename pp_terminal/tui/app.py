@@ -211,7 +211,7 @@ class _Output(VerticalScroll):
     pass
 
 
-def _update(output: Widget, widgets: list[Widget], is_in_place: bool) -> None:  # replaced if of another structure now, e.g. an error instead of the tables
+def _update(output: Widget, widgets: list[Widget], is_in_place: bool, flash: bool) -> None:  # replaced if of another structure now, e.g. an error instead of the tables
     if not is_in_place:  # the children removed before are not gone yet
         output.mount(*widgets)
         return
@@ -226,7 +226,7 @@ def _update(output: Widget, widgets: list[Widget], is_in_place: bool) -> None:  
         if isinstance(old, Static) and isinstance(new, Static):
             old.update(new.content)
         elif isinstance(old, ResultTable) and isinstance(new, ResultTable):
-            old.update(new)
+            old.update(new, flash)
         elif isinstance(old, ResultChart) and isinstance(new, ResultChart):
             old.update(new)
 
@@ -822,7 +822,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         panel.output.loading = False
         panel.border_subtitle = ''
         if panel.is_attached:  # not closed meanwhile
-            _update(panel.output, panel.updates, panel.is_updating)
+            command = self._resolve(panel.shown_line)[1]
+            _update(panel.output, panel.updates, panel.is_updating, not isinstance(command, TyperCommand) or get_command_metadata(command).flashes_changes)
         panel.updates = []
         self._queue.pop(0)
         if self._queue:

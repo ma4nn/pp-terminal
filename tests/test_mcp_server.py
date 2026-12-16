@@ -117,6 +117,7 @@ _MINIMAL_TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     'query_securities_prices': {'securities': ['IE00B1YZSC51'], 'limit': 1},
     'query_securities_transactions': {'securities': ['IE00B1YZSC51']},
     'query_account_transactions': {},
+    'query_portfolio_ledger': {},
     'query_cash_flows': {},
     'query_fifo_lots': {'security': 'DE0007100000'},
     'simulate_vap': {'year': 2024},
@@ -136,7 +137,10 @@ def test_tool_returns_records_to_the_client(mcp: MCPServer, tool: str) -> None:
     records = _call(mcp, tool, _MINIMAL_TOOL_ARGUMENTS[tool])
 
     assert records
-    if isinstance(records, dict):
+    if tool == 'query_portfolio_ledger':
+        assert records['baseCurrency'] == 'EUR'
+        assert all(isinstance(records[key], list) for key in ('transactions', 'accounts', 'securities'))
+    elif isinstance(records, dict):
         assert all(isinstance(series, list) for series in records.values())
     else:
         assert all(isinstance(record, dict) for record in records)
@@ -340,3 +344,30 @@ def test_query_account_transactions_filters_accounts_and_reports_input_errors(mc
         _call(mcp, 'query_account_transactions', {'account_id': 'Missing'})
     with pytest.raises(ToolError, match='from_date'):
         _call(mcp, 'query_account_transactions', {'from_date': '2026-01-02', 'to_date': '2026-01-01'})
+
+
+def test_query_portfolio_ledger_links_the_booked_trade_to_cash(mcp: MCPServer) -> None:
+    ledger = _call(mcp, 'query_portfolio_ledger')
+    cash = {row['transactionId']: row for row in _call(mcp, 'query_account_transactions')}
+    trades = ledger['transactions']
+    assert ledger['baseCurrency'] == 'EUR'
+    assert len({row['transactionId'] for row in trades}) == len(trades)
+    assert [row['date'] for row in trades] == sorted(row['date'] for row in trades)
+    buy = next(row for row in trades if row['transactionId'] == '2c8cacef-faef-4192-a958-a075cb176c1f')
+    debit = cash[buy['linkedTransactionId']]
+    assert debit['linkedTransactionId'] == buy['transactionId']
+    assert buy['bookedAmount'] == -debit['amount'] == 2946.83
+    assert buy['bookedCurrency'] == debit['currency'] == 'EUR'
+    assert buy['fees'] == 9.95 and buy['shares'] == 24
+    assert buy['securityId'] in {row['securityId'] for row in ledger['securities']}
+    account = next(row for row in ledger['accounts'] if row['accountId'] == buy['accountId'])
+    assert account['referenceAccount'] == debit['accountId']
+    assert any(row['type'] == 'DELIVERY_INBOUND' and 'linkedTransactionId' not in row for row in trades)
+
+
+def test_query_portfolio_ledger_empty_file() -> None:
+    server = create_mcp_server(Path(__file__).parent / 'fixtures' / 'empty.ids.xml', empty_config())
+    ledger = _call(server, 'query_portfolio_ledger')
+    assert ledger['transactions'] == []
+    assert ledger['accounts'] == []
+    assert ledger['securities'] == []

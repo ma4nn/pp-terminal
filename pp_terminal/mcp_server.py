@@ -84,7 +84,7 @@ The sell/FIFO tools accept a 'security' parameter that can be either an ISIN (e.
 or an internal securityId UUID. Prefer ISIN when available.
 
 All dates are ISO format strings (e.g. '2025-06-15'). Account transactions use the booked account
-currency. Other monetary amounts are in the security's native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteuer + Soli).
+currency. Portfolio ledger amounts use the original booking currency. Other monetary amounts are in the security's native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteuer + Soli).
 """
 
 _DEFAULT_PRICE_LIMIT = 250
@@ -436,6 +436,32 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
             else [(str(sid), str(sid)) for sid in portfolio.securities.index]
         )
         return {key: tx_index.get(sid, []) for key, sid in targets}
+
+    @mcp.tool()
+    @_report_input_errors(ToolError)
+    def query_portfolio_ledger() -> dict[str, Any]:
+        """Get the securities side of the ledger, including closed positions and transfers.
+
+        Join transactions to query_account_transactions via linkedTransactionId where present.
+        bookedAmount is the absolute amount in bookedCurrency before any conversion or
+        adjustment by this tool. Use type for direction. Fees and taxes are informational.
+        The accounts and securities tables resolve IDs, including reference deposit accounts.
+        Request price histories separately with query_securities_prices.
+        """
+        portfolio = _ensure_fresh_portfolio()
+        rows = portfolio.securities_account_transactions.reset_index()
+        fields = ['uuid', 'date', 'accountId', 'securityId', 'type', 'shares', 'bookedAmount',
+                  'bookedCurrency', 'fees', 'taxes', 'linkedTransactionId']
+        entries = rows[fields].sort_values(['date', 'uuid']).rename(columns={'uuid': 'transactionId'})
+        entries['bookedAmount'] = entries['bookedAmount'].abs()
+        accounts = portfolio.securities_accounts.reset_index()
+        securities = portfolio.securities.reset_index()
+        return {
+            'baseCurrency': portfolio.base_currency,
+            'accounts': _clean_records(accounts[['accountId', 'name', 'referenceAccount']]),
+            'securities': _clean_records(securities[['securityId', 'name', 'currency', 'isin', 'wkn', 'tickerSymbol']]),
+            'transactions': _clean_records(entries),
+        }
 
     @mcp.tool()
     @_report_input_errors(ToolError)

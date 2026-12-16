@@ -92,6 +92,13 @@ All filters are optional. Account IDs and unique names are accepted, and both ca
 Amounts are signed in the account currency, including any fees and taxes already reflected in that booking.
 Use `linkedTransactionId` to identify paired entries and `query_cash_flows` for cumulative contributions.
 
+Use `query_portfolio_ledger()` for the securities side of the ledger, including transfers and deliveries.
+The result includes `baseCurrency`, `accounts`, `securities` and chronological `transactions`.
+Use `transactionId` and `linkedTransactionId` to reconcile cash entries. Use `accountId` for the
+portfolio and `referenceAccount` for its default cash account. `bookedAmount` is the absolute amount
+as recorded in `bookedCurrency`. Determine direction from `type`. Do not add fees or taxes again.
+Use `query_securities_transactions` for compact per-security chart markers.
+
 ### Inspect Portfolio
 
 | Command            | Description                                                                            |

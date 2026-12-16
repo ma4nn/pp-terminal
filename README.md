@@ -87,6 +87,11 @@ including securities with no open position. Pass the resolved `securityId` value
 Repeated references appear once. A missing security returns its ID and `resolved: false`.
 Built-in indicators without a security ID are outside this list.
 
+Use `query_account_transactions(account_id, from_date, to_date)` for individual cash bookings.
+All filters are optional. Account IDs and unique names are accepted, and both calendar dates are inclusive.
+Amounts are signed in the account currency, including any fees and taxes already reflected in that booking.
+Use `linkedTransactionId` to identify paired entries and `query_cash_flows` for cumulative contributions.
+
 ### Inspect Portfolio
 
 | Command            | Description                                                                            |

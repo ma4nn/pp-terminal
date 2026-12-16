@@ -22,7 +22,7 @@ import json
 import logging
 import math
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date as calendar_date, datetime
 from pathlib import Path
 from typing import Any, Literal, ParamSpec, TypeVar, cast
 
@@ -68,6 +68,7 @@ Tool selection guide:
 - "Show my holdings" / "What securities do I have?" → query_securities
 - "Show my holdings per account quickly" → query_holdings
 - "Show my accounts" / "What is my cash balance?" → query_accounts
+- "Which dividends, fees or taxes were booked?" → query_account_transactions
 - "How much have I deposited?" / "What are my net contributions?" → query_cash_flows
 - "Which securities are configured as benchmarks?" → query_benchmarks
 - "What taxonomies exist?" / "Show asset allocation categories" → portfolio://taxonomies resource
@@ -82,8 +83,8 @@ Tool selection guide:
 The sell/FIFO tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
 or an internal securityId UUID. Prefer ISIN when available.
 
-All dates are ISO format strings (e.g. '2025-06-15'). All monetary amounts are in the security's
-native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteuer + Soli).
+All dates are ISO format strings (e.g. '2025-06-15'). Account transactions use the booked account
+currency. Other monetary amounts are in the security's native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteuer + Soli).
 """
 
 _DEFAULT_PRICE_LIMIT = 250
@@ -458,6 +459,45 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
         parsed_type = AccountType[account_type] if account_type else None
         df = prepare_accounts_df(portfolio, config, output, by_date, parsed_type, include_inactive)
         return _clean_records(df.reset_index())
+
+    @mcp.tool()
+    @_report_input_errors(ToolError)
+    def query_account_transactions(
+        account_id: str | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List dated cash bookings across deposit accounts, including dividends, fees and taxes.
+
+        Each row has transactionId, date, accountId, type, signed amount and currency.
+        Credits are positive and debits negative in the booked account currency.
+        securityId and linkedTransactionId are included when present. Internal transfers
+        have separate TRANSFER_OUT and TRANSFER_IN entries. Do not count them as contributions.
+
+        Args:
+            account_id: Deposit account UUID or unique name. Omit for all deposit accounts.
+            from_date: First calendar day to include (YYYY-MM-DD).
+            to_date: Last calendar day to include (YYYY-MM-DD).
+        """
+        start = calendar_date.fromisoformat(from_date) if from_date is not None else None
+        end = calendar_date.fromisoformat(to_date) if to_date is not None else None
+        if start and end and start > end:
+            raise ValueError("from_date must not be later than to_date")
+
+        portfolio = _ensure_fresh_portfolio()
+        rows = portfolio.deposit_account_transactions.reset_index()
+        if account_id is not None:
+            rows = rows[rows['accountId'] == resolve_deposit_account(portfolio, account_id)]
+        if start:
+            rows = rows[rows['date'].dt.date >= start]
+        if end:
+            rows = rows[rows['date'].dt.date <= end]
+
+        fields = ['uuid', 'date', 'accountId', 'type', 'bookedAmount', 'bookedCurrency', 'securityId', 'linkedTransactionId']
+        records = rows[fields].sort_values(['date', 'uuid']).rename(columns={
+            'uuid': 'transactionId', 'bookedAmount': 'amount', 'bookedCurrency': 'currency',
+        })
+        return _clean_records(records)
 
     @mcp.tool()
     @_report_input_errors(ToolError)

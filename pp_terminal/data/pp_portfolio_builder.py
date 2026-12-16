@@ -133,18 +133,21 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
 
     def _parse_transactions(self) -> DataFrame[TransactionSchema]:
         transactions = (pd.read_sql_query("""
-select datetime(x.date) as date, ifnull(xu.forex_currency, x.currency) as currency, ifnull(xu.forex_amount, x.amount)-x.fees as amount_wo_fees, x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype, ce.to_acc as transferTargetAccount
+select datetime(x.date) as date, ifnull(xu.forex_currency, x.currency) as currency, ifnull(xu.forex_amount, x.amount)-x.fees as amount_wo_fees, x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype,
+       case when ce.type = 'portfolio-transfer' then ce.to_acc end as transferTargetAccount,
+       x.amount as bookedAmount, x.currency as bookedCurrency, coalesce(ce.to_xact, incoming.from_xact) as linkedTransactionId
 from xact as x
 left join xact_unit as xu on xu.xact = x.uuid and xu.type = 'GROSS_VALUE'
-left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfolio-transfer'
+left join xact_cross_entry as ce on ce.from_xact = x.uuid
+left join xact_cross_entry as incoming on incoming.to_xact = x.uuid
         """, self._db.connection, index_col=['date', 'account', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'amount_wo_fees': np.float64, 'shares': np.float64, 'taxes': np.float64})
                           .rename(columns={'amount_wo_fees': 'amount', 'acctype': 'accountType'}))
         transactions['shares'] = transactions['shares'] / _SCALE
         transactions['type'] = pd.Categorical(transactions['type'])
-        transactions['amount'] = transactions.apply(
-            lambda row: -1 if row['type'] in enum_list_to_values(_NEGATIVE_DEPOSIT_ACCOUNT_TRANSACTION_TYPES) else 1,
-            axis=1
-        ) * transactions['amount'] / _CENTS_PER_EURO
+        # Keep the actual cash booking separate from the fee-adjusted, possibly FX-denominated amount.
+        signs = np.where(transactions['type'].isin(enum_list_to_values(_NEGATIVE_DEPOSIT_ACCOUNT_TRANSACTION_TYPES)), -1, 1)
+        for column in ('amount', 'bookedAmount'):
+            transactions[column] = signs * transactions[column] / _CENTS_PER_EURO
         transactions['taxes'] = transactions['taxes'] / _CENTS_PER_EURO
         transactions['fees'] = transactions['fees'] / _CENTS_PER_EURO
         transactions.index = transactions.index.set_names(['date', 'accountId', 'securityId'])

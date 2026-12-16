@@ -116,6 +116,7 @@ _MINIMAL_TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     'query_security_prices': {'security': 'IE00B1YZSC51', 'limit': 1},
     'query_securities_prices': {'securities': ['IE00B1YZSC51'], 'limit': 1},
     'query_securities_transactions': {'securities': ['IE00B1YZSC51']},
+    'query_account_transactions': {},
     'query_cash_flows': {},
     'query_fifo_lots': {'security': 'DE0007100000'},
     'simulate_vap': {'year': 2024},
@@ -304,3 +305,38 @@ def test_query_benchmarks_handles_edits_duplicates_and_stale_references(tmp_path
     records = _call(server, 'query_benchmarks')
     assert [row['securityId'] for row in records] == [first, stale]
     assert records[1] == {'securityId': stale, 'resolved': False}
+
+
+def test_query_account_transactions_reports_signed_bookings_without_portfolio_legs() -> None:
+    server = create_mcp_server(Path(__file__).parent / 'fixtures' / 'transaction_types.ids.xml', empty_config())
+    rows = _call(server, 'query_account_transactions')
+    assert len(rows) == 9
+    assert [row['date'] for row in rows] == sorted(row['date'] for row in rows)
+    assert {row['type']: row['amount'] for row in rows} == {
+        'DEPOSIT': 1234.56, 'REMOVAL': -1234.56, 'INTEREST': 1234.56, 'INTEREST_CHARGE': -1234.56,
+        'FEES': -1234.56, 'FEES_REFUND': 1234.56, 'TAXES': -1234.56, 'TAX_REFUND': 1234.56, 'DIVIDENDS': 1234.56,
+    }
+    assert rows[-1] == {
+        'transactionId': 'sign-txn-dividends-001', 'accountId': 'sign-account-uuid-001', 'date': '2024-01-09',
+        'type': 'DIVIDENDS', 'amount': 1234.56, 'currency': 'EUR', 'securityId': 'sign-security-uuid-001',
+    }
+
+
+def test_query_account_transactions_uses_net_cash_and_inclusive_dates(mcp: MCPServer) -> None:
+    rows = _call(mcp, 'query_account_transactions', {'from_date': '2019-01-07', 'to_date': '2019-01-07'})
+    buy = next(row for row in rows if row['transactionId'] == '2e83b15a-c62d-4084-9a4a-664473db55ef')
+    assert buy['amount'] == -2946.83
+    assert buy['linkedTransactionId'] == '2c8cacef-faef-4192-a958-a075cb176c1f'
+    assert all(row['date'].startswith('2019-01-07') for row in rows)
+    assert _call(mcp, 'query_account_transactions', {'to_date': '2000-01-01'}) == []
+
+
+def test_query_account_transactions_filters_accounts_and_reports_input_errors(mcp: MCPServer) -> None:
+    rows = _call(mcp, 'query_account_transactions', {'account_id': 'Tagesgeld'})
+    account_id = 'ea9414e0-1787-46c0-92b3-8e2370eb892e'
+    assert rows and all(row['accountId'] == account_id for row in rows)
+    assert rows == _call(mcp, 'query_account_transactions', {'account_id': account_id})
+    with pytest.raises(ToolError, match='not found'):
+        _call(mcp, 'query_account_transactions', {'account_id': 'Missing'})
+    with pytest.raises(ToolError, match='from_date'):
+        _call(mcp, 'query_account_transactions', {'from_date': '2026-01-02', 'to_date': '2026-01-01'})

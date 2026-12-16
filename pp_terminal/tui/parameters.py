@@ -66,12 +66,11 @@ class Choices:
         choices.update(portfolio)
         return choices
 
-    def update(self, portfolio: Portfolio) -> None:  # in place, the panels share them
+    def update(self, portfolio: Portfolio) -> None:  # in place, the panels share them, the field names are listed again
         self.values.clear()
         self.values.update({'security_id': portfolio.securities['name'], 'account_id': portfolio.securities_accounts['name'], 'account': portfolio.deposit_accounts['name']})
         self.attribute_columns.clear()
         self.attribute_columns.update({uuid: attribute.column for uuid, attribute in (portfolio.security_attributes | portfolio.account_attributes).items()})
-        self.field_names.clear()
 
 
 class Parameters(Vertical):

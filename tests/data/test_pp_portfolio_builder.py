@@ -18,6 +18,7 @@
 """
 
 import shutil
+import sqlite3
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -336,3 +337,13 @@ def test_transfer_target_account_from_cross_entry(request: TopRequest) -> None: 
     # non-transfer rows carry no destination link
     buy = transactions[transactions['type'] == TransactionType.BUY.value]
     assert pd.isna(buy.iloc[0]['transferTargetAccount'])
+
+
+def test_database_is_closed_if_the_xml_is_invalid(request: TopRequest) -> None:
+    db = Ppxml2dbWrapper(dbname=DB_NAME_IN_MEMORY)
+
+    with pytest.raises(InputError):
+        PpPortfolioBuilder(db).construct(request.path.parent.parent / 'fixtures' / 'invalid.xml')
+
+    with pytest.raises(sqlite3.ProgrammingError, match='closed'):
+        db.connection.execute('select 1')

@@ -69,6 +69,21 @@ def test_taxonomy_is_listed_as_tree_with_the_assignments_of_the_subcategories(po
     assert df.set_index('category').loc['Bonds', 'targetAllocation'] == pytest.approx(0.15)
 
 
+def test_categories_are_identified_by_their_id_also_if_named_alike() -> None:
+    categories = _categories(
+        ('root', 'Regions', None, 'Regions', 10000),
+        ('europe', 'Regions', 'root', 'Europe', 5000),
+        ('europe-other', 'Regions', 'europe', 'Other', 10000),
+        ('asia', 'Regions', 'root', 'Asia', 5000),
+        ('asia-other', 'Regions', 'asia', 'Other', 10000),
+    )
+    portfolio = Portfolio(taxonomy_categories=categories, taxonomy_assignments=_assignments(categories, ('sec-1', 'security', 'europe-other')))
+
+    df = prepare_taxonomies_df(portfolio)
+
+    assert list(df.index) == ['root', 'europe', 'europe-other', 'asia', 'asia-other']
+
+
 def test_empty_categories_are_left_out_unless_aimed_at() -> None:
     categories = _categories(
         ('root', 'Regions', None, 'Regions', 10000),

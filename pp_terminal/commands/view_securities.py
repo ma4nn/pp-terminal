@@ -154,6 +154,7 @@ def print_securities(  # pylint: disable=too-many-locals
             keep_columns=tuple(df.columns) if requested_by_user else (),
             show_index=False,
             table_hidden_columns=() if requested_by_user else ('securityId',),
+            row_key=('securityId',),
             value_formatter=price_freshness_formatter(attribute_value_formatter(portfolio.security_attributes), {'latestPrice': freshness}),
             non_summable_columns=percent_attribute_columns(portfolio.security_attributes),
             dimmed_rows=retired_ids

@@ -53,7 +53,7 @@ def prepare_taxonomies_df(
     result['deviation'] = result['allocation'] - result['targetAllocation']
     result = result[(result['securities'] + result['accounts'] > 0) | (result['targetAllocation'] > 0)]  # a parent has at least the target of its subcategories
 
-    return _add_return_columns(result.reset_index(drop=True), taxonomy, return_scenarios or [])
+    return _add_return_columns(result, taxonomy, return_scenarios or [])  # indexed by the category ID, unlike its name unique
 
 
 def item_values(snapshot: PortfolioSnapshot) -> pd.Series:

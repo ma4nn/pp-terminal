@@ -24,15 +24,22 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Coroutine
 
+import pandas as pd
 import pytest
+from textual.app import App, ComposeResult
+from textual.color import Color
 from textual.pilot import Pilot
-from textual.widgets import Static
+from textual.widgets import DataTable, SelectionList, Static
 
+from pp_terminal.commands.view_cash_flows import resolve_deposit_account
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.output.table_decorator import TableOptions
 from pp_terminal.tui import PortfolioTerminalApp
+from pp_terminal.tui.widgets import ResultTable
+from pp_terminal.utils.helper import format_money
 
-from tests.tui.helpers import FIXTURES, _enter, _output_text, _panel, _settle, _table, _text, _tui, _validation
+from tests.tui.helpers import FIXTURES, _backgrounds, _colored_cells, _line, _output, _row, _enter, _output_text, _panel, _settle, _table, _text, _tui, _validation
 
 
 @pytest.fixture(autouse=True)
@@ -133,22 +140,90 @@ def test_validation_is_of_the_saved_file(portfolio_file: Path) -> None:
     assert 'Tagesgeld' not in validation
 
 
-def test_table_keeps_its_cursor_and_focus_when_reloaded(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
-
-    async def drive(pilot: Pilot[None]) -> tuple[int, bool]:
+def test_table_keeps_its_cursor_row_focus_and_sorting_when_reloaded(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+    async def drive(pilot: Pilot[None]) -> tuple[bool, list[str], str, str, int, bool]:
         table = _table(tui)
+        await pilot.click(table, offset=(3, 1))  # sorted by name
         table.focus()
         table.move_cursor(row=2)
         await _settle(tui, pilot)
-        _save_renamed(portfolio_file)
-        await _until(tui, pilot, lambda: 'Festgeld' in _output_text(tui) and _table(tui) is not table)
-        await pilot.pause()
-        return _table(tui).cursor_row, _table(tui).has_focus
+        chosen = _row(table, 2)
+        _save_renamed(portfolio_file)  # sorted before the row chosen now
+        await _until(tui, pilot, lambda: 'Festgeld' in _output_text(tui))
+        names = [str(table.get_row_at(i)[0]).strip() for i in range(table.row_count - 1)]  # without the total row
+        return _table(tui) is table, names, chosen, _row(table, table.cursor_row), table.cursor_row, table.has_focus
 
-    row, has_focus = _drive(tui, drive)
+    is_same_table, names, chosen, cursor_row, row, has_focus = _drive(tui, drive)
 
-    assert row == 2
+    assert is_same_table
+    assert names == sorted(names) and 'Festgeld' in names
+    assert cursor_row == chosen and row == 3  # moved down by the renamed one
     assert has_focus
+
+
+@pytest.fixture(name='long_flash')
+def flash_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('pp_terminal.tui.widgets._FLASH_SECONDS', 60.0)  # not over before checked, also on a slow machine
+
+
+def _flashes(tui: PortfolioTerminalApp, portfolio_file: Path, saved: str) -> tuple[list[str], set[str], dict[str, str]]:
+    async def drive(pilot: Pilot[None]) -> tuple[list[str], set[str], dict[str, str]]:
+        content = portfolio_file.read_text(encoding='utf-8')
+        _save(portfolio_file, content.replace('<amount>50000</amount>', saved) if saved.startswith('<amount>') else content.replace('<name>Tagesgeld</name>', saved))
+        await _until(tui, pilot, lambda: bool(_colored_cells(_table(tui))))
+        colors = {name: Color.parse(tui.get_css_variables()[name]).rich_color.name for name in ('success', 'error', 'accent')}
+        return _colored_cells(_table(tui)), _backgrounds(_table(tui)), colors
+
+    return _drive(tui, drive)
+
+
+@pytest.mark.usefixtures('long_flash')
+def test_risen_value_flashes_green(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+    cells, backgrounds, colors = _flashes(tui, portfolio_file, '<amount>70000</amount>')
+
+    assert any('700' in cell for cell in cells)
+    assert backgrounds == {colors['success']}
+
+
+@pytest.mark.usefixtures('long_flash')
+def test_fallen_value_flashes_red(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+    cells, backgrounds, colors = _flashes(tui, portfolio_file, '<amount>30000</amount>')
+
+    assert any('300' in cell for cell in cells)
+    assert backgrounds == {colors['error']}
+
+
+@pytest.mark.usefixtures('long_flash')
+def test_only_the_changed_text_flashes(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+    cells, backgrounds, colors = _flashes(tui, portfolio_file, '<name>Festgeld</name>')
+
+    assert cells == ['Festgeld']
+    assert backgrounds == {colors['accent']}
+
+
+def test_flash_ends(tui: PortfolioTerminalApp, portfolio_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('pp_terminal.tui.widgets._FLASH_SECONDS', 0.2)
+
+    async def drive(pilot: Pilot[None]) -> list[str]:
+        _save_renamed(portfolio_file)
+        await _until(tui, pilot, lambda: 'Festgeld' in _output_text(tui))
+        await pilot.pause(0.5)
+        return _colored_cells(_table(tui))
+
+    assert not _drive(tui, drive)
+
+
+def test_output_of_another_structure_is_replaced(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+    async def drive(pilot: Pilot[None]) -> tuple[str, int]:
+        await _enter(tui, pilot, 'view cash-flows --account Tagesgeld')
+        _save_renamed(portfolio_file)  # the account is not found anymore
+        await _until(tui, pilot, lambda: 'not found' in _output_text(tui))
+        return _output_text(tui), len(_output(tui).query(DataTable))
+
+    output, tables = _drive(tui, drive)
+
+    assert "Deposit account 'Tagesgeld' not found" in output
+    assert tables == 0
 
 
 def test_another_command_starts_at_the_top(tui: PortfolioTerminalApp) -> None:
@@ -196,3 +271,125 @@ def test_focus_stays_in_the_active_panel_when_reloaded(tui: PortfolioTerminalApp
         return tui.focused is not None and _panel(tui) in tui.focused.ancestors
 
     assert _drive(tui, drive)
+
+
+def test_fields_chosen_while_reloaded_are_applied(tui: PortfolioTerminalApp, run_lines: list[str], portfolio_file: Path) -> None:
+    async def drive(pilot: Pilot[None]) -> str:
+        _table(tui).focus()
+        await pilot.press('f4')
+        await pilot.pause()
+        _save_renamed(portfolio_file)
+        await _until(tui, pilot, lambda: len(run_lines) == 2)
+        fields = tui.screen.query_one(SelectionList)
+        fields.deselect_all()
+        fields.select('name')
+        await pilot.press('escape')
+        await _settle(tui, pilot)
+        return _line(tui)
+
+    assert _drive(tui, drive) == 'view accounts --fields name'
+
+
+class _TableApp(App[None]):
+    def __init__(self, table: ResultTable) -> None:
+        super().__init__()
+        self.table = table
+
+    def compose(self) -> ComposeResult:
+        yield self.table
+
+
+@pytest.mark.usefixtures('long_flash')
+def test_inserted_row_flashes_alone_if_the_rows_are_keyed_by_a_column() -> None:
+    options = TableOptions(show_index=False, show_total=False, row_key=('currency',))
+    before = pd.DataFrame({'currency': ['EUR', 'USD'], 'totalDeposits': [100.0, 200.0]})
+    after = pd.DataFrame({'currency': ['CHF', 'EUR', 'USD'], 'totalDeposits': [50.0, 100.0, 200.0]})
+    table = ResultTable(before, options)
+
+    async def drive() -> list[str]:
+        async with _TableApp(table).run_test() as pilot:
+            table.update(ResultTable(after, options))
+            await pilot.pause()
+            return _colored_cells(table)
+
+    assert asyncio.run(drive()) == [format_money(50.0, 'CHF')]  # the new row only
+
+
+def test_panel_closed_while_updated_does_not_stop_the_others(tui: PortfolioTerminalApp, portfolio_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    resolve, running, release = resolve_deposit_account, threading.Event(), threading.Event()
+
+    def slow_resolve(portfolio: Portfolio, account: str) -> str:
+        running.set()
+        release.wait(10)
+        return resolve(portfolio, account)
+
+    async def drive(pilot: Pilot[None]) -> tuple[bool, str]:
+        await _enter(tui, pilot, 'view cash-flows --account Tagesgeld')
+        await pilot.press('f6')
+        await _settle(tui, pilot)
+        monkeypatch.setattr('pp_terminal.commands.view_cash_flows.resolve_deposit_account', slow_resolve)
+        _save_renamed(portfolio_file)  # the output is an error instead of the table then
+        while not running.is_set():
+            await pilot.pause(0.05)
+        await pilot.press('alt+1', 'f8')  # the first panel runs
+        release.set()
+        await _until(tui, pilot, lambda: 'not found' in _output_text(tui))
+        return tui.is_running, _output_text(tui)
+
+    is_running, output = _drive(tui, drive)
+
+    assert is_running
+    assert "Deposit account 'Tagesgeld' not found" in output
+
+
+def _flashed_cells(table: ResultTable) -> dict[str, str]:
+    return {str(cell): str(cell.style).partition(' on ')[2] for i in range(table.row_count) for cell in table.get_row_at(i) if ' on ' in str(cell.style)}
+
+
+@pytest.mark.usefixtures('long_flash')
+def test_total_and_footer_lines_flash_by_their_own_change() -> None:
+    options = TableOptions(show_index=False, footer_lines=1, row_key=('item',))
+    before = pd.DataFrame({'item': ['A', 'B', 'Balance'], 'amount': [100.0, 200.0, 50.0]})
+    after = pd.DataFrame({'item': ['A', 'B', 'Balance'], 'amount': [100.0, 150.0, 80.0]})
+    table = ResultTable(before, options)
+
+    async def drive() -> tuple[dict[str, str], dict[str, str]]:
+        app = _TableApp(table)
+        async with app.run_test() as pilot:
+            table.update(ResultTable(after, options))
+            await pilot.pause()
+            return _flashed_cells(table), {name: Color.parse(app.get_css_variables()[name]).rich_color.name for name in ('success', 'error')}
+
+    flashed, colors = asyncio.run(drive())
+
+    assert flashed == {format_money(150.0): colors['error'], format_money(250.0): colors['error'], format_money(80.0): colors['success']}  # B, the total, the footer line
+
+
+def test_parameters_show_the_choices_of_the_saved_file(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+    accounts = PpPortfolioBuilder().construct(portfolio_file).deposit_accounts
+    account_id = str(accounts.index[accounts['name'] == 'Tagesgeld'][0])
+
+    def parameters() -> str:
+        return _text(tui.query_one('_Panel.-active Parameters'))
+
+    async def drive(pilot: Pilot[None]) -> str:
+        await _enter(tui, pilot, f'view cash-flows --account {account_id}')
+        shown = parameters()
+        _table(tui).focus()
+        _save_renamed(portfolio_file)
+        await _until(tui, pilot, lambda: 'Festgeld' in parameters())
+        return shown
+
+    assert 'Tagesgeld' in _drive(tui, drive)
+
+
+def test_error_of_another_line_replaces_the_one_shown(tui: PortfolioTerminalApp) -> None:
+    async def drive(pilot: Pilot[None]) -> str:
+        await _enter(tui, pilot, 'view cash-flows --account first')
+        await _enter(tui, pilot, 'view cash-flows --account second')
+        return _output_text(tui)
+
+    output = _drive(tui, drive)
+
+    assert "'second' not found" in output
+    assert "'first' not found" not in output

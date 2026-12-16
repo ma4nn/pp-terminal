@@ -118,7 +118,8 @@ def print_cash_flows(
             title="Cash Flows",
             caption=f"per {by.strftime("%Y-%m-%d")}, {'incl.' if include_transfers else 'excl.'} internal transfers",
             show_index=False,
-            show_total=False  # summing across currencies would be meaningless
+            show_total=False,  # summing across currencies would be meaningless
+            row_key=('currency',)
         )
     ))
     console.print(output.text(footer()), style="dim")

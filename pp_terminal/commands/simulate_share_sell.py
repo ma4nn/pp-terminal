@@ -398,6 +398,8 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         result = result[lead + _PLAN_DISPLAY_COLUMNS + trail]
 
     title = "Share Sale Plan" if summary else "Share Sale Simulation"
+    key = [column for column in ('securityId', 'accountId', 'date') if column in result.columns]
+    result.index = pd.Index(list(result[key].itertuples(index=False, name=None)), tupleize_cols=False)  # identifies the rows also without these fields
     freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
     requested = [column.strip().lower() for column in fields.split(',')] if fields is not None else []
     if fields is not None:

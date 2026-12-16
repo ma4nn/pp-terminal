@@ -62,7 +62,7 @@ from pp_terminal.output.table_decorator import TableOptions, camel_case_to_title
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import footer
 from pp_terminal.tui.layout import MAX_PANELS, Layout
-from pp_terminal.tui.live import FileWatch, KeptView
+from pp_terminal.tui.live import FileWatch
 from pp_terminal.tui.panel_mode import PanelMode
 from pp_terminal.tui.parameters import Choices, Parameters
 from pp_terminal.tui.widgets import Fields, FieldsDialog, ResultChart, ResultTable
@@ -211,6 +211,26 @@ class _Output(VerticalScroll):
     pass
 
 
+def _update(output: Widget, widgets: list[Widget], is_in_place: bool) -> None:  # replaced if of another structure now, e.g. an error instead of the tables
+    if not is_in_place:  # the children removed before are not gone yet
+        output.mount(*widgets)
+        return
+
+    shown = list(output.children)
+    if len(shown) != len(widgets) or any(type(old) is not type(new) or old.border_title != new.border_title for old, new in zip(shown, widgets)):
+        output.remove_children()
+        output.mount(*widgets)
+        return
+
+    for old, new in zip(shown, widgets):
+        if isinstance(old, Static) and isinstance(new, Static):
+            old.update(new.content)
+        elif isinstance(old, ResultTable) and isinstance(new, ResultTable):
+            old.update(new)
+        elif isinstance(old, ResultChart) and isinstance(new, ResultChart):
+            old.update(new)
+
+
 class _Reload:  # pylint: disable=too-few-public-methods  # queued, as it must not overlap with the commands
     pass
 
@@ -234,7 +254,8 @@ class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
         self.heading = ''  # the title of its command
         self.messages: list[str] = []
         self.history: list[str] = []  # the lines left by a drill-down or by opening another command, for going back
-        self.kept_view: KeptView | None = None  # restored once the same line ran again
+        self.updates: list[Widget] = []  # collected while running, the output shown is updated in place if of the same structure
+        self.is_updating = False  # the same line runs again, e.g. after loading the file again
 
     def compose(self) -> ComposeResult:
         yield self.parameters
@@ -332,6 +353,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._load_failed_at: datetime | None = None
         self._load_messages: list[tuple[bool, str, str]] = []  # logged while loading the file again
         self._is_saving = True
+        self._is_reload_due = False
         self._last_lines: dict[str, str] = _saved_state().get(self._portfolio_key, {}).get('lines', {})
         self._choices = Choices.of(ctx.obj.portfolio)
 
@@ -405,6 +427,10 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     @property
     def _active(self) -> _Panel:
         return self.query_one('_Panel.-active', _Panel)
+
+    @property
+    def _is_editing_parameters(self) -> bool:  # not shown again meanwhile, also not while choosing the fields in a dialog
+        return self._active.parameters.has_focus_within or len(self.screen_stack) > 1
 
     def on_mount(self) -> None:
         self._panels[0].add_class('-active')
@@ -605,8 +631,9 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         if portfolio is not self._ctx.obj.portfolio:  # loaded again meanwhile
             return
 
+        is_changed = field_names.get(self._active.path) != self._choices.field_names.get(self._active.path)  # e.g. not after a save without new attributes
         self._choices.field_names.update(field_names)
-        if self._active.path in field_names and not self._active.parameters.has_focus_within:
+        if is_changed and not self._is_editing_parameters:
             self._show_parameters()
 
     @work(thread=True, group=_BACKGROUND)
@@ -776,11 +803,14 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             self._reload()
             return
 
-        panel.border_subtitle = ''
-        panel.output.loading = True
-        panel.kept_view = KeptView.of(panel.output) if panel.shown_line == panel.line else None  # e.g. reloaded, not another command
-        panel.shown_line = panel.line
-        panel.output.remove_children()
+        panel.is_updating = panel.shown_line == panel.line and bool(panel.output.children)  # e.g. loaded again, not another command
+        if panel.is_updating:
+            panel.border_subtitle = 'updating…'
+        else:
+            panel.border_subtitle = ''
+            panel.output.loading = True
+            panel.output.remove_children()
+        panel.shown_line, panel.updates = panel.line, []
         panel.messages.clear()
         if panel is self._active:
             self.query_one('#messages VerticalScroll').remove_children()
@@ -790,8 +820,10 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def _finish(self, panel: _Panel) -> None:
         panel.output.loading = False
-        if panel.kept_view is not None:
-            self.call_after_refresh(panel.kept_view.restore, panel.output)  # once its tables are filled
+        panel.border_subtitle = ''
+        if panel.is_attached:  # not closed meanwhile
+            _update(panel.output, panel.updates, panel.is_updating)
+        panel.updates = []
         self._queue.pop(0)
         if self._queue:
             self._run_next()
@@ -802,7 +834,10 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             self._list_fields()
 
     def _poll(self) -> None:
-        if self._watch.has_changed():
+        self._is_reload_due |= self._watch.has_changed()
+        # not alongside the background workers either, e.g. the validation reads files relative to the working directory that ppxml2db changes
+        if self._is_reload_due and not any(worker.group == _BACKGROUND and not worker.is_finished for worker in self.workers):
+            self._is_reload_due = False
             self._enqueue(_RELOAD)
 
     @work(thread=True)
@@ -820,22 +855,20 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.call_from_thread(self._reloaded, portfolio, error, logged)
 
     def _reloaded(self, portfolio: Portfolio | None, error: Exception | None, logged: list[tuple[bool, str, str]]) -> None:
-        self._queue.pop(0)
         if portfolio is None:
             self._load_failed_at = datetime.now()
             self.notify(f'{self._ctx.obj.file.name} could not be loaded again, the results are of before: {error}', severity='error')
         else:
             self._ctx.obj.portfolio, self._loaded_at, self._load_failed_at, self._load_messages = portfolio, datetime.now(), None, logged
             self._choices.update(portfolio)
-            if not self._active.parameters.has_focus_within:
+            if not self._is_editing_parameters:  # its choices, e.g. a security added, the other panels show theirs once activated
                 self._show_parameters()
             self._validation_summary = None  # once the panels ran
             self.query_one('#validation DataTable', DataTable).clear(columns=True)
             self._count_messages()
-            panels = self._panels
-            self._queue = [queued for queued in self._queue if queued not in panels] + list(panels)  # none waits at the front, unlike in _enqueue
-            for panel in panels:
-                panel.border_subtitle = 'queued'
+            for panel in self._panels:
+                self._enqueue(panel)  # while the reload still runs at the front, so none of them is kept there
+        self._queue.pop(0)
         self.query_one('#title', Static).update(self._title_text())
         if self._queue:
             self._run_next()
@@ -883,8 +916,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.call_from_thread(self._finish, panel)
 
     def _show_output(self, panel: _Panel, text: str, *results: Widget) -> None:
-        if panel.is_attached:  # not closed meanwhile
-            panel.output.mount(*([Static(Text.from_ansi(text))] if text.strip() else []), *results)
+        panel.updates += [*([Static(Text.from_ansi(text))] if text.strip() else []), *results]
 
     def _invoke(self, args: list[str], obj: Any) -> None:
         # would be parsed as an option of pp-terminal itself

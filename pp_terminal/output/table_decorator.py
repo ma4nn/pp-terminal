@@ -18,6 +18,7 @@
 """
 
 import re
+from collections.abc import Hashable
 from dataclasses import dataclass, field, replace
 from typing import Literal, Callable, Any
 
@@ -206,6 +207,7 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     charts: tuple[Chart, ...] = ()  # drawn by front ends that can, e.g. the tui
     bars: tuple[str, ...] = ()  # numeric columns drawn with a bar after their value, scaled to the largest one
     tree: Tree | None = None
+    row_key: tuple[str, ...] = ()  # columns that identify a row if not its index, e.g. to flash the changes when the tui shows the result again
 
 
 def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
@@ -227,12 +229,20 @@ def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
     return row
 
 
+def row_keys(df: pd.DataFrame, options: TableOptions) -> list[Hashable]:  # kept by a row when the result is made again
+    key = list(options.row_key)
+    if key and set(key) <= set(df.columns) and not df.duplicated(key).any():
+        return list(df[key].itertuples(index=False, name=None))
+    return list(df.index) if df.index.is_unique else list(range(len(df)))
+
+
 class TableDecorator(Table):
     _options: TableOptions
     _df: pd.DataFrame
 
     def __init__(self, options: TableOptions) -> None:
         self._options = options
+        self._source_parts: list[tuple[list[Hashable], pd.DataFrame]] = []  # the keys and the values of the rows added, the footer last
 
         super().__init__(show_footer=self.show_default_footer, box=box.HORIZONTALS, show_edge=False, padding=(0, 1, 0, 0), min_width=cell_len(options.title) + 2)
 
@@ -261,12 +271,19 @@ class TableDecorator(Table):
             yield Text(caption, style='table.caption')
 
     @property
+    def sources(self) -> list[tuple[Hashable, pd.Series]]:  # made only once asked for, e.g. by the tui
+        return [(key, row) for keys, df in self._source_parts for key, (_, row) in zip(keys, df.iterrows())]
+
+    @property
     def show_default_footer(self) -> bool:
         return self._options.show_total and self._options.footer_lines == 0  # multiple footer lines are not supported in rich by default
 
-    def add_df(self, df: pd.DataFrame) -> 'TableDecorator':
+    def add_df(self, df: pd.DataFrame, keys: list[Hashable] | None = None) -> 'TableDecorator':
         self._df = df
-        df = df.pipe(drop_empty_values, self._options.keep_columns)
+        keys = keys if keys is not None else row_keys(df, self._options)
+        shown = df.pipe(drop_empty_values, self._options.keep_columns)
+        keys = [key for key, is_shown in zip(keys, df.index.isin(shown.index)) if is_shown]
+        df = shown
         if df.empty:
             return self
 
@@ -299,11 +316,15 @@ class TableDecorator(Table):
 
         for label, row_data in zip(df.index, self._prepare_rows(df)):
             self.add_row(*row_data, style='dim' if label in self._options.dimmed_rows else None)
+        self._source_parts = [(keys, df)]
+        if self.show_default_footer:
+            self._source_parts.append(([('footer',)], summable_row.to_frame().T))
 
         if footer_rows is None:
             return self
 
         self._print_footer(footer_rows)
+        self._source_parts += [([('total',)], summable_row.to_frame().T), (keys[len(df):], footer_rows.iloc[-self._options.footer_lines:])]
 
         return self
 

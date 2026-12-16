@@ -29,7 +29,7 @@ from rich.console import NewLine
 from rich.text import Text
 from rich.theme import Theme
 
-from .table_decorator import TableDecorator, TableOptions, colorize, sequence_columns, tree_labels
+from .table_decorator import TableDecorator, TableOptions, colorize, row_keys, sequence_columns, tree_labels
 
 
 class OutputFormat(str, Enum):
@@ -112,12 +112,13 @@ class RichOutputStrategy(OutputStrategy):
         if df is None or df.empty:
             return [self.empty_result(), NewLine()]
 
+        keys = row_keys(df, options)  # e.g. of a hidden column
         if options.tree is not None:
             df = df.assign(**{options.tree.column: tree_labels(df, options.tree)})
         df = df.drop(columns=list(options.table_hidden_columns), errors='ignore')
         options = replace(options, show_index=options.show_index and df.index.name not in options.table_hidden_columns)
         table = TableDecorator(options)
-        table.add_df(df)
+        table.add_df(df, keys)
 
         return [NewLine(), table, NewLine()]
 

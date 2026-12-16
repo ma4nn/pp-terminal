@@ -56,39 +56,40 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         self._db = db if db is not None else Ppxml2dbWrapper(dbname=DB_NAME_IN_MEMORY)
 
     def construct(self, file: Path) -> Portfolio:
-        self._db.open(file)
-
-        securities_attrs = self._get_attributes(_ATTRIBUTE_TYPE_SECURITY)
-        account_attrs = self._get_attributes(_ATTRIBUTE_TYPE_ACCOUNT)
-        taxonomies, taxonomy_categories, taxonomy_assignments = self._parse_taxonomies()
-
         try:
-            portfolio = Portfolio(
-                accounts = self._parse_accounts(account_attrs),
-                transactions = self._parse_transactions(),
-                securities = self._parse_securities(securities_attrs),
-                prices = self._parse_prices(),
-                attributes = {
-                    'accounts': account_attrs,
-                    'securities': securities_attrs
-                },
-                taxonomies = taxonomies,
-                taxonomy_categories = taxonomy_categories,
-                taxonomy_assignments = taxonomy_assignments
-            )
-        except SchemaError as e:
-            raise InputError(f'invalid data in the Portfolio Performance xml file "{file.name}": {e}') from e
+            self._db.open(file)
 
-        base_currency = self._get_property('baseCurrency')
+            securities_attrs = self._get_attributes(_ATTRIBUTE_TYPE_SECURITY)
+            account_attrs = self._get_attributes(_ATTRIBUTE_TYPE_ACCOUNT)
+            taxonomies, taxonomy_categories, taxonomy_assignments = self._parse_taxonomies()
 
-        self._db.close()
+            try:
+                portfolio = Portfolio(
+                    accounts = self._parse_accounts(account_attrs),
+                    transactions = self._parse_transactions(),
+                    securities = self._parse_securities(securities_attrs),
+                    prices = self._parse_prices(),
+                    attributes = {
+                        'accounts': account_attrs,
+                        'securities': securities_attrs
+                    },
+                    taxonomies = taxonomies,
+                    taxonomy_categories = taxonomy_categories,
+                    taxonomy_assignments = taxonomy_assignments
+                )
+            except SchemaError as e:
+                raise InputError(f'invalid data in the Portfolio Performance xml file "{file.name}": {e}') from e
 
-        if base_currency is None:
-            raise InputError('missing baseCurrency property in the Portfolio Performance xml file "' + file.name + '"')
+            base_currency = self._get_property('baseCurrency')
 
-        portfolio.base_currency = base_currency
+            if base_currency is None:
+                raise InputError('missing baseCurrency property in the Portfolio Performance xml file "' + file.name + '"')
 
-        return portfolio
+            portfolio.base_currency = base_currency
+
+            return portfolio
+        finally:
+            self._db.close()  # also if invalid, e.g. a file reloaded while being saved
 
     def _parse_securities(self, security_attrs: dict[str, Attribute]) -> DataFrame[SecuritySchema]:
         # Build dynamic SQL with CASE statements for each attribute

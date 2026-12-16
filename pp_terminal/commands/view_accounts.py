@@ -71,12 +71,7 @@ def _prepare_df_for_display(
         elif col in df.columns:
             selected_fields.append(col)
 
-    df = df[selected_fields]
-
-    if 'accountId' in df.columns:
-        df = df.set_index('accountId')
-
-    return df
+    return df.set_index('accountId')[[field for field in selected_fields if field != 'accountId']]  # identifies the row also if not shown
 
 
 def _pad_accounts_without_entries(sums: pd.Series, accounts: pd.DataFrame, base_currency: str) -> pd.Series:
@@ -209,7 +204,7 @@ def print_accounts(  # pylint: disable=too-many-locals
             title=f"Balances on {'All ' if inactive else 'Active '}Accounts",
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
-            show_index=df.index.name == 'accountId',
+            show_index='accountId' in selected_columns_preunstack,
             table_hidden_columns=() if requested_by_user else ('accountId',),
             value_formatter=attribute_value_formatter(portfolio.account_attributes),
             non_summable_columns=percent_attribute_columns(portfolio.account_attributes),

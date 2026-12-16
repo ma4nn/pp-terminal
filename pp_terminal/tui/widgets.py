@@ -17,6 +17,8 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from collections.abc import Hashable
+from numbers import Number
 from typing import Any, ClassVar
 
 import pandas as pd
@@ -28,15 +30,20 @@ from textual.binding import Binding, BindingType
 from textual.color import Color
 from textual.content import Content
 from textual.screen import ModalScreen
+from textual.timer import Timer
 from textual.widgets import Button, DataTable, SelectionList
 from textual_plotext import PlotextPlot
 
 from pp_terminal.data.filters import drop_empty_values
 from pp_terminal.output.strategy import RichOutputStrategy
-from pp_terminal.output.table_decorator import Chart, TableOptions, camel_case_to_title, sort_tree
+from pp_terminal.output.table_decorator import Chart, TableDecorator, TableOptions, camel_case_to_title, sort_tree
 
 _CHART_COLORS = ('primary', 'accent', 'success', 'warning', 'error', 'secondary')
 _CHART_TICKS = 5
+_FLASH_SECONDS = 5.0
+
+type _Cell = tuple[Hashable, str]  # the key of the row and the header of the column
+type _Cells = dict[_Cell, tuple[str, Any]]  # the text shown and the value
 
 
 def _sort_key(column: pd.Series) -> pd.Series:
@@ -49,12 +56,30 @@ def _sort_key(column: pd.Series) -> pd.Series:
     return column.map(change)
 
 
-class ResultTable(DataTable[Text]):
+def _flash_color(before: Any, after: Any) -> str:
+    def is_number(value: Any) -> bool:
+        return isinstance(value, Number) and not isinstance(value, bool) and not pd.isna(value)
+
+    if is_number(before) and is_number(after) and before != after:
+        return 'success' if after > before else 'error'
+    return 'accent'
+
+
+def _changes(before: _Cells, after: _Cells) -> dict[_Cell, str]:  # the flash color per cell, also of a new row
+    return {cell: _flash_color(before[cell][1], value) if cell in before else 'accent'
+            for cell, (text, value) in after.items() if cell not in before or before[cell][0] != text}
+
+
+class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attributes
     def __init__(self, df: pd.DataFrame, options: TableOptions) -> None:
         super().__init__(cursor_type='row', zebra_stripes=True)
         self._df = df
         self._options = options
-        self._sorted_by = ''
+        self._sorting: tuple[str, bool] | None = None  # the header and if ascending
+        self._rows: list[Hashable] = []  # the keys in the order shown
+        self._cells: _Cells = {}
+        self._before: _Cells | None = None  # of the result before, the cells changed since flash
+        self._flash_timer: Timer | None = None
         self._is_shown = df.index.isin(df.index)  # the table leaves out the empty rows
         self.messages: list[Any] = []  # of the rows shown
         self.border_title = Content(options.title.upper())  # plain content, a str would be parsed as markup
@@ -64,32 +89,53 @@ class ResultTable(DataTable[Text]):
         self._fill()
         self.app.theme_changed_signal.subscribe(self, lambda _: self._fill())  # its marked cells take the colors of the theme
 
+    @property
+    def result(self) -> tuple[pd.DataFrame, TableOptions]:
+        return self._df, self._options
+
+    def update(self, other: 'ResultTable') -> None:  # keeps the cursor, the scroll position and the sorting
+        self._df, self._options = other.result
+        self.border_title, self.border_subtitle = other.border_title, other.border_subtitle
+        self._sort()
+        self._before = self._cells
+        self._fill()
+        self._show_message(self.cursor_row)  # e.g. the cursor stays on the first row, which highlights no row again
+        if self._flash_timer is not None:
+            self._flash_timer.stop()
+        self._flash_timer = self.set_timer(_FLASH_SECONDS, self._end_flash)
+
+    def _end_flash(self) -> None:
+        self._before = None
+        self._fill()
+
     def _fill(self) -> None:
         if self._df.empty:
+            self.clear(columns=True)
+            self._rows, self._cells = [], {}
             return
 
         # formatted like the command line output
         _, table, _ = RichOutputStrategy().result_table(self._df, self._options)
 
-        # the table drops the empty rows
-        shown = self._df.drop(columns=list(self._options.table_hidden_columns), errors='ignore').pipe(drop_empty_values, self._options.keep_columns)
-        self._is_shown = self._df.index.isin(shown.index)
-        has_messages = 'messages' in self._df.columns and self._df['messages'].notna().any()
-        body_length = self._is_shown.sum() - self._options.footer_lines  # the total and footer rows have none
-        self.messages = self._df.loc[self._is_shown, 'messages'].tolist()[:body_length] if has_messages else []
+        self._find_shown()
         markers = [Text('▌', style='message.error' if message['isError'] else 'message.warning') if isinstance(message, dict) else Text() for message in self.messages]
+        rows, cells = self._shown_cells(table)
+        changes = _changes(self._before, cells) if self._before is not None else {}
         colors = self.app.get_css_variables()
 
-        def cell(markup: str, row_style: StyleType | None, column: Column, index: int) -> Text:
+        def cell(markup: str, row_style: StyleType | None, column: Column, index: int) -> Text:  # the index after the body for the footer
             message = self.messages[index] if index < len(self.messages) else None
             is_error = message['columns'].get(str(column.header)) if isinstance(message, dict) else None
             text = Text.from_markup(markup, style=row_style or '', justify=column.justify)
-            if is_error is None:
+            color = changes.get((rows[index], str(column.header).upper())) or (None if is_error is None else 'error' if is_error else 'warning')
+            if color is None:
                 return text
             # e.g. the color of a negative value could match the background
-            background = Color.parse(colors['error' if is_error else 'warning'])
+            background = Color.parse(colors[color])
             return Text(text.plain, style=f"{row_style or ''} {background.get_contrast_text().rich_color.name} on {background.rich_color.name}", justify=column.justify)
 
+        cursor, scroll = self.cursor_coordinate, self.scroll_offset
+        cursor_row = self._rows[cursor.row] if cursor.row < len(self._rows) else None
         self.clear(columns=True)
         for column in ([Text()] if markers else []) + [Text(str(column.header), justify=column.justify) for column in table.columns]:
             self.add_column(column)
@@ -98,10 +144,33 @@ class ResultTable(DataTable[Text]):
                          *(cell(str(value), row.style, column, index) for value, column in zip(values, table.columns)))
         if table.show_footer:
             self.add_row(*([Text()] if markers else []),
-                         *(Text.from_markup(str(column.footer), style='table.footer', justify=column.justify) for column in table.columns))
+                         *(cell(str(column.footer), 'table.footer', column, len(table.rows)) for column in table.columns))
+        self._rows, self._cells = rows, cells
+        self.scroll_to(scroll.x, scroll.y, animate=False, immediate=True)
+        self.cursor_coordinate = cursor._replace(row=rows.index(cursor_row)) if cursor_row in rows else cursor  # on its row, e.g. moved by a sorting
+
+    def _find_shown(self) -> None:
+        # the table drops the empty rows
+        shown = self._df.drop(columns=list(self._options.table_hidden_columns), errors='ignore').pipe(drop_empty_values, self._options.keep_columns)
+        self._is_shown = self._df.index.isin(shown.index)
+        has_messages = 'messages' in self._df.columns and self._df['messages'].notna().any()
+        body_length = self._is_shown.sum() - self._options.footer_lines  # the total and footer rows have none
+        self.messages = self._df.loc[self._is_shown, 'messages'].tolist()[:body_length] if has_messages else []
+
+    def _shown_cells(self, table: TableDecorator) -> tuple[list[Hashable], _Cells]:  # the key of each row in the order shown, the footer last
+        names = {camel_case_to_title(str(name)).upper(): name for name in self._df.columns}
+        cells: _Cells = {}
+        for column in table.columns:
+            header, name = str(column.header).upper(), names.get(str(column.header).upper())
+            for (key, row), markup in zip(table.sources, [*column.cells, column.footer]):
+                cells[key, header] = (Text.from_markup(str(markup)).plain, row.get(name) if name is not None else None)
+        return [key for key, _ in table.sources], cells
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        message = self.messages[event.cursor_row] if event.cursor_row < len(self.messages) else None
+        self._show_message(event.cursor_row)
+
+    def _show_message(self, row: int) -> None:
+        message = self.messages[row] if row < len(self.messages) else None
         self.border_subtitle = Content.from_rich_text(Text.from_markup(RichOutputStrategy().render_messages([message['text']], message['isError'])), self.app.console) \
             if message else Content(self._options.caption)  # below its rows, instead of the caption
 
@@ -111,9 +180,15 @@ class ResultTable(DataTable[Text]):
 
     def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
         header = event.label.plain
-        ascending = self._sorted_by != header  # a second click on the same header reverses
-        self._sorted_by = header if ascending else ''
+        self._sorting = (header, self._sorting != (header, True))  # a second click on the same header reverses
+        self._sort()
+        self._fill()
 
+    def _sort(self) -> None:
+        if self._sorting is None:
+            return
+
+        header, ascending = self._sorting
         body_length = len(self._df) - self._options.footer_lines
         body = self._df.iloc[:body_length]
         column = next((column for column in body.columns if camel_case_to_title(str(column)).upper() == header), None)
@@ -122,16 +197,25 @@ class ResultTable(DataTable[Text]):
         else:
             body = body.sort_index(ascending=ascending) if column is None else body.sort_values(column, ascending=ascending, key=_sort_key)
         self._df = pd.concat([body, self._df.iloc[body_length:]])
-        self._fill()
 
 
 class ResultChart(PlotextPlot):
+
     def __init__(self, df: pd.DataFrame, options: TableOptions, chart: Chart) -> None:
         super().__init__()
         self._df = df.dropna(subset=[chart.x])
         self._options = options
         self._chart = chart
         self.border_title = Content(chart.title.upper())
+
+    @property
+    def result(self) -> tuple[pd.DataFrame, TableOptions, Chart]:
+        return self._df, self._options, self._chart
+
+    def update(self, other: 'ResultChart') -> None:
+        self._df, self._options, self._chart = other.result
+        self.border_title = other.border_title
+        self._draw()
 
     def on_mount(self) -> None:
         super().on_mount()

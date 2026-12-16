@@ -163,6 +163,7 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
     if file is None:
         raise typer.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
 
+    file = file.resolve()  # the reload of the tui changes the working directory meanwhile (in ppxml2db)
     log.debug('Using Portfolio Performance file "%s"', file)
 
     set_precision(precision)

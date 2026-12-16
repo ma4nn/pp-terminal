@@ -60,23 +60,23 @@ async def _query(server: MCPServer) -> tuple[int, int]:
     return count, sum(map(len, trades.values()))
 
 
-async def _measure(path: Path) -> None:
+def _measure(path: Path, runner: asyncio.Runner) -> None:
     print('Phase               RSS MiB Peak MiB Swap MiB  Seconds')
     started = perf_counter()
     _sample('before load', started)
     server = create_mcp_server(path, empty_config())
     _sample('after load', started)
     started = perf_counter()
-    counts = await _query(server)
+    counts = runner.run(_query(server))
     _sample('after queries', started)
     # Force a different checksum without changing the contents of the portfolio.
     with path.open('a', encoding='utf-8') as stream:
         stream.write('\n')
     started = perf_counter()
-    await _call(server, 'query_benchmarks')
+    runner.run(_call(server, 'query_benchmarks'))
     _sample('after reload', started)
     started = perf_counter()
-    if await _query(server) != counts:
+    if runner.run(_query(server)) != counts:
         raise RuntimeError('Row counts changed after reload')
     _sample('after re-query', started)
     print(f'Per pass: {counts[0]} prices, {counts[1]} securities transactions')
@@ -94,7 +94,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'example.xml'
         _write_example(path, args.extra_securities)
-        asyncio.run(_measure(path))
+        with asyncio.Runner() as runner:
+            _measure(path, runner)
 
 
 if __name__ == '__main__':

@@ -53,8 +53,9 @@ def test_memory_cleanup_only_after_successful_loads(tmp_path: Path) -> None:
         release.assert_called_once_with()
 
         xml.write_text('<client>', encoding='utf-8')
+        request = server.read_resource('portfolio://accounts')
         with pytest.raises(ResourceError, match='unable to import'):
-            asyncio.run(server.read_resource('portfolio://accounts'))
+            asyncio.run(request)
         release.assert_called_once_with()
 
         xml.write_text(source + '\n', encoding='utf-8')

@@ -6,28 +6,17 @@
 
 _pp-terminal_ reads your [Portfolio Performance](https://www.portfolio-performance.info/) file and answers questions beyond the app:
 which shares to sell to minimize taxes, how much Vorabpauschale is due or how much you can withdraw each year.
-Use it on the command line, export the results as JSON, CSV or Excel, or let an AI assistant query it as an MCP server.
+
+- **Explore** your portfolio in the interactive [terminal app](#terminal-app-tui): tabs, parameter forms, side-by-side panels
+  and drill-down, updated live whenever you save in Portfolio Performance
+- **Ask** your AI assistant via the [MCP server](#mcp-server): the numbers are calculated by _pp-terminal_, not guessed by the language model
+- **Script** it on the [command line](#command-line) and export the results as JSON, CSV or Excel
 
 It covers the nice-to-have features that won't make it into the official Portfolio Performance app, be it because of
 (country-)specific tax rules, complex Java implementation, highly individual requirements or too many edge-cases.
-
-## Use Cases
-
-Ask an AI assistant like Claude Opus, Gemini or Qwen about your (anonymized) portfolio via the [MCP server](#mcp-server),
-or run the matching commands yourself:
-- "Give me an overview of my portfolio"
-- "Show me the top 5 positions of my portfolio"
-- "What do you think about my portfolio allocation? Am I overweight anywhere?"
-- "Do I have enough cash to cover the upcoming Vorabpauschale taxes?"
-- "I need 1k EUR after tax. Which securities should I sell to minimize taxes?"
-- "How much money can I take from my portfolio using PMT simulation?"
-
-This application **supports specific tax concepts** like FIFO, [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale), [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
+This includes **specific tax concepts** like FIFO, [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale), [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
 [Grundfreibetrag](https://de.wikipedia.org/wiki/Grundfreibetrag_(Deutschland)), [Günstigerprüfung](https://de.wikipedia.org/wiki/G%C3%BCnstigerpr%C3%BCfung)
 and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(Deutschland)).
-
-For example, _pp-terminal_ lets you find out which shares to sell to receive a certain amount after taxes:
-![Share sell simulation in pp-terminal](docs/sample_share_sell.svg)
 
 > [!IMPORTANT]
 > I am not a tax consultant. All results of this application are just a non-binding indication and without guarantee.
@@ -37,57 +26,134 @@ For example, _pp-terminal_ lets you find out which shares to sell to receive a c
 
 ```bash
 pipx install pp-terminal
-pp-terminal --file depot.xml view accounts
+pp-terminal --file depot.xml
 ```
 
-See [Installing](#installing) for alternatives with uv or Docker and [Usage](#usage-) for the configuration file.
+This opens the [terminal app](#terminal-app-tui) on your Portfolio Performance file (saved as XML). To let your AI assistant
+query it, set up the [MCP server](#mcp-server). [Installing](#installing) shows alternatives with uv or Docker.
 
-## Available Commands
+## Terminal App (TUI)
 
-Code completion for commands and options is available.  
-You can choose between different output formats like JSON, CSV or Excel with the `--output` option.
-
-In addition to the standard set, you can easily [create your own commands](#user-content-create-your-own-command-️) 
-and share them with the community.
-
-By default, `pp-terminal --help` provides the following commands:
-
-### Terminal User Interface (TUI)
-
-Started without a command, _pp-terminal_ opens an interactive terminal user interface:
+Started without a command, _pp-terminal_ opens its keyboard-driven terminal app:
 ```
 pp-terminal --file depot.xml
 ```
-- **Navigate:** choose a tab by its mnemonic (`ACCT`, `SEC`, `VAP`, `PMT`, …) or type it, or any command line like `SEC --in-stock`, into the GO field
-- **Play with parameters:** change a value above the result and the command runs again; empty fields show the defaults in use, including your configuration. The values you enter or type are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
-- **Compare in panels:** split off new panels with the current command beside or below the active one, up to eight.
-- **Drill down:** press Enter on a row, e.g. a security leads to its share sale plan, a row of that plan to its FIFO lots, a withdrawal plan to its outlook and an outlook row to its course over the years, charted for the net withdrawal and the capital.
-- **Notes:** hints, warnings and the results of your [validation rules](#validate-data) are listed at the bottom. In the tables, a ▌ marks a row with a violation and the checked value, e.g. the cost basis, is highlighted (if its column and `Messages` are shown).
+Set `file` in your [configuration file](#configuration-file) and a plain `pp-terminal` is enough.
 
-### MCP Server
+Keep it open next to Portfolio Performance: whenever you save there, the file is loaded again and the changed values flash,
+so you see right away how a booking affects your taxes or withdrawal plan. Compare scenarios in side-by-side panels, tweak
+the parameters of a simulation and drill down from a security to its share sale plan and on to its FIFO lots.
+The results of your [validation rules](#validate-data) are always in view.
 
-The application can be used to access Portfolio Performance data using an [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro).  
-This has several advantages over directly working on the XML file, e.g.
-- Safely access sensitive financial data by e.g. anonymization and only exposing relevant portfolio information
-- Significantly reduce context length and token usage
+Each tab runs one of the [commands](#commands), and the GO field takes any command line, e.g. `SELL --target-net 5000`.
+`F1` lists all keys. The panels and values you enter are remembered per portfolio file (in `~/.local/state/pp-terminal/tui.json`).
 
-The MCP server can be started with the following command:
+## MCP Server
+
+The [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro) lets AI assistants like Claude, Gemini or a
+local model query your portfolio:
+- "Give me an overview of my portfolio"
+- "Show me the top 5 positions of my portfolio"
+- "What do you think about my portfolio allocation? Am I overweight anywhere?"
+- "Do I have enough cash to cover the upcoming Vorabpauschale taxes?"
+- "I need 1k EUR after tax. Which securities should I sell to minimize taxes?"
+- "How much have I deposited in total so far?"
+
+This has several advantages over handing the XML file to the assistant:
+- **Reliable numbers:** FIFO lots, taxes and balances are calculated by _pp-terminal_, the model only picks the tool and explains the result
+- **Less exposure:** the assistant only sees the results of its queries instead of the whole file, optionally [anonymized](#export)
+- **Fewer tokens:** compact results instead of a large XML file significantly reduce context length and token usage
+- **Up-to-date:** changes saved in Portfolio Performance are picked up with the next query, no restart needed
+
+### Setup
+
+The server communicates via stdio, so your AI client starts it itself. For [Claude Code](https://code.claude.com/):
+```bash
+claude mcp add --scope user pp-terminal -- pp-terminal --file /path/to/depot.xml mcp
 ```
-pp-terminal mcp
+
+Claude Desktop (_Settings → Developer → Edit Config_) and most other clients, e.g. Gemini CLI or LM Studio, take an
+`mcpServers` entry:
+```json
+{
+  "mcpServers": {
+    "pp-terminal": {
+      "command": "/absolute/path/to/pp-terminal",
+      "args": ["--file", "/path/to/depot.xml", "mcp"]
+    }
+  }
+}
 ```
+Desktop apps usually don't see the `PATH` of your shell, `which pp-terminal` tells the absolute path. With uv, use
+`"command": "uvx"` and put `"pp-terminal"` first in the `args`; for Docker, see [Installing](#docker).
+
+The server reads your [configuration file](#configuration-file) as usual, e.g. for the tax rate. To try the tools without
+an AI client, use the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
+`npx @modelcontextprotocol/inspector -- pp-terminal --file depot.xml mcp`.
+
+> [!CAUTION]
+> Unless you run a local model, the results of the tools are sent to your AI provider. Add `--anonymize` before `mcp` to
+> replace names and notes and to alter amounts and dates (ISINs and WKNs are kept, so the assistant still recognizes the
+> securities). The results then no longer match your real portfolio, and changes to the file need a restart of the server.
+
+### Tools
+
+| Tool                         | Answers                                                                                               |
+|------------------------------|-------------------------------------------------------------------------------------------------------|
+| `query_securities`           | Securities with shares, latest price, cost basis, Vorabpauschale, validation messages and taxonomies  |
+| `query_accounts`             | Deposit and securities accounts with their balances                                                   |
+| `query_cash_flows`           | Cumulative deposits, withdrawals and net contributions per currency                                   |
+| `query_fifo_lots`            | FIFO purchase lots with the tax due on their sale                                                     |
+| `simulate_vap`               | Vorabpauschale per security for a year and whether the deposit account covers it                      |
+| `simulate_sell_all`          | Taxes and net proceeds if everything were sold                                                        |
+| `simulate_sell_shares`       | Taxes and net proceeds of selling a number of shares of one security                                  |
+| `simulate_sell_target_net`   | Which shares to sell for a net amount with the least tax, optionally keeping the asset allocation     |
+| `simulate_sell_target_gross` | Which shares to sell for a gross amount with the least tax, optionally keeping the asset allocation   |
+
+The resources `portfolio://accounts`, `portfolio://securities` and `portfolio://taxonomies` list the entities with their
+attributes. Assistants with shell access like Claude Code can additionally run any [command](#command-line) with
+`--output json`, e.g. the withdrawal plan `simulate pmt`.
+
+## Command Line
+
+Every tab of the terminal app is a command as well, ready for scripts, cron jobs or piping into other tools:
+```bash
+pp-terminal --file depot.xml view securities --in-stock
+pp-terminal --file depot.xml --output csv simulate share-sell --target-net 5000 > plan.csv
+```
+
+For example, find out which shares to sell to receive a certain amount after taxes:
+![Share sell simulation in pp-terminal](docs/sample_share_sell.svg)
+
+`--output` chooses between `table` (default), `csv`, `json` and `excel` (written as `output_<id>.xlsx` into the current
+directory). `pp-terminal --help` lists all commands and options, `--install-completion` adds code completion to your shell.
+
+## Commands
+
+| Tab    | Command                | Description                                                                                         |
+|--------|------------------------|-----------------------------------------------------------------------------------------------------|
+| `ACCT` | `view accounts`        | Balances per deposit and securities account                                                         |
+| `SEC`  | `view securities`      | Detailed information about the securities                                                           |
+| `CASH` | `view cash-flows`      | Cumulative deposits, withdrawals and net contributions per currency                                 |
+| `TXO`  | `view taxonomies`      | Allocation per taxonomy category compared with its target allocation                                |
+| `VAP`  | `simulate vap`         | Expected German preliminary tax ("Vorabpauschale") per security and account                         |
+| `INT`  | `simulate interest`    | Interest you should have earned per account compared with the actual one                            |
+| `SELL` | `simulate share-sell`  | Gains, taxes and net proceeds of a future sale (FIFO), e.g. what to sell for a net amount           |
+| `PMT`  | `simulate pmt`         | This year's net (after German tax) withdrawal so the portfolio lasts exactly N years (annuity, recomputed yearly) |
+| `OUTL` | `simulate pmt-outlook` | How that withdrawal holds up over random market paths: the range to expect and how often it falls short of your need |
+| `NEWS` | `news`                 | Latest stock market news of RSS and Atom feeds                                                      |
+|        | `validate`             | Run all validation checks on the portfolio data (in the notes of the terminal app)                  |
+|        | `export`               | Save the Portfolio Performance XML file to a different location, optionally anonymized              |
+|        | `init`                 | Print the annotated configuration reference                                                         |
+|        | `mcp`                  | Start the [MCP server](#mcp-server)                                                                 |
+
+In addition, you can easily [create your own commands](#user-content-create-your-own-command-️) and share them with the community.
 
 ### Inspect Portfolio
 
-| Command            | Description                                                                            |
-|--------------------|----------------------------------------------------------------------------------------|
-| `view accounts`    | Get detailed information about the balances per deposit and/or securities account      |
-| `view cash-flows`  | Get the cumulative deposits, withdrawals and net contributions per currency            |
-| `view securities`  | Get detailed information about the securities                                          |
-| `view taxonomies`  | Get the allocation per taxonomy category compared with its target allocation           |
-
-The displayed columns are configurable via `[commands.view.accounts]` / `[commands.view.securities]` in the
-[configuration file](#configuration-file) — run `pp-terminal init` for the field reference, and call a command with
-`--fields=xx` to list all available fields.
+The displayed columns of `view accounts` and `view securities` are configurable via `[commands.view.accounts]` /
+`[commands.view.securities]` in the [configuration file](#configuration-file) — run `pp-terminal init` for the field
+reference, and call a command with `--fields=xx` to list all available fields (`F4` in the terminal app).
 
 A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
 counted in trading days (Monday to Friday, without public holidays) before the reporting date:
@@ -95,14 +161,6 @@ green for the last trading day, yellow for the last week and red for older price
 price date is given instead (`salePriceDate`, or `latestPriceDate` if requested via `--fields`).
 
 ### Simulate Scenarios
-
-| Command               | Description                                                                                        |
-|-----------------------|----------------------------------------------------------------------------------------------------|
-| `simulate interest`   | Calculate how much interest you should have earned per account and compare with actual values      |
-| `simulate pmt`        | Calculate this year's net (after German tax) withdrawal so the portfolio lasts exactly N years at an assumed real return (amortization / annuity, recompute yearly) |
-| `simulate pmt-outlook`| Simulate how that yearly recomputed withdrawal holds up over random market paths: the range of net withdrawals to expect and how often they fall short of your need |
-| `simulate share-sell` | Calculate gains and taxes if a security would be sold in future (based on FIFO capital gains): one row per security, `--lots` lists every FIFO lot |
-| `simulate vap`        | Run a simulation for the expected German preliminary tax ("Vorabpauschale") on the portfolio       |
 
 Tax parameters (`[tax]`) and per-command assumptions (`[commands.simulate.*]`) live in the
 [configuration file](#configuration-file); run `pp-terminal init` for the fully annotated reference (CLI options take precedence).
@@ -128,10 +186,6 @@ All bookings of a security on one day count as one payout, so the same payout bo
 
 ### Market News
 
-| Command | Description                                                                 |
-|---------|-----------------------------------------------------------------------------|
-| `news`  | Show the latest stock market news of RSS and Atom feeds, newest first (tab `NEWS` in the TUI) |
-
 By default the [onvista news feed](https://www.onvista.de/news/feed/rss.xml) is read. Pass `--feed <url>` (repeatable) or
 configure your own feeds:
 ```toml
@@ -141,11 +195,8 @@ feeds = ["https://www.onvista.de/news/feed/rss.xml"]
 
 ### Validate Data
 
-| Command    | Description                                      |
-|------------|--------------------------------------------------|
-| `validate` | Run all validation checks on the portfolio data  |
-
-Use the repeatable `--rule` option to run only specific rule types:
+The terminal app runs the validation in the background and lists the results in its notes. On the command line, use the
+repeatable `--rule` option to run only specific rule types:
 ```bash
 pp-terminal --file depot.xml validate --rule price-staleness --rule balance-limit
 ```
@@ -174,29 +225,25 @@ into the given calendar months — useful for seasonal checks like VAP liquidity
 
 ### Export
 
-| Command  | Description                                                                 |
-|----------|-----------------------------------------------------------------------------|
-| `export` | Save the Portfolio Performance XML file to a different location             |
-
 Use the `--anonymize` flag to export an anonymized version:
 ```bash
 pp-terminal --file depot.xml --anonymize export anonymized.xml
 ```
 
-Per-attribute anonymization is configured under `[anonymize.attributes."<uuid>"]` — a `provider` from
-[Faker](https://faker.readthedocs.io/en/master/providers.html) plus optional `args`; the section's presence alone enables
-anonymization. Run `pp-terminal init` for the format.
+The flag works with every command, the terminal app and the MCP server as well. Per-attribute anonymization is configured
+under `[anonymize.attributes."<uuid>"]` — a `provider` from [Faker](https://faker.readthedocs.io/en/master/providers.html)
+plus optional `args`; the section's presence alone enables anonymization. Run `pp-terminal init` for the format.
 
 > [!TIP]
 > Using MoneyMoney for managing your finances? Check out my extension to [export interactive Sankey Charts](https://github.com/ma4nn/moneymoney-sankey).
 
-## Requirements
+## Installing
+
+### Requirements
 
 - [pipx](https://pipx.pypa.io/latest/#install-pipx) or [uv](https://docs.astral.sh/uv/getting-started/installation/) to install the application (without having to worry about different Python runtimes)
 - Portfolio Performance version >= 0.70.3
 - Portfolio Performance file must be available as XML (with or without ID attributes)
-
-## Installing
 
 ### pipx (recommended)
 
@@ -215,7 +262,7 @@ pipx upgrade pp-terminal
 Alternatively, run it without installing via uv:
 
 ```
-uvx pp-terminal --file=depot.xml view accounts
+uvx pp-terminal --file=depot.xml
 ```
 
 ### Docker
@@ -242,23 +289,20 @@ To use it as an [MCP server](#mcp-server), let your MCP client run
 
 The container does not see your configuration file (e.g. anonymization settings): place it next to the XML file and add `--config=config.toml`.
 
-## Usage 💡
+## Configuration 💡
 
 ### Portfolio Performance XML File
 > [!TIP]
-> The application **does not modify** the original Portfolio Performance file and works completely offline.
+> The application **does not modify** the original Portfolio Performance file and works offline (except for the news feeds).
 
-All commands require the Portfolio Performance XML file as input.    
-You can either pass it with the `--file` option
-```
-pp-terminal --file=depot.xml view accounts
-```
-or use a configuration file (see below).
+All commands require the Portfolio Performance XML file as input: pass it with the `--file` option or set `file` in the
+configuration file (see below). To start faster next time, a cache file `.<name>.<checksum>.pp-terminal.db` is written next
+to it, `--no-cache` turns this off.
 
 To view all available arguments you can always use the `--help` option.
 
 ### Configuration File
-To persist the CLI options you can pass a configuration file in [TOML format](https://toml.io/en/) with `pp-terminal --config=config.toml --help`.  
+To persist the CLI options you can pass a configuration file in [TOML format](https://toml.io/en/) with `pp-terminal --config=config.toml`.
 
 If no `--config` is given, the tool automatically loads `$XDG_CONFIG_HOME/pp-terminal/config.toml` (defaulting to `~/.config/pp-terminal/config.toml`) when that file exists.
 
@@ -319,7 +363,7 @@ e.g. a good starting point is [view_accounts.py](https://github.com/ma4nn/pp-ter
 
 The commands must be grouped by action, e.g. `view accounts` or `simulate share-sell`.
 
-Every command is available in the [TUI](#terminal-user-interface-tui) as well, without any extra code. How it appears there
+Every command is available in the [terminal app](#terminal-app-tui) as well, without any extra code. How it appears there
 is up to the command, declared with `command_metadata` (all arguments optional):
 
 ```python
@@ -335,9 +379,9 @@ into the GO field), and `available_fields` lists the choices of a `--fields` opt
 when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id` and the source command line) and
 returns the arguments to run with, a `Link` to open in the browser instead (e.g. of a news article), or `None` if the row is
 none of its business.
-To have the TUI draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
+To have the terminal app draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
 in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
-A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the TUI;
+A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the terminal app;
 `bars=('allocation',)` draws a bar after each value of the columns given, scaled to the largest one, and
 `tree=Tree('category', 'depth')` draws the branches of a tree in a column for rows in tree order.
 
@@ -364,9 +408,9 @@ rejected and TOML-native types (dates, datetimes) are parsed automatically. Rede
 another plugin already provides — or mounting inside one — is rejected. Entry point names have at most two segments (`<command>`
 or `<group>.<command>`).
 
-The app uses [Typer](https://typer.tiangolo.com/) for composing the commands and [Rich](https://github.com/Textualize/rich)
-for nice console outputs. The Portfolio Performance XML file is read with [ppxml2db](https://github.com/pfalcon/ppxml2db) 
-and efficiently held in [pandas dataframes](https://pandas.pydata.org/).
+The app uses [Typer](https://typer.tiangolo.com/) for composing the commands, [Textual](https://textual.textualize.io/) for the
+terminal app and [Rich](https://github.com/Textualize/rich) for nice console outputs. The Portfolio Performance XML file is read
+with [ppxml2db](https://github.com/pfalcon/ppxml2db) and efficiently held in [pandas dataframes](https://pandas.pydata.org/).
 
 If your command makes sense for a broader audience, I'm happy to accept a [pull request](#propose-changes).
 

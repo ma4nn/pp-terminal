@@ -138,13 +138,15 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         def cell(markup: str, row_style: StyleType | None, column: Column, index: int) -> Text:  # the index after the body for the footer
             message = self.messages[index] if index < len(self.messages) else None
             is_error = message['columns'].get(str(column.header)) if isinstance(message, dict) else None
-            text = Text.from_markup(markup, style=row_style or '', justify=column.justify, overflow='ellipsis')
-            color = changes.get((rows[index], str(column.header).upper())) or (None if is_error is None else 'error' if is_error else 'warning')
-            if color is None:
-                return text
-            # e.g. the color of a negative value could match the background
-            background = Color.parse(colors[color])
-            return Text(text.plain, style=f"{row_style or ''} {background.get_contrast_text().rich_color.name} on {background.rich_color.name}", justify=column.justify)
+            flash = changes.get((rows[index], str(column.header).upper()))
+            if flash is not None:
+                # e.g. the color of a negative value could match the background
+                background = Color.parse(colors[flash])
+                plain = Text.from_markup(markup).plain
+                return Text(plain, style=f"{row_style or ''} {background.get_contrast_text().rich_color.name} on {background.rich_color.name}", justify=column.justify)
+            # tinted only, to tell it from a flashing cell
+            tint = '' if is_error is None else f" on {Color.parse(colors['error-muted' if is_error else 'warning-muted']).rich_color.name}"
+            return Text.from_markup(markup, style=f"{row_style or ''}{tint}", justify=column.justify, overflow='ellipsis')
 
         cursor, scroll = self.cursor_coordinate, self.scroll_offset
         cursor_row = self._rows[cursor.row] if cursor.row < len(self._rows) else None

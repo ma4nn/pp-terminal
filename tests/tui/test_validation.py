@@ -160,7 +160,7 @@ def test_messages_of_a_row_are_shown_once_it_is_highlighted() -> None:
 
     assert '▌' in markers
     assert sorted(colored) == sorted([format_money(2000.0, 'GBP'), format_money(500.0, 'EUR'), format_money(593.87, 'EUR')])  # the balances over the limit, each in the column of its currency
-    assert backgrounds == {Color.parse(tui.get_css_variables()['error']).rich_color.name}
+    assert backgrounds == {Color.parse(tui.get_css_variables()['error-muted']).rich_color.name}
     assert 'ERR' in detail and 'exceeds limit' in detail  # in the border of its table
     assert 'ERR' not in total_detail
 
@@ -187,7 +187,7 @@ def test_only_the_checked_value_is_colored() -> None:
     colored, cost_bases, backgrounds = _inspect(tui, look, 'SEC --in-stock --fields Name,CostBasis,Messages')
 
     assert colored == cost_bases
-    assert backgrounds == {Color.parse(tui.get_css_variables()['warning']).rich_color.name}
+    assert backgrounds == {Color.parse(tui.get_css_variables()['warning-muted']).rich_color.name}
 
 
 def test_vap_of_a_security_with_deviating_paid_tax_is_colored(tmp_path: Path) -> None:

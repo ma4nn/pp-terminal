@@ -371,6 +371,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._last_lines: dict[str, str] = _saved_portfolio_state(self._portfolio_key).get('lines', {})
         self._choices = Choices.of(ctx.obj.portfolio)
 
+        for theme in [name for name in self.available_themes if name.startswith('ansi-')]:  # their colors cannot be blended, e.g. to tint a cell
+            self.unregister_theme(theme)
         cursor, gray, light_gray = '#0050c8', '#555555', '#777777'
         self.register_theme(Theme(name=_DEFAULT_THEME, primary='#fb8b1e', accent='#00d7ff', error=RED, warning='#ffd700', success='green', foreground='#ffffff',
                                   background='#000000', surface='#000000', panel='#1c1c1c', dark=True, variables={
@@ -389,8 +391,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def _title_text(self) -> str:
         obj = self._ctx.obj
-        live = f'LOAD FAILED {self._load_failed_at:%H:%M}' if self._load_failed_at else f'LIVE {self._loaded_at:%H:%M}'
-        return f'PP-TERMINAL {__version__} │ {obj.source_file.name} │ {obj.portfolio.base_currency} │ {self._loaded_at:%Y-%m-%d} │ {live}'
+        loaded = f'LOAD FAILED {self._load_failed_at:%Y-%m-%d %H:%M}' if self._load_failed_at else f'LOADED {self._loaded_at:%Y-%m-%d %H:%M}'
+        return f'PP-TERMINAL {__version__} │ {obj.source_file.name} │ {obj.portfolio.base_currency} │ {loaded}'
 
     def compose(self) -> ComposeResult:
         yield Static(self._title_text(), id='title')
@@ -694,7 +696,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def _cell_theme(self) -> RichTheme:
         # the styles of the command line output, in the colors of the theme
-        primary, negative, positive = (self.get_css_variables()[name].removeprefix('ansi_') for name in ('primary', 'error', 'success'))
+        primary, negative, positive = (self.get_css_variables()[name] for name in ('primary', 'error', 'success'))
         header = f'bold {primary}'
         return RichTheme({**THEME.styles, 'table.header': header, 'table.footer': header, 'negative': negative, 'positive': positive})
 

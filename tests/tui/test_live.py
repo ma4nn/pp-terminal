@@ -103,7 +103,7 @@ def test_saved_file_is_shown_in_all_panels_with_their_lines(tui: PortfolioTermin
 
     assert lines == ['view accounts --inactive', 'view accounts --inactive']
     assert all('Tagesgeld' not in output for output in outputs)
-    assert '│ LIVE ' in title
+    assert '│ LOADED ' in title
 
 
 def test_invalid_save_keeps_the_results_until_saved_again(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
@@ -121,7 +121,7 @@ def test_invalid_save_keeps_the_results_until_saved_again(tui: PortfolioTerminal
     failed, title, output = _drive(tui, drive)
 
     assert 'Tagesgeld' in failed
-    assert 'LOAD FAILED' not in title and '│ LIVE ' in title
+    assert 'LOAD FAILED' not in title and '│ LOADED ' in title
     assert 'Festgeld' in output
 
 

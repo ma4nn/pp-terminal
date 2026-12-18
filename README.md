@@ -326,15 +326,8 @@ To disable all colors in the console output for better readability, you can set 
 
 ### Propose Changes
 
-To contribute improvements to _pp-terminal_ just follow these steps:
-
-1. Fork and clone this repository
-2. Run `make`
-3. Verify build with `uv run pp-terminal --version`
-4. Create a new branch based on `master`: `git checkout master && git pull && git checkout -b your-patch`
-5. Implement your changes in this new branch
-6. Run `make` to verify everything is fine
-7. Submit a [Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests)
+Bug fixes are always welcome. For a new feature please open an [issue](https://github.com/ma4nn/pp-terminal/issues) first,
+and send one feature per pull request. The details and the development setup are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Create Your Own Command ⚒️
 

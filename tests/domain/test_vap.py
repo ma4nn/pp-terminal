@@ -30,7 +30,6 @@ from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
 from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
-from pp_terminal.data.tax import fund_exempt_rates
 from tests.conftest import TAX_RATE
 
 
@@ -49,6 +48,11 @@ def provide_sample_prices() -> pd.DataFrame:
         [datetime(2018, 1, 10), '1234567890', 246.66],
     ], columns=['date', 'securityId', 'price'])
             .set_index(['date', 'securityId']))
+
+
+def _exempt_rates(portfolio: Portfolio, exempt_rate: Percent) -> pd.Series:
+    """Every security of the portfolio as a fund with the given exempt rate."""
+    return pd.Series(exempt_rate, index=portfolio.securities.index)
 
 
 def test_calculate_empty_if_no_security_prices(sample_accounts: pd.DataFrame, sample_transactions: pd.DataFrame, sample_securities: pd.DataFrame, sample_prices: pd.DataFrame) -> None:
@@ -98,7 +102,7 @@ def _vap_2024(portfolio: Portfolio) -> DataFrame[VapResultSchema]:
         PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
         base_rate_percent=2.29,
         tax_rate_percent=TAX_RATE,
-        exempt_rates=fund_exempt_rates(portfolio, 30.0))
+        exempt_rates=_exempt_rates(portfolio, 30.0))
 
 
 def test_buy_on_january_first_is_not_double_counted(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
@@ -175,7 +179,7 @@ def test_single_security_buy_only(   # pylint: disable=too-many-arguments,too-ma
         snapshot_end,
         base_rate_percent=base_rate_percent,
         tax_rate_percent=tax_rate_percent,
-        exempt_rates=fund_exempt_rates(snapshot_end.portfolio, 30.0))
+        exempt_rates=_exempt_rates(snapshot_end.portfolio, 30.0))
 
     if expected_tax_value == 0:
         assert result.empty
@@ -267,7 +271,7 @@ def test_full_exempt_rate(request: TopRequest) -> None:
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2021, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2021, 12, 31))
 
-    result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rates=fund_exempt_rates(portfolio, 100.0))
+    result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rates=_exempt_rates(portfolio, 100.0))
 
     assert result.empty
 

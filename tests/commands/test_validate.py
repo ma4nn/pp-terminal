@@ -37,6 +37,7 @@ from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.main import app
 from pp_terminal.validation.engine import validate_accounts
+from tests.conftest import KOMMER_FUND_TOML
 
 _AMAZON_SECURITY_ID = '3cfa101b-0558-4ec4-a9e5-baab4eeddb2a'  # US0231351067 in kommer.ids.xml
 _EUROPE_ETF_SECURITY_ID = 'c770a389-0a84-442c-ad85-2a58c3066924'  # IE00B1YZSC51 in kommer.ids.xml
@@ -123,7 +124,7 @@ def _write_paid_tax_config(tmp_path: Path, security_id: str, severity: str = 'er
 
     config_file = tmp_path / 'config.toml'
     config_file.write_text(
-        f'[tax]\nfiles = ["{csv_file}"]\n\n'
+        f'[tax]\nfiles = ["{csv_file}"]\n{KOMMER_FUND_TOML}'
         '[commands.validate.securities]\n'
         f'rules = [{{type = "paid-tax-validation", severity = "{severity}", tolerance = 0.001, applies-to = ["{security_id}"]}}]\n',
         encoding='utf-8'
@@ -343,6 +344,9 @@ def test_cli_paid_tax_validation_mismatch_with_warning_severity(request: TopRequ
     assert 'unexpected/missing paid tax values' in caplog.text
 
 
+_FUND_TAX = {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Aktienfonds': 0.0}}
+
+
 def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int | None = None) -> tuple[Portfolio, int]:
     """Create a portfolio holding fund shares with a price gain in the relevant VAP year."""
     now = datetime.now()
@@ -372,7 +376,12 @@ def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int |
         [datetime(vap_year, 12, 30), 'sec-1', 120.0],
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
 
-    return Portfolio(accounts=accounts, transactions=transactions, securities=securities, prices=prices), vap_year
+    categories = pd.DataFrame([['Fondsart', 'Aktienfonds', None]], columns=['taxonomyName', 'name', 'parent'], index=['equity'])
+    assignments = pd.DataFrame([['Fondsart', 'sec-1', 'security', 'Aktienfonds', 'equity']],
+                               columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId'])
+
+    return Portfolio(accounts=accounts, transactions=transactions, securities=securities, prices=prices,
+                     taxonomy_categories=categories, taxonomy_assignments=assignments), vap_year
 
 
 def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
@@ -380,7 +389,7 @@ def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
     caplog.set_level(logging.ERROR)
     portfolio, vap_year = _provide_portfolio_with_vap_liability(deposit_amount=1.0)
 
-    ctx = _make_ctx(portfolio, {'commands': {'validate': {'accounts': {'rules': [
+    ctx = _make_ctx(portfolio, {'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [
         {'type': 'vap-liquidity'}
     ]}}}})
 
@@ -394,7 +403,7 @@ def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
 
 def test_vap_liquidity_checks_the_vap_charged_around_the_reporting_date() -> None:
     portfolio, _ = _provide_portfolio_with_vap_liability(deposit_amount=1.0, vap_year=2023)
-    config = load_config({'commands': {'validate': {'accounts': {'rules': [{'type': 'vap-liquidity', 'valid-months': [12, 1]}]}}}})
+    config = load_config({'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [{'type': 'vap-liquidity', 'valid-months': [12, 1]}]}}}})
 
     results = validate_accounts(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 1, 10)), config)
 
@@ -405,7 +414,7 @@ def test_vap_liquidity_sufficient_balance() -> None:
     """Test that a deposit account balance covering the VAP liability passes."""
     portfolio, _ = _provide_portfolio_with_vap_liability(deposit_amount=10000.0)
 
-    ctx = _make_ctx(portfolio, {'commands': {'validate': {'accounts': {'rules': [
+    ctx = _make_ctx(portfolio, {'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [
         {'type': 'vap-liquidity'}
     ]}}}})
 

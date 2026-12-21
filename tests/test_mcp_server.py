@@ -26,13 +26,14 @@ from mcp_types import CallToolResult
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.mcp_server import create_mcp_server
-from pp_terminal.utils.config import empty_config
+from pp_terminal.utils.config import empty_config, load_config
+from tests.conftest import KOMMER_FUND_TAX
 
 
 @pytest.fixture(name='mcp')
 def provide_mcp_server(request: TopRequest) -> MCPServer:
     xml_file = Path(request.path.parent / 'fixtures' / 'kommer.ids.xml')
-    return create_mcp_server(xml_file, empty_config())
+    return create_mcp_server(xml_file, load_config({'tax': KOMMER_FUND_TAX}))
 
 
 def _call(mcp: MCPServer, tool: str, arguments: dict[str, Any] | None = None) -> Any:

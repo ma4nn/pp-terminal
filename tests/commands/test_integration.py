@@ -67,13 +67,13 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
     def _total_vap(*extra: str) -> float:
         result = runner.invoke(app, [
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
+            '--config', str(fixtures_dir / 'kommer_funds.toml'),
             '--output', 'csv',
             '--no-cache',
             'simulate', 'vap',
             '--year', '2024',
             '--base-rate', '2.29',
             '--tax-rate', '26.375',
-            '--exempt-rate', '0',
             *extra,
         ])
         assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -937,8 +937,8 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
     result = CliRunner().invoke(app, [
-        '--file', str(xml_file), '--no-cache', '--output', 'excel',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        '--file', str(xml_file), '--config', str(xml_file.parent / 'kommer_funds.toml'), '--no-cache', '--output', 'excel',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

@@ -36,7 +36,7 @@ from pp_terminal.domain.sell_strategy import (
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import footer, format_percent, format_money
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_percent, format_money
 from pp_terminal.utils.options import tax_rate_callback
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.output.strategy import OutputStrategy, Console
@@ -200,7 +200,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     if missing_prices:
         raise InputError(f"No price data for: {', '.join(missing_prices)}")
 
-    exempt_rates = fund_exempt_rates(portfolio, Percent(config.tax.exemption_rate), config.tax.fund_taxonomy, config.tax.exemption_rates)
+    exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     result = enrich_fifo_lots_per_security(all_transactions, {
         sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, Percent(exempt_rates.get(sec_id, 0.0)), tax_csv_data)
         for sec_id in security_ids
@@ -428,6 +428,8 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
 
     if loss_offset_hint:
         console.print(output.hint(loss_offset_hint))
+    if config.tax.fund_taxonomy is None:
+        console.print(output.hint(FUND_TAXONOMY_HINT))
     console.print(output.warning('Multi-currency totals are not meaningful.'))
     console.print(output.text(footer()), style="dim")
 

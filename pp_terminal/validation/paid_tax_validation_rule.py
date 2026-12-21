@@ -58,7 +58,7 @@ class PaidTaxValidationRule(ValidationRule):
             'shares_by_year': {year: PortfolioSnapshot(portfolio, datetime(year, 12, 31)).shares.groupby(level='securityId').sum()
                                for year in range(_START_YEAR, snapshot.date.year)},
             'tax_csv_data': tax_csv_data,
-            'funds': fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates).index,
+            'funds': fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates).index,
         }
 
     @staticmethod

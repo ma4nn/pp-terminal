@@ -53,7 +53,7 @@ class VapLiquidityRule(ValidationRule):
             portfolio,
             vap_year,
             config.tax.rate,
-            fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates)
+            fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
         )
 
         if vap_totals is None:

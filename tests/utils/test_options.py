@@ -24,7 +24,7 @@ import pytest
 import typer
 
 from pp_terminal.utils.config import load_config
-from pp_terminal.utils.options import allowance_callback, exempt_rate_callback, tax_rate_callback
+from pp_terminal.utils.options import allowance_callback, tax_rate_callback
 
 _PARAM = cast(typer.CallbackParam, None)
 
@@ -58,36 +58,10 @@ def test_should_prompt_for_tax_rate_when_tax_section_lacks_rate(monkeypatch: pyt
 
     assert tax_rate_callback(_make_ctx({'tax': {'allowance': 2000.0}}), _PARAM, None) == pytest.approx(19.5)
 
-def test_should_return_cli_exempt_rate_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fail_prompt(monkeypatch)
-
-    assert exempt_rate_callback(_make_ctx({'tax': {'exemption-rate': 30.0}}), _PARAM, 15.0) == pytest.approx(15.0)
-
-def test_should_fall_back_to_configured_exempt_rate(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fail_prompt(monkeypatch)
-
-    assert exempt_rate_callback(_make_ctx({'tax': {'exemption-rate': 30.0}}), _PARAM, None) == pytest.approx(30.0)
-
 def test_should_return_default_tax_rate_instead_of_prompting_while_only_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
     _fail_prompt(monkeypatch)
 
     assert tax_rate_callback(_make_ctx({}, resilient_parsing=True), _PARAM, None) == pytest.approx(26.375)
-
-def test_should_return_default_exempt_rate_instead_of_prompting_while_only_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fail_prompt(monkeypatch)
-
-    assert exempt_rate_callback(_make_ctx({}, resilient_parsing=True), _PARAM, None) == pytest.approx(30.0)
-
-def test_should_not_prompt_for_exempt_rate_with_a_fund_taxonomy(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fail_prompt(monkeypatch)
-    tax = {'fund-taxonomy': 'Wertpapierart', 'exemption-rates': {'Exchange Traded Fund (ETF)': 30.0}}
-
-    assert exempt_rate_callback(_make_ctx({'tax': tax}), _PARAM, None) == pytest.approx(30.0)
-
-def test_should_prompt_for_exempt_rate_when_neither_cli_nor_config_provided(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(typer, 'prompt', lambda *args, **kwargs: 70.0)
-
-    assert exempt_rate_callback(_make_ctx({}), _PARAM, None) == pytest.approx(70.0)
 
 def test_should_return_cli_allowance_unchanged() -> None:
     assert allowance_callback(_make_ctx({'tax': {'allowance': 2000.0}}), _PARAM, 801.0) == pytest.approx(801.0)

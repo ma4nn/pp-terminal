@@ -23,9 +23,9 @@ import logging
 import pandas as pd
 import pytest
 
-from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, split_return_scenario, _format_value, _next_step_hint, resolve_return_scenarios
+from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, withdrawal_base, split_return_scenario, _format_value, _next_step_hint, resolve_return_scenarios
 from pp_terminal.domain.amortization import amortization_factor
-from pp_terminal.utils.config import empty_config
+from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, Money, Percent, TransactionType
 from pp_terminal.exceptions import InputError
@@ -101,7 +101,7 @@ def test_prepare_pmt_result_taxes_the_drawn_gain(portfolio_with_prices: Portfoli
 
     row = result.iloc[0]
     gross = 9000.0 * amortization_factor(0.05, _HORIZON_YEARS)
-    gain_per_euro = 4500.0 * (1 - 0.30) / 9000.0  # default 30% Teilfreistellung
+    gain_per_euro = 4500.0 / 9000.0  # no Teilfreistellung without a fund taxonomy
     expected_tax = gross * gain_per_euro * _TAX_RATE / 100
 
     assert row['grossPerYear'] == pytest.approx(gross)
@@ -111,6 +111,22 @@ def test_prepare_pmt_result_taxes_the_drawn_gain(portfolio_with_prices: Portfoli
     assert row['netPerMonth'] == pytest.approx(row['netPerYear'] / 12)
     assert row['netRate'] == pytest.approx(row['netPerYear'] / 9000.0 * 100)
     assert row['netRate'] <= row['grossRate']
+
+
+def test_prepare_pmt_result_applies_the_exempt_rate_of_the_funds(portfolio_with_prices: Portfolio) -> None:
+    security_ids = list(portfolio_with_prices.securities.index)
+    categories = pd.DataFrame([['Fondsart', 'Aktienfonds', None]], columns=['taxonomyName', 'name', 'parent'], index=['equity'])
+    assignments = pd.DataFrame({'taxonomyName': 'Fondsart', 'itemId': security_ids, 'itemType': 'security', 'categoryName': 'Aktienfonds', 'categoryId': 'equity'})
+    portfolio = Portfolio(accounts=portfolio_with_prices.securities_accounts, transactions=portfolio_with_prices.securities_account_transactions,
+                          securities=portfolio_with_prices.securities, prices=portfolio_with_prices.prices,
+                          taxonomy_categories=categories, taxonomy_assignments=assignments)
+    config = load_config({'tax': {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Aktienfonds': 30.0}}})
+
+    row = prepare_pmt_result(portfolio, config, _DATE, _TAX_RATE, [5.0], _END_DATE, allowance=0.0).iloc[0]
+
+    gross = 9000.0 * amortization_factor(0.05, _HORIZON_YEARS)
+    assert row['netPerYear'] == pytest.approx(gross - gross * 4500.0 * (1 - 0.30) / 9000.0 * _TAX_RATE / 100)
+    assert withdrawal_base(portfolio, config, _DATE, _TAX_RATE).exempt_rate == pytest.approx(30.0)  # passed on to the outlook
 
 
 def test_prepare_pmt_result_allowance_shelters_small_gain(portfolio_with_prices: Portfolio) -> None:
@@ -394,7 +410,7 @@ def test_prepare_pmt_result_counts_fully_transferred_position() -> None:
 
     row = result.iloc[0]
     gross = 2000.0 * amortization_factor(0.05, _HORIZON_YEARS)
-    gain_per_euro = 1000.0 * (1 - 0.30) / 2000.0  # default 30% Teilfreistellung on the 1000 gain
+    gain_per_euro = 1000.0 / 2000.0
 
     assert row['startCapital'] == pytest.approx(2000.0)
     assert row['grossPerYear'] == pytest.approx(gross)

@@ -94,7 +94,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
         portfolio,
         by.year,
         config.tax.rate,
-        fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates)
+        fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     )
     df['vap'] = df['securityId'].map(vap_by_security) if vap_by_security else None
 

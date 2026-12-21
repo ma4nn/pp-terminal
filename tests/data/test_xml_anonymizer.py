@@ -300,7 +300,10 @@ def test_latest_price_is_anonymized_like_the_historical_prices(tmp_path: Path) -
     <prices>
       <price t="2015-01-16" v="1000000000000"/>
     </prices>
-    <latest t="2015-01-16" v="1000000000000"/>
+    <latest t="2015-01-16" v="1000000000000">
+      <high>1000000000000</high>
+      <low>-1</low>
+    </latest>
   </security>
 </client>""")
 
@@ -311,6 +314,7 @@ def test_latest_price_is_anonymized_like_the_historical_prices(tmp_path: Path) -
 
     assert latest.get('t') != "2015-01-16"
     assert (latest.get('t'), latest.get('v')) == (price.get('t'), price.get('v'))
+    assert (latest.findtext('high'), latest.findtext('low')) == (price.get('v'), '-1')
 
 
 def test_attribute_anonymization_with_config(tmp_path: Path) -> None:

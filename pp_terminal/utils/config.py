@@ -58,7 +58,6 @@ class AnonymizeConfig(ConfigModel):
 class TaxConfig(ConfigModel):
     rate: float = Field(26.375, ge=0, le=100)
     files: list[Path] = []
-    exemption_rate: float = Field(30.0, ge=0, le=100)
     fund_taxonomy: str | None = None
     exemption_rates: dict[str, Annotated[float, Field(ge=0, le=100)]] = {}
     allowance: float = Field(1000.0, ge=0)

@@ -36,18 +36,22 @@ from pp_terminal.output.strategy import RichOutputStrategy
 from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.tui.live import FileWatch
 from pp_terminal.utils.config import load_config
+from tests.conftest import KOMMER_FUND_TAX
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
 
 def _tui(config: dict[str, Any] | None = None, xml_file: str = 'kommer.ids.xml', file: Path | None = None) -> PortfolioTerminalApp:
+    config = dict(config or {})
+    if file is None and xml_file.startswith('kommer'):
+        config['tax'] = KOMMER_FUND_TAX | config.get('tax', {})
     file = file or FIXTURES / xml_file
 
     def load() -> Portfolio:
         return PpPortfolioBuilder().construct(file)
 
     watch = FileWatch(file)
-    obj = SimpleNamespace(file=file, source_file=file, load=load, portfolio=load(), output=RichOutputStrategy(), config=load_config(config or {}))
+    obj = SimpleNamespace(file=file, source_file=file, load=load, portfolio=load(), output=RichOutputStrategy(), config=load_config(config))
     return PortfolioTerminalApp(typer.Context(get_command(app), obj=obj), watch)
 
 

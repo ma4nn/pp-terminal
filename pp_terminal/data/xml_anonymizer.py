@@ -122,6 +122,9 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
                 element.attrib['v'] = self._randomize_amount(
                     element.attrib['v'], element
                 )
+        elif tag in ('high', 'low') and element.getparent() is not None and element.getparent().tag == 'latest':
+            if element.text and element.text != '-1':  # -1 marks a missing value
+                element.text = self._randomize_amount(element.text, element)
         elif tag == 'source':
             element.text = self.faker.file_name(extension="pdf") if element.text else None
         elif tag == 'entry' and element.getparent() is not None and element.getparent().tag == 'map':
@@ -181,7 +184,7 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
             parent = element.getparent()
             parent_tag = parent.tag if parent is not None else ''
             context = f"{element.tag}_{'transaction' if parent_tag in self.TRANSACTION_TAGS else parent_tag}"
-            if element.tag == 'latest':
+            if element.tag == 'latest' or parent_tag == 'latest':
                 context = 'price_prices'  # the latest quote continues the historical prices
 
             # Get or generate factor

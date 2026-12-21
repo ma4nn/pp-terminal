@@ -28,7 +28,7 @@ from pandera.typing import DataFrame
 from pydantic import Field
 
 from pp_terminal.data.filters import retired_row_labels
-from pp_terminal.data.tax import load_prepaid_tax_data
+from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.domain.amortization import amortization_factor
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security
@@ -39,7 +39,7 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.output.table_decorator import TableOptions, format_value
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
 from pp_terminal.commands.metadata import command_metadata
 
@@ -66,6 +66,7 @@ class PmtConfig(ConfigModel):
 class WithdrawalBase(NamedTuple):
     start_capital: Money
     taxable_gain: Money
+    exempt_rate: Percent  # of the securities, weighted by their market value
 
 _RESULT_COLUMNS = ['assumedReturn', 'startCapital', 'currency', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate']
 
@@ -201,13 +202,13 @@ def resolve_return_scenarios(
 def _taxable_position(
         snapshot: PortfolioSnapshot,
         tax_rate: Percent,
-        exempt_rate: Percent,
+        exempt_rates: pd.Series,
         tax_csv_data: DataFrame[TaxPaidSchema] | None
-) -> tuple[Money, Money]:
-    """Market value of the securities held in active accounts and their taxable gain if sold today at the current FIFO frontier."""
+) -> tuple[Money, Money, Percent]:
+    """Market value, taxable gain if sold today and exempt rate weighted by market value of the securities held in active accounts."""
     holdings = _active_holdings(snapshot)
     if holdings.empty:
-        return Money(0), Money(0)
+        return Money(0), Money(0), Percent(0)
 
     latest_prices = snapshot.latest_prices
     missing_prices = [sid for sid in holdings.index.get_level_values('securityId').unique() if sid not in latest_prices.index]
@@ -215,12 +216,14 @@ def _taxable_position(
         raise InputError(f"No price data for: {', '.join(missing_prices)}")
 
     lots = enrich_fifo_lots_per_security(snapshot.securities_account_transactions, {
-        security_id: SellContext(snapshot.date, latest_prices.loc[security_id], tax_rate, exempt_rate, tax_csv_data)
+        security_id: SellContext(snapshot.date, latest_prices.loc[security_id], tax_rate, Percent(exempt_rates.get(security_id, 0.0)), tax_csv_data)
         for security_id in holdings.index.get_level_values('securityId').unique()
     })
     lots = _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts)
 
-    return Money(lots['grossProceeds'].sum()), Money(lots['taxableGain'].sum())
+    market_value = lots['grossProceeds'].sum()
+    exempt_rate = (lots['exemptRate'] * lots['grossProceeds']).sum() / market_value if market_value else 0.0
+    return Money(market_value), Money(lots['taxableGain'].sum()), Percent(exempt_rate)
 
 
 def withdrawal_base(
@@ -231,14 +234,15 @@ def withdrawal_base(
         tax_csv_data: DataFrame[TaxPaidSchema] | None = None,
 ) -> WithdrawalBase:
     snapshot = PortfolioSnapshot(portfolio, date)
-    market_value, taxable_gain = _taxable_position(snapshot, tax_rate, Percent(config.tax.exemption_rate), tax_csv_data)
+    exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
+    market_value, taxable_gain, exempt_rate = _taxable_position(snapshot, tax_rate, exempt_rates, tax_csv_data)
     cash = Money(_active_account_balances(snapshot).sum())
 
     start_capital = market_value + cash
     if start_capital < 0 or (start_capital == 0 and market_value != 0):
         raise InputError("Negative cash balances cancel out the securities value, nothing left to withdraw")
 
-    return WithdrawalBase(Money(start_capital), taxable_gain)
+    return WithdrawalBase(Money(start_capital), taxable_gain, exempt_rate)
 
 
 def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -257,7 +261,7 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     years = horizon_years(date, end_date)
     effective_allowance = allowance if allowance is not None else config.tax.allowance
 
-    start_capital, taxable_gain = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
+    start_capital, taxable_gain, _ = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     if start_capital == 0:
         return pd.DataFrame()
 
@@ -413,4 +417,6 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
     console.print(output.hint(
         'Run [command]simulate pmt-outlook[/command] to see how this plan holds up over random market paths.'
     ))
+    if config.tax.fund_taxonomy is None:
+        console.print(output.hint(FUND_TAXONOMY_HINT))
     console.print(output.text(footer()), style="dim")

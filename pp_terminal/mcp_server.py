@@ -293,7 +293,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
 
         result = calculate_vap(
             snapshot_begin, snapshot_end,
-            base_rate_pct, tax_rate_pct, fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates)
+            base_rate_pct, tax_rate_pct, fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
         )
 
         if result.empty:

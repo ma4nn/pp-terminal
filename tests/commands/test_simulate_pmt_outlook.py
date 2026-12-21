@@ -32,7 +32,7 @@ from pp_terminal.utils.config import empty_config
 _DATE = datetime(2025, 1, 1)
 _END_DATE = datetime(2055, 1, 1)
 _YEARS = (_END_DATE - _DATE).days / 365.25
-_BASE = WithdrawalBase(start_capital=100000.0, taxable_gain=40000.0)
+_BASE = WithdrawalBase(start_capital=100000.0, taxable_gain=40000.0, exempt_rate=0.0)
 _TAX = TaxAssumption(rate=26.375, allowance=1000.0, taxable_gain=40000.0)
 _MARKET = MarketAssumption(expected_return=4.0, volatility=17.0)
 
@@ -76,7 +76,7 @@ def test_first_year_of_the_outlook_matches_simulate_pmt() -> None:
 
     pmt = prepare_pmt_result(portfolio, empty_config(), _DATE, 26.375, [4.0], _END_DATE, allowance=1000.0)
     outlook = prepare_pmt_outlook_result(
-        WithdrawalBase(100000.0, 0.0), _YEARS, [4.0], _MARKET, TaxAssumption(26.375, 1000.0, 0.0), paths=100
+        WithdrawalBase(100000.0, 0.0, 0.0), _YEARS, [4.0], _MARKET, TaxAssumption(26.375, 1000.0, 0.0), paths=100
     )
 
     # the outlook counts 30 whole withdrawals, simulate pmt 10957 days / 365.25 = 29.9986 years

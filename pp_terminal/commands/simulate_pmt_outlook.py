@@ -40,7 +40,7 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, RichOutputStrategy, Console
 from pp_terminal.output.table_decorator import Chart, TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
-from pp_terminal.utils.helper import footer, format_money
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_money
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
 from pp_terminal.commands.metadata import DrillDown, command_metadata
 
@@ -232,7 +232,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     tax_csv_data = load_prepaid_tax_data([tax_csv] if tax_csv else config.tax.files, portfolio)
     base = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     years = horizon_years(date, end_date)
-    tax = TaxAssumption(tax_rate, allowance, base.taxable_gain, Percent(config.tax.exemption_rate))
+    tax = TaxAssumption(tax_rate, allowance, base.taxable_gain, base.exempt_rate)
 
     if base.start_capital == 0:
         console.print(output.empty_result())
@@ -263,4 +263,6 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         console.print(output.hint(
             'Pass [command]--minimum-net[/command] with the net amount you need per year to see how often the withdrawals fall short of it.'
         ))
+    if config.tax.fund_taxonomy is None:
+        console.print(output.hint(FUND_TAXONOMY_HINT))
     console.print(output.text(footer()), style="dim")

@@ -192,15 +192,15 @@ def test_only_the_checked_value_is_colored() -> None:
 
 def test_vap_of_a_security_with_deviating_paid_tax_is_colored(tmp_path: Path) -> None:
     csv_file = tmp_path / 'paid_taxes.csv'
-    csv_file.write_text('isin;year;deemed_income\nUS0231351067;2024;2.4033779\n', encoding='utf-8')  # only Amazon matches
+    csv_file.write_text('isin;year;deemed_income\nUS0231351067;2024;2.4033779\n', encoding='utf-8')  # none of the funds
     tui = _tui({'tax': {'files': [str(csv_file)]}} | _rules('securities', {'type': 'paid-tax-validation', 'severity': 'warning', 'tolerance': 0.001}))
 
     def look(app: PortfolioTerminalApp) -> tuple[list[str], list[str]]:
         table = _table(app)
         return [cell.split()[-1] for cell in _colored_cells(table)], _rows(table)
 
-    colored, rows = _inspect(tui, look, 'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375 --exempt-rate 0 --allowance 0')
+    colored, rows = _inspect(tui, look, 'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375 --allowance 0')
 
     marked = [row for row in rows if row.startswith('▌')]
-    assert len(marked) == len(rows) - 3  # not Amazon, the total and the account balance
+    assert len(marked) == len(rows) - 2  # not the total and the account balance
     assert colored == [row.split()[-1] for row in marked]  # the Vorabpauschale of the security

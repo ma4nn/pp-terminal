@@ -6,7 +6,6 @@ precision = 4
 
 [tax]
 rate = 27.375
-exemption-rate = 30
 fund-taxonomy = "Wertpapierart"
 
 [tax.exemption-rates]

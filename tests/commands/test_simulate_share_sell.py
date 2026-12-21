@@ -316,7 +316,7 @@ def test_exempt_rate_is_taken_from_the_category_in_the_fund_taxonomy(
                                columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId'])
     portfolio = Portfolio(accounts=priced.securities_accounts, transactions=priced.securities_account_transactions,
                           securities=priced.securities, prices=priced.prices, taxonomy_categories=categories, taxonomy_assignments=assignments)
-    config = load_config({'tax': {'exemption-rate': 30.0, 'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Mischfonds': 15.0}}})
+    config = load_config({'tax': {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Mischfonds': 15.0}}})
 
     result = prepare_share_sell_df(portfolio, config, datetime(2025, 1, 1), 26.375)
 

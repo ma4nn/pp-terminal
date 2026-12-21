@@ -38,8 +38,8 @@ def _classified(portfolio: Portfolio, *category_names: str) -> Portfolio:
                      securities=portfolio.securities, taxonomy_categories=categories, taxonomy_assignments=assignments)
 
 
-def test_every_security_is_a_fund_with_the_default_rate_without_a_fund_taxonomy(portfolio_with_purchases: Portfolio) -> None:
-    assert fund_exempt_rates(portfolio_with_purchases, 30.0).to_dict() == dict.fromkeys(portfolio_with_purchases.securities.index, 30.0)
+def test_every_security_is_a_fund_without_exemption_without_a_fund_taxonomy(portfolio_with_purchases: Portfolio) -> None:
+    assert fund_exempt_rates(portfolio_with_purchases, None, {}).to_dict() == dict.fromkeys(portfolio_with_purchases.securities.index, 0.0)
 
 
 @pytest.mark.parametrize('category, expected', [
@@ -48,20 +48,20 @@ def test_every_security_is_a_fund_with_the_default_rate_without_a_fund_taxonomy(
 def test_only_securities_in_a_category_with_a_rate_of_its_own_or_a_parent_are_funds(portfolio_with_purchases: Portfolio, category: str | None, expected: dict[str, float]) -> None:
     portfolio = _classified(portfolio_with_purchases, *([category] if category else []))
 
-    assert fund_exempt_rates(portfolio, 15.0, 'Fondsart', RATES).to_dict() == expected
+    assert fund_exempt_rates(portfolio, 'Fondsart', RATES).to_dict() == expected
 
 
 def test_rate_of_a_subcategory_precedes_the_one_of_its_parent(portfolio_with_purchases: Portfolio) -> None:
     portfolio = _classified(portfolio_with_purchases, 'Branchenfonds')
 
-    assert fund_exempt_rates(portfolio, 15.0, 'Fondsart', {**RATES, 'Branchenfonds': 80.0}).to_dict() == {'sec-1': 80.0}
+    assert fund_exempt_rates(portfolio, 'Fondsart', {**RATES, 'Branchenfonds': 80.0}).to_dict() == {'sec-1': 80.0}
 
 
 def test_security_in_several_categories_is_rejected(portfolio_with_purchases: Portfolio) -> None:
     portfolio = _classified(portfolio_with_purchases, 'Aktienfonds', 'Sonstige Fonds')
 
     with pytest.raises(InputError, match='only one category of "Fondsart"'):
-        fund_exempt_rates(portfolio, 30.0, 'Fondsart', RATES)
+        fund_exempt_rates(portfolio, 'Fondsart', RATES)
 
 
 @pytest.mark.parametrize('taxonomy, rates, message', [
@@ -70,7 +70,7 @@ def test_security_in_several_categories_is_rejected(portfolio_with_purchases: Po
 ])
 def test_unknown_taxonomy_or_category_is_rejected(portfolio_with_purchases: Portfolio, taxonomy: str, rates: dict[str, float], message: str) -> None:
     with pytest.raises(InputError, match=message):
-        fund_exempt_rates(_classified(portfolio_with_purchases, 'Aktienfonds'), 30.0, taxonomy, rates)
+        fund_exempt_rates(_classified(portfolio_with_purchases, 'Aktienfonds'), taxonomy, rates)
 
 
 @pytest.mark.parametrize('tax', [{'exemption-rates': RATES}, {'fund-taxonomy': 'Fondsart'}])

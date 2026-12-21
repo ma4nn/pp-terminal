@@ -31,6 +31,7 @@ from typer.testing import CliRunner
 
 from pp_terminal.commands.simulate_vap import _get_base_rate_percent_by_year, set_begin
 from pp_terminal.main import app
+from tests.conftest import KOMMER_FUND_TOML
 
 FIXTURES = Path(__file__).parent.parent / 'fixtures'
 
@@ -57,7 +58,7 @@ def test_vap_checks_the_valid_months_of_the_paid_tax_validation_against_today(tm
     csv_file = tmp_path / 'paid_taxes.csv'
     csv_file.write_text('isin;year;deemed_income\nUS0231351067;2024;2.4033779\n', encoding='utf-8')
     config_file = tmp_path / 'config.toml'
-    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n\n[commands.validate.securities]\n'
+    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n{KOMMER_FUND_TOML}[commands.validate.securities]\n'
                            f'rules = [{{type = "paid-tax-validation", severity = "warning", valid-months = [{valid_month}]}}]\n', encoding='utf-8')
 
     result = CliRunner().invoke(app, [
@@ -65,7 +66,7 @@ def test_vap_checks_the_valid_months_of_the_paid_tax_validation_against_today(tm
         '--config', str(config_file),
         '--output', 'json',
         '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -76,7 +77,7 @@ def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(tmp_path:
     csv_file = tmp_path / 'paid_taxes.csv'
     csv_file.write_text('isin;year;deemed_income\nUS0231351067;2023;0.1\nUS0231351067;2024;2.4033779\n', encoding='utf-8')  # Amazon, only 2023 deviates
     config_file = tmp_path / 'config.toml'
-    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n\n[commands.validate.securities]\n'
+    config_file.write_text(f'[tax]\nfiles = ["{csv_file}"]\n{KOMMER_FUND_TOML}[commands.validate.securities]\n'
                            'rules = [{type = "paid-tax-validation", severity = "warning", tolerance = 0.001}]\n', encoding='utf-8')
 
     result = CliRunner().invoke(app, [
@@ -84,12 +85,12 @@ def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(tmp_path:
         '--config', str(config_file),
         '--output', 'json',
         '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     messages = {row['name']: row['messages'] for row in json.loads(result.stdout)}
-    assert messages['Amazon.com Inc.'] is None
+    assert 'Amazon.com Inc.' not in messages  # no fund
     assert messages['iShares Core MSCI Europe UCITS ETF EUR (Dist)'] == {
         'severity': 'warning', 'text': 'unexpected/missing paid tax values: 2024 (calc: 0.39, csv: 0.00, +inf%)'}  # not the other years
 
@@ -97,12 +98,14 @@ def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(tmp_path:
 def test_vap_without_paid_tax_validation_has_no_messages() -> None:
     result = CliRunner().invoke(app, [
         '--file', str(FIXTURES / 'kommer.ids.xml'),
+        '--config', str(FIXTURES / 'kommer_funds.toml'),
         '--output', 'json',
         '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert json.loads(result.stdout)
     assert all('messages' not in row for row in json.loads(result.stdout))
 
 
@@ -114,12 +117,13 @@ def test_vap_hints_at_the_fund_taxonomy_only_without_one(monkeypatch: pytest.Mon
 
     result = CliRunner().invoke(app, [
         '--file', 'kommer.ids.xml', '--config', str(config), '--output', 'table', '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert ('fund-taxonomy' in result.output) is hinted
     assert ('Amazon' in result.output) is hinted  # no fund, as it is not assigned to a category with an exempt rate
+    assert 'iShares' in result.output
 
 
 @pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])
@@ -128,8 +132,8 @@ def test_vap_warns_on_outdated_year_end_prices(caplog: pytest.LogCaptureFixture,
 
     with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
         result = CliRunner().invoke(app, [
-            '--file', str(xml_file), '--output', 'csv', '--no-cache',
-            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+            '--file', str(xml_file), '--config', str(FIXTURES / 'kommer_funds.toml'), '--output', 'csv', '--no-cache',
+            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0'
         ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

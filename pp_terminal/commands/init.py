@@ -55,14 +55,13 @@ CONFIG_TEMPLATE = """\
 #rate = 26.375
 # CSV file(s) with prepaid tax already paid (Vorabpauschale).
 #files = ["taxes_paid.csv"]
-# Partial exemption in percent (Teilfreistellung), e.g. 30 for equity funds.
-#exemption-rate = 30.0
-# Taxonomy to tell the funds apart: only securities in a category of [tax.exemption-rates] are funds.
+# Taxonomy that tells the funds: only securities in a category of [tax.exemption-rates] are funds.
+# Without it every security is a fund without partial exemption.
 #fund-taxonomy = "Wertpapierart"
 # Annual tax-free allowance (Sparerpauschbetrag) in account currency.
 #allowance = 1000.0
 
-# Partial exemption in percent per category of the fund-taxonomy, instead of exemption-rate.
+# Partial exemption in percent (Teilfreistellung) per category of the fund-taxonomy and its subcategories.
 #[tax.exemption-rates]
 #Aktienfonds = 30.0
 #"Exchange Traded Fund (ETF)" = 30.0

@@ -84,5 +84,10 @@ def get_last_year() -> str:
     return str(date.today().year - 1)
 
 
+FUND_TAXONOMY_HINT = ('Every security is treated as a fund without partial exemption (Teilfreistellung), so the tax is an upper bound: '
+                      'classify the funds in a taxonomy in Portfolio Performance and configure it as [command]fund-taxonomy[/command] '
+                      'with its [command]exemption-rates[/command].')
+
+
 def footer() -> str:
     return 'All results are non-binding and provided without any guarantee. Actual values may differ.'

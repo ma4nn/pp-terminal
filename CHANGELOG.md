@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `simulate share-sell` shows one order per account and security by default (`--lots` lists every lot), nets the gains
   and losses within an order and applies the exempt rate of each fund
-- Funds and their exempt rates are configured per taxonomy category (`fund-taxonomy`, `[tax.exemption-rates]`);
-  `exemption-rate-attribute` is removed
+- Funds and their exempt rates are configured per taxonomy category (`fund-taxonomy`, `[tax.exemption-rates]`), without
+  it every security is a fund without exemption; `exemption-rate`, `exemption-rate-attribute` and `simulate vap --exempt-rate` are removed
 - CSV and JSON output: camelCase columns in `view taxonomies`, only the requested fields in `view securities`, dates as ISO strings
 - Validation rules and the cost basis refer to the reporting date (e.g. `--by`) instead of today
 - The MCP server requires `mcp` 2.x

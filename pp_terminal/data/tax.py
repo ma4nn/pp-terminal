@@ -27,28 +27,26 @@ from pandera.typing import DataFrame
 
 from pp_terminal.exceptions import InputError
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TaxPaidSchema, Percent, TaxLotSchema
+from pp_terminal.domain.schemas import TaxPaidSchema, TaxLotSchema
 
 log = logging.getLogger(__name__)
 
 
 def fund_exempt_rates(
     portfolio: Portfolio,
-    default_exempt_rate_percent: Percent,
-    fund_taxonomy: str | None = None,
-    exempt_rates_by_category: Mapping[str, float] | None = None
+    fund_taxonomy: str | None,
+    exempt_rates_by_category: Mapping[str, float]
 ) -> pd.Series:
-    """Exempt rate (Teilfreistellung) in percent of each fund, by securityId. Without a fund taxonomy every security is a fund with
-    the default rate, otherwise only those assigned to a category with a rate of its own or of a parent (stocks and others are left out)."""
+    """Exempt rate (Teilfreistellung) in percent per fund; without a fund taxonomy every security is a fund without exemption."""
     if fund_taxonomy is None:
-        return pd.Series(float(default_exempt_rate_percent), index=portfolio.securities.index, name='exemptRate')
+        return pd.Series(0.0, index=portfolio.securities.index, name='exemptRate')
 
     categories = portfolio.taxonomy_categories
     categories = categories if categories.empty else categories[categories['taxonomyName'] == fund_taxonomy]
     if categories.empty:
         raise InputError(f'the fund taxonomy "{fund_taxonomy}" does not exist in the Portfolio Performance file')
 
-    rates = exempt_rates_by_category or {}
+    rates = exempt_rates_by_category
     if unknown := sorted(set(rates) - set(categories['name'])):
         raise InputError(f'the taxonomy "{fund_taxonomy}" has no category "{'", "'.join(unknown)}"')
 

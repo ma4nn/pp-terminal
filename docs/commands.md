@@ -32,8 +32,9 @@ plan offer different columns, `--fields=xx` lists the available ones.
 `simulate vap` calculates the Vorabpauschale (preliminary taxes) for Germany:
 ![Vorabpauschale command in pp-terminal](sample_vorabpauschale.svg)
 
-Every security counts as a fund with the `exemption-rate` of `[tax]`, unless a taxonomy tells the funds apart: then only
-securities in a category listed with its exempt rate (Teilfreistellung) are funds, also in `simulate share-sell`:
+Only securities in a category listed with its exempt rate (Teilfreistellung) are funds, with Vorabpauschale and partial
+exemption on a sale (`simulate share-sell`, `simulate pmt`). Without this configuration every security counts as a fund
+without exemption, so the taxes are an upper bound:
 ```toml
 [tax]
 fund-taxonomy = "Wertpapierart"

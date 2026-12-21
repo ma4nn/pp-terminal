@@ -291,6 +291,28 @@ def test_price_attributes_anonymized(tmp_path: Path) -> None:
     assert price.get('v') != "1016776950000", "Price value should be changed"
 
 
+def test_latest_price_is_anonymized_like_the_historical_prices(tmp_path: Path) -> None:
+    input_file = tmp_path / "test_input.xml"
+    output_file = tmp_path / "test_output.xml"
+    input_file.write_text("""<client id="1">
+  <security id="2">
+    <name>Test</name>
+    <prices>
+      <price t="2015-01-16" v="1000000000000"/>
+    </prices>
+    <latest t="2015-01-16" v="1000000000000"/>
+  </security>
+</client>""")
+
+    XmlAnonymizer(seed=42).anonymize_file(input_file, output_file)
+
+    tree = ET.parse(str(output_file))
+    price, latest = tree.find('.//price'), tree.find('.//latest')
+
+    assert latest.get('t') != "2015-01-16"
+    assert (latest.get('t'), latest.get('v')) == (price.get('t'), price.get('v'))
+
+
 def test_attribute_anonymization_with_config(tmp_path: Path) -> None:
     xml_content = """<client id="1">
   <securities>

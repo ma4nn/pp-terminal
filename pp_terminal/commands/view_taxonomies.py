@@ -63,6 +63,9 @@ def item_values(snapshot: PortfolioSnapshot) -> pd.Series:
 
 def foreign_currency_items(portfolio: Portfolio, values: pd.Series) -> list[str]:
     """Names of the classified securities and accounts with a value in another currency than the base currency."""
+    if portfolio.taxonomy_assignments.empty:
+        return []
+
     items = pd.concat([portfolio.securities[['name', 'currency']], portfolio.deposit_accounts[['name', 'currency']]])
     classified = items[items.index.isin(portfolio.taxonomy_assignments['itemId']) & items.index.isin(values.index[values != 0])]
     return sorted(classified.loc[classified['currency'] != portfolio.base_currency, 'name'].astype(str))

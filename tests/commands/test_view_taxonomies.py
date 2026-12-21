@@ -103,6 +103,18 @@ def test_prepare_taxonomies_df_empty() -> None:
     assert prepare_taxonomies_df(Portfolio()).empty
 
 
+def test_print_taxonomies_without_any_taxonomy(capsys: pytest.CaptureFixture[str]) -> None:
+    ctx = Context(Mock())
+    ctx.obj = Mock()
+    ctx.obj.portfolio = Portfolio()
+    ctx.obj.output = RichOutputStrategy()
+    ctx.obj.config = empty_config()
+
+    print_taxonomies(ctx)
+
+    assert 'No data' in capsys.readouterr().out
+
+
 def _config_with_returns(taxonomy: str | None, returns: list[float | dict[str, float]]) -> object:
     config = empty_config()
     config.taxonomy = taxonomy

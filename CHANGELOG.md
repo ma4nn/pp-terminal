@@ -9,22 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Started without a command, an interactive terminal user interface (TUI) opens: menu, GO command line, parameter forms,
-  side-by-side panels, drill-down into a row and highlighted validation results
+- Started without a command, an interactive terminal user interface (TUI) opens, which reloads the portfolio once
+  Portfolio Performance saved the file
+- `news` to show the latest stock market news from RSS and Atom feeds
+- `view taxonomies` shows the categories as a tree with allocation, target allocation and deviation
+- `view securities` marks whether the latest price is up-to-date and offers the `priceTrend` field
+- `view accounts --with-balance` to hide accounts without a balance
+- `simulate share-sell --fields`, with the tax ratio and a hint at losses not offset across securities
+- `simulate vap` shows the `paid-tax-validation` violations and warns of outdated prices
+
+### Changed
+
+- `simulate share-sell` shows one order per account and security by default (`--lots` lists every lot), nets the gains
+  and losses within an order and applies the exempt rate of each security
+- CSV and JSON output: camelCase columns in `view taxonomies`, only the requested fields in `view securities`, dates as ISO strings
+- Validation rules and the cost basis refer to the reporting date (e.g. `--by`) instead of today
+- The MCP server requires `mcp` 2.x
+
+## [0.13.0] - 2026-12-10
+
+### Added
+
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
-- A colored dot after the latest price in `view securities` and `simulate share-sell` shows whether the price is
-  up-to-date; the CSV and JSON output contain the price date (`salePriceDate`, `latestPriceDate` on request) instead
-- `simulate vap` shows the violations of the `paid-tax-validation` rule for the year shown in a `messages` column
 
 ### Changed
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
 - `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
-- The MCP server requires `mcp` 2.x
-- `price-staleness` and `price-limit` check the latest price as of the reporting date (e.g. `--by`) instead of the
-  latest price overall, and `price-staleness` measures its age from that date instead of today
-- `valid-months` and `date-passed-from-attribute` refer to the reporting date (e.g. `--by`) instead of today
 
 ### Fixed
 

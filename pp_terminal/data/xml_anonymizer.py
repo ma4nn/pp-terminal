@@ -114,7 +114,7 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
                 )
         elif tag == 'shares':
             element.text = self._randomize_amount(element.text, element)
-        elif tag == 'price':
+        elif tag in ('price', 'latest'):
             # Price element has 't' (date) and 'v' (value) attributes
             if 't' in element.attrib:
                 element.attrib['t'] = self._shift_date(element.attrib['t'])
@@ -181,6 +181,8 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
             parent = element.getparent()
             parent_tag = parent.tag if parent is not None else ''
             context = f"{element.tag}_{'transaction' if parent_tag in self.TRANSACTION_TAGS else parent_tag}"
+            if element.tag == 'latest':
+                context = 'price_prices'  # the latest quote continues the historical prices
 
             # Get or generate factor
             if context not in self.amount_factors:

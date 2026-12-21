@@ -33,18 +33,12 @@ from pp_terminal.validation.rules import ValidateConfig, create_built_in_securit
 @dataclass
 class ValidationResult:
     """Container for validation results of a single entity."""
-    entity_id: str
     violations: list[tuple[ValidationRule, str]]  # (rule, message)
 
     @property
     def violation_messages(self) -> list[str]:
         """Returns the plain violation messages (no presentation)."""
         return [msg for _, msg in self.violations]
-
-    @property
-    def messages(self) -> str:
-        """Returns semicolon-separated violation messages (plain, no icons)."""
-        return '; '.join(self.violation_messages)
 
     @property
     def columns(self) -> dict[str, bool]:
@@ -60,9 +54,8 @@ class ValidationResult:
         return any(rule.is_error() for rule, _ in self.violations)
 
     @classmethod
-    def empty(cls, entity_id: str = '') -> 'ValidationResult':
-        """Returns empty result with no violations."""
-        return cls(entity_id=entity_id, violations=[])
+    def empty(cls) -> 'ValidationResult':
+        return cls(violations=[])
 
 
 def configured_rule_types(config: Config) -> set[str]:
@@ -88,11 +81,11 @@ def _validate_entity(
     violations = {}
 
     for rule in get_applicable_rules(entity_id, entity, rules):
-        _, message = rule.validate(entity, entity_id, context)
+        message = rule.check(entity, entity_id, context)
         if message and str(rule) not in violations:  # record only first occurrence for each violation
             violations[str(rule)] = (rule, message)
 
-    return ValidationResult(entity_id=entity_id, violations=list(violations.values()))
+    return ValidationResult(violations=list(violations.values()))
 
 
 def validate_accounts(
@@ -154,8 +147,8 @@ def validate_securities(
         'config': config,
     }
 
-    for rule in rules:
-        base_context.update(rule.__class__.provide_context(portfolio, snapshot, config))
+    for rule_class in dict.fromkeys(type(rule) for rule in rules):  # once, however often the rule is configured
+        base_context.update(rule_class.provide_context(portfolio, snapshot, config))
     base_context.update(context or {})
 
     return {str(security_id): _validate_entity(str(security_id), security, rules, base_context)

@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import logging
 import zlib
-from typing import Any, Optional
+from typing import Any, Optional, Annotated
 
 from rich import print # pylint: disable=redefined-builtin
 from rich.console import Console as RichConsole
@@ -31,7 +31,6 @@ from rich.highlighter import NullHighlighter
 import typer
 from typer import rich_utils
 from typer.core import TyperGroup
-from typing_extensions import Annotated
 from typer_config import use_config
 
 from pp_terminal.output.strategy_factory import create_strategy

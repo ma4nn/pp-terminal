@@ -241,6 +241,19 @@ def test_blended_return_uses_class_of_assigned_cash_account(portfolio_with_price
     assert blended == pytest.approx((9000.0 * 5.0 + 1000.0 * 1.0) / 10000.0)
 
 
+def test_blended_return_warns_about_multiple_categories_of_held_securities_only(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _with_cash_and_taxonomy(portfolio_with_prices, 1000.0, [
+        ['AA', 'sec-1', 'security', 'Equity', 10000],
+        ['AA', 'sec-sold', 'security', 'Equity', 5000],
+        ['AA', 'sec-sold', 'security', 'Bonds', 5000],
+    ])
+
+    with caplog.at_level(logging.WARNING):
+        blended_return_from_allocation(portfolio, _DATE, 'AA', {'Equity': 5.0})
+
+    assert 'span multiple categories' not in caplog.text
+
+
 def test_split_return_scenario_separates_default_from_overrides() -> None:
     assert split_return_scenario({'*': 4.0, 'Equity': 5.0}) == (4.0, {'Equity': 5.0})
     assert split_return_scenario({'Equity': 5.0}) == (None, {'Equity': 5.0})

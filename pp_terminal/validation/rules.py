@@ -66,18 +66,13 @@ class ValidateConfig(ConfigModel):
 class BalanceLimitRule(ValidationRule):
     column = 'balance'
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         limit = self._get_value(entity)
         balance = context['balance']
 
         if balance > limit:
-            message = f'balance {balance:.2f} exceeds limit {limit:.2f}'
-            return self.is_error(), message
-        return False, None
+            return f'balance {balance:.2f} exceeds limit {limit:.2f}'
+        return None
 
 
 class DatePassedRule(ValidationRule):
@@ -85,22 +80,18 @@ class DatePassedRule(ValidationRule):
         super().__init__(*args, **kwargs)
         self.column = self._value  # the date attribute
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         date_value = self._get_value(entity)
 
         if pd.isna(date_value):
-            return False, None
+            return None
 
         if not isinstance(date_value, datetime):
             try:
                 date_value = pd.to_datetime(date_value)
             except (ValueError, TypeError):
                 log.warning('"%s" has invalid date value: %s', entity["name"], date_value)
-                return False, None
+                return None
 
         attribute_name = 'date attribute'
         portfolio = cast(Portfolio, context.get('portfolio')) if context else None
@@ -108,51 +99,38 @@ class DatePassedRule(ValidationRule):
             attribute_name = portfolio.all_attributes.get(self._value, attribute_name)
 
         if date_value < context['snapshot'].date:
-            message = f'{attribute_name} has passed {date_value.strftime("%Y-%m-%d")}'
-            return self.is_error(), message
-        return False, None
+            return f'{attribute_name} has passed {date_value.strftime("%Y-%m-%d")}'
+        return None
 
 
 class PriceStalenessRule(ValidationRule):  # leaves the price unmarked, its freshness shows next to it instead
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         max_days = self._get_value(entity)
         latest_price_date = entity.get('date')
 
         if pd.isna(latest_price_date) or latest_price_date is None:
-            message = 'no price data'
-            return self.is_error(), message
+            return 'no price data'
 
         days_old = (context['snapshot'].date - latest_price_date).days
 
         if days_old > max_days:
-            message = f'price is {days_old} days old (latest: {latest_price_date.strftime("%Y-%m-%d")})'
-            return self.is_error(), message
-        return False, None
+            return f'price is {days_old} days old (latest: {latest_price_date.strftime("%Y-%m-%d")})'
+        return None
 
 
 class PriceLimitRule(ValidationRule):
     column = 'latestPrice'
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         limit = self._get_value(entity)
         current_price = entity.get('price')
 
         if pd.isna(current_price):
-            message = 'no price data'
-            return self.is_error(), message
+            return 'no price data'
 
         if current_price >= limit:
-            message = f'price {current_price:.2f} has reached limit {limit:.2f}'
-            return self.is_error(), message
-        return False, None
+            return f'price {current_price:.2f} has reached limit {limit:.2f}'
+        return None
 
 
 class CostBasisLimitRule(ValidationRule):
@@ -162,11 +140,7 @@ class CostBasisLimitRule(ValidationRule):
     def provide_context(cls, portfolio: Portfolio, snapshot: PortfolioSnapshot, config: Config) -> dict[str, Any]:
         return {'cost_basis_by_security': calculate_cost_basis_by_security(snapshot.securities_account_transactions)}
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         limit = self._get_value(entity)
         cost_basis_by_security = context.get('cost_basis_by_security')
 
@@ -177,10 +151,9 @@ class CostBasisLimitRule(ValidationRule):
 
         if current_cost > limit:
             currency = entity.get('currency', 'EUR')
-            message = f'current cost basis {current_cost:.2f} {currency} exceeds limit {limit:.2f} {currency}'
-            return self.is_error(), message
+            return f'current cost basis {current_cost:.2f} {currency} exceeds limit {limit:.2f} {currency}'
 
-        return False, None
+        return None
 
 
 class NegativeShareBalanceRule(ValidationRule):
@@ -199,25 +172,20 @@ class NegativeShareBalanceRule(ValidationRule):
             'account_names': portfolio.securities_accounts['name'],
         }
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         balances = context['negative_share_balances']
         negative_balances = balances[
             (balances.index.get_level_values('securityId') == entity_id) & (balances < -self.tolerance)
         ]
         if negative_balances.empty:
-            return False, None
+            return None
 
         account_names = context['account_names']
         details = ', '.join(
             f'{share_count:.2f} in "{account_names.get(account_id, account_id)}"'
             for (account_id, _), share_count in negative_balances.items()
         )
-        message = f'has negative share balance ({details}), transactions seem to be missing or inconsistent'
-        return self.is_error(), message
+        return f'has negative share balance ({details}), transactions seem to be missing or inconsistent'
 
 
 def create_built_in_securities_rules() -> list[ValidationRule]:

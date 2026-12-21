@@ -132,12 +132,12 @@ def _resolve_security(portfolio: Portfolio, security: str) -> str:
     raise InputError(f"Security '{security}' not found by ID or ISIN OR WKN")
 
 
-def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
-    builder = CachedPpPortfolioBuilder()
+def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfolio] | None = None) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
+    load = load or functools.partial(CachedPpPortfolioBuilder().construct, file_path)
     output = JsonOutputStrategy()  # plain (icon-free) validation messages for MCP records
     state: dict[str, Any] = {
-        'portfolio': builder.construct(file_path),
-        'checksum': checksum(file_path),
+        'checksum': checksum(file_path),  # before loading, so a save meanwhile is loaded again
+        'portfolio': load(),
     }
 
     mcp = MCPServer(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
@@ -146,7 +146,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
         current_checksum = checksum(file_path)
         if current_checksum != state['checksum']:
             log.info("XML file changed, rebuilding portfolio")
-            state['portfolio'] = builder.construct(file_path)
+            state['portfolio'] = load()
             state['checksum'] = current_checksum
         return cast(Portfolio, state['portfolio'])
 
@@ -339,7 +339,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
             portfolio, config, sell_date, effective_tax_rate,
             security_id, account_id, price=price, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     @mcp.tool()
     @_report_input_errors(ToolError)
@@ -407,7 +407,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
             portfolio, config, sell_date, effective_tax_rate,
             security_id, account_id, shares=shares, price=price, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     @mcp.tool()
     @_report_input_errors(ToolError)
@@ -457,7 +457,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
             security_id, account_id, target_net=target_net,
             taxonomy=taxonomy, min_amount=min_amount, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     @mcp.tool()
     @_report_input_errors(ToolError)
@@ -505,7 +505,7 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
             security_id, account_id, target_gross=target_gross,
             taxonomy=taxonomy, min_amount=min_amount, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     return mcp
 
@@ -513,8 +513,6 @@ def create_mcp_server(file_path: Path, config: Config) -> MCPServer:  # pylint: 
 @command_metadata(is_in_tui=False)  # takes over the terminal itself
 def start_mcp(ctx: typer.Context) -> None:
     """Start MCP server for AI client access to portfolio data."""
-    file_path = cast(Path, ctx.obj.source_file)
-    config = cast(Config, ctx.obj.config)
-
-    mcp = create_mcp_server(file_path, config)
+    # the file as saved by Portfolio Performance, not its anonymized copy that only load() refreshes
+    mcp = create_mcp_server(cast(Path, ctx.obj.file), cast(Config, ctx.obj.config), ctx.obj.load)
     mcp.run(transport='stdio')

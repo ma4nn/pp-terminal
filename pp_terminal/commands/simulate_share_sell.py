@@ -20,8 +20,7 @@
 from datetime import datetime
 import logging
 from pathlib import Path
-from typing import cast, Any
-from typing_extensions import Annotated
+from typing import cast, Any, Annotated
 
 import pandas as pd
 import typer
@@ -137,12 +136,23 @@ def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> st
     return format_value(value, column_name, row)
 
 
-def _validate_sell_arguments(
-        target_net: Money | None, target_gross: Money | None, taxonomy: str | None, min_amount: Money | None
+def _validate_sell_arguments(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        security_id: str | None,
+        shares: float | None,
+        price: Money | None,
+        target_net: Money | None,
+        target_gross: Money | None,
+        taxonomy: str | None,
+        min_amount: Money | None
 ) -> None:
     """Guard the shared entry point (used by CLI and MCP) against incompatible argument combinations."""
-    if target_gross is not None and target_net is not None:
-        raise InputError("target gross and target net are mutually exclusive")
+    targets = [name for name, value in (("shares", shares), ("target net", target_net), ("target gross", target_gross)) if value is not None]
+    if len(targets) > 1:
+        raise InputError(f"{' and '.join(targets)} are mutually exclusive")
+    if shares is not None and security_id is None:
+        raise InputError("shares require a security")
+    if price is not None and security_id is None:
+        raise InputError("a price requires a security")
     if taxonomy is not None and target_net is None and target_gross is None:
         raise InputError("preserve-allocation requires a target net or gross proceeds amount")
     if min_amount is not None and taxonomy is None:
@@ -164,7 +174,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
         min_amount: Money | None = None,
         tax_csv_data: DataFrame[TaxPaidSchema] | None = None,
 ) -> pd.DataFrame:
-    _validate_sell_arguments(target_net, target_gross, taxonomy, min_amount)
+    _validate_sell_arguments(security_id, shares, price, target_net, target_gross, taxonomy, min_amount)
 
     snapshot = PortfolioSnapshot(portfolio, date)
     holdings = snapshot.shares
@@ -372,8 +382,6 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     if min_amount is None and taxonomy is not None:
         min_amount = command_config(config, ShareSellConfig).min_amount
 
-    _validate_options(security_id, shares, price, target_net, target_gross, taxonomy, min_amount)
-
     if date is None:
         date = get_today()
 
@@ -422,29 +430,6 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         console.print(output.hint(loss_offset_hint))
     console.print(output.warning('Multi-currency totals are not meaningful.'))
     console.print(output.text(footer()), style="dim")
-
-
-def _validate_options(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        security_id: str | None,
-        shares: float | None,
-        price: Money | None,
-        target_net: Money | None,
-        target_gross: Money | None,
-        taxonomy: str | None,
-        min_amount: Money | None
-) -> None:
-    targets = [name for name, value in
-               (("--shares", shares), ("--target-net", target_net), ("--target-gross", target_gross)) if value is not None]
-    if len(targets) > 1:
-        raise InputError(f"{' and '.join(targets)} are mutually exclusive")
-    if shares is not None and security_id is None:
-        raise InputError("--shares requires --security-id")
-    if price is not None and security_id is None:
-        raise InputError("--price requires --security-id")
-    if taxonomy is not None and target_net is None and target_gross is None:
-        raise InputError("--preserve-allocation requires --target-net or --target-gross")
-    if min_amount is not None and taxonomy is None:
-        raise InputError("--min-amount requires --preserve-allocation")
 
 
 def _build_strategy(  # pylint: disable=too-many-arguments,too-many-positional-arguments

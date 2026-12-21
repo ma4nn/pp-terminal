@@ -20,8 +20,7 @@
 from datetime import datetime
 import sys
 from pathlib import Path
-from typing import Any, Callable, cast
-from typing_extensions import Annotated
+from typing import Any, Callable, cast, Annotated
 
 import numpy as np
 import pandas as pd

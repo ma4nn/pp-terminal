@@ -22,11 +22,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from pandera.errors import SchemaError
-from pandera.typing import DataFrame
 
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TransactionSchema, AccountSchema, SecuritySchema, SecurityPriceSchema, TransactionType, Attribute, Taxonomy
+from pp_terminal.domain.schemas import TransactionType, Attribute, Taxonomy
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.cache import cleanup_old_cache_files, get_cache_path
 from pp_terminal.utils.helper import enum_list_to_values
@@ -63,22 +61,19 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
             account_attrs = self._get_attributes(_ATTRIBUTE_TYPE_ACCOUNT)
             taxonomies, taxonomy_categories, taxonomy_assignments = self._parse_taxonomies()
 
-            try:
-                portfolio = Portfolio(
-                    accounts = self._parse_accounts(account_attrs),
-                    transactions = self._parse_transactions(),
-                    securities = self._parse_securities(securities_attrs),
-                    prices = self._parse_prices(),
-                    attributes = {
-                        'accounts': account_attrs,
-                        'securities': securities_attrs
-                    },
-                    taxonomies = taxonomies,
-                    taxonomy_categories = taxonomy_categories,
-                    taxonomy_assignments = taxonomy_assignments
-                )
-            except SchemaError as e:
-                raise InputError(f'invalid data in the Portfolio Performance xml file "{file.name}": {e}') from e
+            portfolio = Portfolio(
+                accounts = self._parse_accounts(account_attrs),
+                transactions = self._parse_transactions(),
+                securities = self._parse_securities(securities_attrs),
+                prices = self._parse_prices(),
+                attributes = {
+                    'accounts': account_attrs,
+                    'securities': securities_attrs
+                },
+                taxonomies = taxonomies,
+                taxonomy_categories = taxonomy_categories,
+                taxonomy_assignments = taxonomy_assignments
+            )
 
             base_currency = self._get_property('baseCurrency')
 
@@ -91,7 +86,7 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         finally:
             self._db.close()  # also if invalid, e.g. a file reloaded while being saved
 
-    def _parse_securities(self, security_attrs: dict[str, Attribute]) -> DataFrame[SecuritySchema]:
+    def _parse_securities(self, security_attrs: dict[str, Attribute]) -> pd.DataFrame:
         # Build dynamic SQL with CASE statements for each attribute
         case_statements = []
         params = []
@@ -114,9 +109,9 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
         securities = pd.read_sql_query(sql, self._db.connection, index_col='uuid', params=params).rename_axis('securityId')
         securities = convert_attribute_types(securities, security_attrs)
 
-        return SecuritySchema.validate(securities)
+        return securities
 
-    def _parse_prices(self) -> DataFrame[SecurityPriceSchema]:
+    def _parse_prices(self) -> pd.DataFrame:
         # the latest quote overrides the historical price of the same day, unless it is outdated (like in Portfolio Performance)
         prices = (pd.read_sql_query("""
 with latest as (
@@ -134,9 +129,9 @@ select datetime(day) as date, security, value from latest
         prices['price'] = prices['price'] / _SCALE
         prices.index = prices.index.set_names(['date', 'securityId'])
 
-        return SecurityPriceSchema.validate(prices)
+        return prices
 
-    def _parse_transactions(self) -> DataFrame[TransactionSchema]:
+    def _parse_transactions(self) -> pd.DataFrame:
         transactions = (pd.read_sql_query("""
 select datetime(x.date) as date, ifnull(xu.forex_currency, x.currency) as currency, ifnull(xu.forex_amount, x.amount)-x.fees as amount_wo_fees, x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype, ce.to_acc as transferTargetAccount
 from xact as x
@@ -154,9 +149,9 @@ left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfol
         transactions['fees'] = transactions['fees'] / _CENTS_PER_EURO
         transactions.index = transactions.index.set_names(['date', 'accountId', 'securityId'])
 
-        return TransactionSchema.validate(transactions)
+        return transactions
 
-    def _parse_accounts(self, account_attrs: dict[str, Attribute]) -> DataFrame[AccountSchema]:
+    def _parse_accounts(self, account_attrs: dict[str, Attribute]) -> pd.DataFrame:
         # Build dynamic SQL with CASE statements for each attribute
         case_statements = []
         params = []
@@ -182,7 +177,7 @@ left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfol
         # Convert attribute values based on converterClass
         accounts = convert_attribute_types(accounts, account_attrs)
 
-        return AccountSchema.validate(accounts)
+        return accounts
 
     def _parse_taxonomies(self) -> tuple[dict[str, Taxonomy], pd.DataFrame, pd.DataFrame]:
         cursor = self._db.connection.cursor()

@@ -26,6 +26,7 @@ from typing import Any
 import pandas as pd
 import rich
 from rich.console import NewLine
+from rich.markup import escape
 from rich.text import Text
 from rich.theme import Theme
 
@@ -133,6 +134,9 @@ class RichOutputStrategy(OutputStrategy):
             return ''
         tag, color = (_tag('ERR', 'tag.error'), 'message.error') if is_error else (_tag('WARN', 'tag.warning'), 'message.warning')
         return f'{tag} {colorize("; ".join(messages), color)}'
+
+    def render_violations(self, messages: list[str], is_error: bool, columns: dict[str, bool]) -> Any:
+        return self.render_messages([escape(message) for message in messages], is_error)  # e.g. an attribute name with brackets
 
     def text(self, message: str) -> str:
         return message + "\n"

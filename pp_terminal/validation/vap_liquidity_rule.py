@@ -36,11 +36,7 @@ class VapLiquidityRule(ValidationRule):
 
     column = 'balance'
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=too-many-locals
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:  # pylint: disable=too-many-locals
         date = cast(PortfolioSnapshot, context['snapshot']).date
         vap_year = date.year if date.month == 12 else date.year - 1
 
@@ -50,7 +46,7 @@ class VapLiquidityRule(ValidationRule):
 
         if not portfolio:
             log.debug('VAP liquidity check skipped: no portfolio in context')
-            return False, None
+            return None
 
         vap_totals = calculate_vap_by_account(
             portfolio,
@@ -62,16 +58,15 @@ class VapLiquidityRule(ValidationRule):
 
         if vap_totals is None:
             log.debug('VAP liquidity check skipped for account %s: no VAP calculated', entity_id)
-            return False, None
+            return None
 
         vap_liability = vap_totals.get(entity_id, 0.0)
         if math.isclose(vap_liability, 0.0):
             log.debug('VAP liquidity check skipped for account %s: no VAP liability', entity_id)
-            return False, None
+            return None
 
         if balance < vap_liability:
             currency = entity.get('currency', 'EUR')
-            message = f'insufficient balance ({balance:.2f} {currency}) to cover estimated VAP liability ({vap_liability:.2f} {currency}) for {vap_year}'
-            return self.is_error(), message
+            return f'insufficient balance ({balance:.2f} {currency}) to cover estimated VAP liability ({vap_liability:.2f} {currency}) for {vap_year}'
 
-        return False, None
+        return None

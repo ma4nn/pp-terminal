@@ -22,16 +22,12 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
-import typer
 from pandera.typing import DataFrame
 
 from pp_terminal.exceptions import InputError
-from pp_terminal.output.strategy import Console
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import TaxPaidSchema, Percent, TaxLotSchema
 
-app = typer.Typer()
-console = Console()
 log = logging.getLogger(__name__)
 
 
@@ -65,9 +61,6 @@ def get_exempt_multiplier_per_security(
     Returns:
         Series indexed by securityId with multiplier values (e.g., 0.70 for 30% exemption)
     """
-    if portfolio.securities.empty:
-        return pd.Series(dtype=float)
-
     return (1 - get_exempt_rate_per_security(portfolio, default_exempt_rate_percent, exempt_rate_attr_uuid) / 100).rename('multiplier')
 
 

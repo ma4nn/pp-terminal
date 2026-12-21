@@ -214,7 +214,6 @@ def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContex
     if df.empty:
         return TaxLotSellSchema.empty()
 
-    df = TaxLotSchema.validate(df)
     df['salePrice'] = ctx.sell_price
     df['taxRate'] = ctx.tax_rate
     df['exemptRate'] = ctx.exempt_rate
@@ -243,17 +242,6 @@ def finalize_sell_lots(lots: pd.DataFrame) -> DataFrame[TaxLotSellSchema]:
     df['fees'] = df['feePerShare'] * df['shares']
     df['deemedIncome'] = df['deemedIncomePerShare'] * df['shares']
     return _net_taxable_gain_per_order(_compute_sell_metrics(df))
-
-
-def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Money:
-    """
-    Calculate the cost basis of currently held shares for a security, i.e. what did I originally pay for the shares I currently hold?
-    @link https://www.investopedia.com/terms/c/costbasis.asp
-    """
-    df = get_remaining_lots_after_fifo_matching(transactions)
-    df = _calculate_cost_basis(df)
-
-    return Money(df['costBasis'].abs().sum())
 
 
 def calculate_cost_basis_by_security(transactions: DataFrame[TransactionSchema]) -> pd.Series:

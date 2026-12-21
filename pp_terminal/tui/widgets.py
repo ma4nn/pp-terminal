@@ -203,7 +203,7 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
 
     def _show_message(self, row: int) -> None:
         message = self.messages[row] if row < len(self.messages) else None
-        self.border_subtitle = Content.from_rich_text(Text.from_markup(RichOutputStrategy().render_messages([message['text']], message['isError'])), self.app.console) \
+        self.border_subtitle = Content.from_rich_text(Text.from_markup(RichOutputStrategy().render_violations([message['text']], message['isError'], {})), self.app.console) \
             if message else Content(self._options.caption)  # below its rows, instead of the caption
 
     def source_row(self, row: int) -> pd.Series:

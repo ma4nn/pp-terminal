@@ -100,8 +100,8 @@ def provide_validation_results(portfolio_with_negative_balances: Portfolio) -> d
 def test_negative_balance_warning_without_config(validation_results: dict[str, ValidationResult]) -> None:
     """The rule is built-in and must run even with an empty configuration."""
     assert len(validation_results['sec-oversold'].violations) == 1
-    assert 'negative share balance' in validation_results['sec-oversold'].messages
-    assert '-3.00 in "Account 1"' in validation_results['sec-oversold'].messages
+    assert 'negative share balance' in '; '.join(validation_results['sec-oversold'].violation_messages)
+    assert '-3.00 in "Account 1"' in '; '.join(validation_results['sec-oversold'].violation_messages)
 
 
 def test_negative_balance_is_warning_not_error(validation_results: dict[str, ValidationResult]) -> None:
@@ -111,7 +111,7 @@ def test_negative_balance_is_warning_not_error(validation_results: dict[str, Val
 def test_negative_balance_in_one_account_despite_positive_net(validation_results: dict[str, ValidationResult]) -> None:
     """A negative balance in one account must be flagged even if the net across accounts is positive."""
     assert len(validation_results['sec-cross'].violations) == 1
-    assert '-3.00 in "Account 2"' in validation_results['sec-cross'].messages
+    assert '-3.00 in "Account 2"' in '; '.join(validation_results['sec-cross'].violation_messages)
 
 
 def test_no_warning_for_healthy_flat_and_dust_positions(validation_results: dict[str, ValidationResult]) -> None:

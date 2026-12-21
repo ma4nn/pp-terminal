@@ -23,7 +23,7 @@ import pandas as pd
 import pytest
 from rich.console import Console
 
-from pp_terminal.output.strategy import THEME
+from pp_terminal.output.strategy import THEME, RichOutputStrategy
 from pp_terminal.domain.schemas import Attribute, PriceFreshness
 from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, total_row, attribute_value_formatter, format_value, price_freshness_formatter, sort_tree, tree_labels
 
@@ -214,6 +214,29 @@ def test_money_value_renders_with_currency_formatting() -> None:
     table.add_df(df)
 
     assert re.search(r'210[.,]50', _render(table))
+
+
+def test_text_with_brackets_renders_as_it_is() -> None:
+    df = pd.DataFrame({'name': ['Fund [dist]', 'Fund [/]']}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert 'Fund [dist]' in out
+    assert 'Fund [/]' in out
+
+
+def test_messages_keep_their_markup_but_not_the_one_of_their_text() -> None:
+    messages = RichOutputStrategy().render_violations(['[dist] has passed [/]'], True, {})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(pd.DataFrame({'name': ['Alpha'], 'messages': [messages]}, index=['a']))
+
+    out = _render(table)
+
+    assert ' ERR ' in out
+    assert '[dist] has passed [/]' in out
+    assert 'tag.error' not in out
 
 
 def test_nan_money_value_renders_blank() -> None:

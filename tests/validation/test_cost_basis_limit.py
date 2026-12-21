@@ -21,10 +21,12 @@
 import logging
 from datetime import datetime
 from typing import Any
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
+from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
@@ -135,9 +137,9 @@ def test_cost_basis_limit_fail(portfolio_with_purchases_and_sales: Portfolio) ->
 
     # sec-a should fail
     assert results['sec-a'].has_errors
-    assert 'current cost basis' in results['sec-a'].messages
-    assert '4500.00' in results['sec-a'].messages
-    assert 'exceeds limit 3000.00' in results['sec-a'].messages
+    assert 'current cost basis' in '; '.join(results['sec-a'].violation_messages)
+    assert '4500.00' in '; '.join(results['sec-a'].violation_messages)
+    assert 'exceeds limit 3000.00' in '; '.join(results['sec-a'].violation_messages)
 
     # sec-b and sec-c should pass
     assert not results['sec-b'].has_errors
@@ -201,8 +203,8 @@ def test_attribute_based_rule(portfolio_with_purchases_and_sales: Portfolio) -> 
     assert not results['sec-a'].has_errors
     # sec-b should fail
     assert results['sec-b'].has_errors
-    assert '2000.00' in results['sec-b'].messages
-    assert 'exceeds limit 1500.00' in results['sec-b'].messages
+    assert '2000.00' in '; '.join(results['sec-b'].violation_messages)
+    assert 'exceeds limit 1500.00' in '; '.join(results['sec-b'].violation_messages)
 
 
 def test_warning_severity(portfolio_with_purchases_and_sales: Portfolio) -> None:
@@ -284,7 +286,7 @@ def test_multiple_accounts_aggregated(portfolio_with_purchases_and_sales: Portfo
 
     # sec-a should fail (FIFO cost basis across acc-1 and acc-2: €5000 > €4500)
     assert results['sec-a'].has_errors
-    assert '5000.00' in results['sec-a'].messages
+    assert '5000.00' in '; '.join(results['sec-a'].violation_messages)
 
 
 def test_cost_basis_limit_counts_only_the_transactions_up_to_the_reporting_date(portfolio_with_purchases_and_sales: Portfolio) -> None:
@@ -312,3 +314,13 @@ def test_cost_basis_limit_rule_direct(caplog: pytest.LogCaptureFixture) -> None:
 
     with pytest.raises(RuntimeError):
         rule.validate(entity, 'sec-1', {})
+
+
+def test_cost_basis_is_calculated_once_for_several_rules(portfolio_with_purchases_and_sales: Portfolio) -> None:
+    rules = [{'type': 'cost-basis-limit', 'value': 3000.0, 'applies-to': [security_id]} for security_id in ('sec-a', 'sec-b')]
+
+    with patch('pp_terminal.validation.rules.calculate_cost_basis_by_security', wraps=calculate_cost_basis_by_security) as calculate:
+        results = _validate_securities(portfolio_with_purchases_and_sales, {'commands': {'validate': {'securities': {'rules': rules}}}})
+
+    assert calculate.call_count == 1
+    assert results['sec-a'].has_errors

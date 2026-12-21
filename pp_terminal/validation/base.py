@@ -64,18 +64,9 @@ class ValidationRule(ABC):
 
         return True
 
-    @abstractmethod
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:
-        """
-        Validate entity and return (is_error, message) tuple.
-
-        Returns:
-            tuple[bool, str | None]:
-                - First element: True if error occurred (severity='error' and validation failed)
-                - Second element: Violation message if validation failed, None otherwise
-        """
+    def check(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         if not self._should_apply(context):
-            return False, None
+            return None
 
         log.debug(
             'Validating %s of "%s" (%s) using value %s %s',
@@ -85,7 +76,11 @@ class ValidationRule(ABC):
             str(self._get_value(entity)),
             '(' + str(self._value) + ')' if self._value != self._get_value(entity) else '')
 
-        return False, None
+        return self.validate(entity, entity_id, context)
+
+    @abstractmethod
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
+        """Returns the violation message, if any."""
 
     def matches_entity(self, entity: pd.Series, entity_id: str) -> bool:
         if self.rule_type.endswith('-from-attribute'):

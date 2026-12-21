@@ -20,7 +20,6 @@
 from typing import cast
 
 import pandas as pd
-import pandera.pandas as pa
 from pandera.errors import SchemaError
 from pandera.typing import DataFrame
 
@@ -83,16 +82,19 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
         self._taxonomy_assignments = taxonomy_assignments if taxonomy_assignments is not None else pd.DataFrame()
         self._taxonomy_categories = taxonomy_categories if taxonomy_categories is not None else pd.DataFrame()
 
+    def _accounts_of(self, account_type: AccountType) -> DataFrame[AccountSchema]:
+        return cast(DataFrame[AccountSchema], self._accounts[self._accounts['type'] == account_type.value])
+
     @property
     def securities_accounts(self) -> DataFrame[AccountSchema]:
-        return AccountSchema.validate(self._accounts[self._accounts['type'] == AccountType.SECURITIES.value])
+        return self._accounts_of(AccountType.SECURITIES)
 
     @property
     def deposit_accounts(self) -> DataFrame[AccountSchema]:
-        return AccountSchema.validate(self._accounts[self._accounts['type'] == AccountType.DEPOSIT.value])
+        return self._accounts_of(AccountType.DEPOSIT)
 
     def _transactions_of(self, account_type: AccountType) -> DataFrame[TransactionSchema]:
-        return TransactionSchema.validate(self._transactions[self._transactions['accountType'] == account_type.value].sort_values(by=['date']))
+        return cast(DataFrame[TransactionSchema], self._transactions[self._transactions['accountType'] == account_type.value].sort_values(by=['date']))
 
     @property
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:
@@ -103,12 +105,10 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
         return cast(DataFrame[TransactionSchema], self._deposit_account_transactions.copy())
 
     @property
-    @pa.check_types
     def securities(self) -> DataFrame[SecuritySchema]:
         return self._securities
 
     @property
-    @pa.check_types
     def prices(self) -> DataFrame[SecurityPriceSchema]:
         return self._prices
 

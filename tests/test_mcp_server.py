@@ -23,6 +23,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp_types import CallToolResult
 
+from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
+from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.mcp_server import create_mcp_server
 from pp_terminal.utils.config import empty_config
 
@@ -96,6 +98,28 @@ def test_resource_reports_an_xml_file_that_became_unreadable(request: TopRequest
 
     with pytest.raises(ResourceError, match='unable to import'):
         asyncio.run(mcp.read_resource('portfolio://accounts'))
+
+
+def test_changed_xml_file_is_loaded_again_the_way_it_was_loaded_first(request: TopRequest, tmp_path: Path) -> None:
+    xml_file = tmp_path / 'portfolio.xml'
+    fixture = request.path.parent / 'fixtures' / 'kommer.ids.xml'
+    shutil.copy(fixture, xml_file)
+    loads: list[Portfolio] = []
+
+    def load() -> Portfolio:  # e.g. anonymizes into a copy that does not change on its own
+        loads.append(PpPortfolioBuilder().construct(fixture))
+        return loads[-1]
+
+    mcp = create_mcp_server(xml_file, empty_config(), load)
+    xml_file.write_text(xml_file.read_text(encoding='utf-8') + '\n', encoding='utf-8')
+    asyncio.run(mcp.read_resource('portfolio://accounts'))
+
+    assert len(loads) == 2
+
+
+def test_query_fifo_lots_rejects_a_price_for_all_securities(mcp: MCPServer) -> None:
+    with pytest.raises(ToolError, match="a price requires a security"):
+        _call(mcp, 'query_fifo_lots', {'price': 100})
 
 
 def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:

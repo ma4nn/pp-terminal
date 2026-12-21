@@ -69,7 +69,7 @@ class TaxConfig(ConfigModel):
         return [value] if isinstance(value, str) else value
 
 
-class AppConfig(ConfigModel):
+class Config(ConfigModel):
     file: str | None = None
     precision: int | None = Field(None, ge=0)
     taxonomy: str | None = None
@@ -77,15 +77,13 @@ class AppConfig(ConfigModel):
     tax: TaxConfig = Field(default_factory=TaxConfig)
 
 
-Config = AppConfig
-
 _ConfigT = TypeVar('_ConfigT', bound=ConfigModel)
 
 # python-identifier path (below "commands") of each registered command config model
 _COMMAND_PATHS: dict[type[ConfigModel], tuple[str, ...]] = {}
 
 # Global storage for the loaded config
-_loaded_config: AppConfig | None = None  # pylint: disable=invalid-name
+_loaded_config: Config | None = None  # pylint: disable=invalid-name
 _loaded_config_path: str | None = None  # pylint: disable=invalid-name
 
 
@@ -155,7 +153,7 @@ def _model_from_tree(name: str, tree: dict[str, Any], prefix: tuple[str, ...]) -
 
 
 @cache
-def build_config_model() -> type[AppConfig]:
+def build_config_model() -> type[Config]:
     _COMMAND_PATHS.clear()
     tree: dict[str, Any] = {}
     for path, model in _core_command_models().items():
@@ -167,18 +165,18 @@ def build_config_model() -> type[AppConfig]:
             log.error("config model for commands.%s conflicts with an existing section, ignoring", path)
 
     commands_model = _model_from_tree('Commands', tree, ())
-    return cast('type[AppConfig]', create_model('LoadedConfig', __base__=AppConfig, commands=(commands_model, Field(default_factory=commands_model))))
+    return cast('type[Config]', create_model('LoadedConfig', __base__=Config, commands=(commands_model, Field(default_factory=commands_model))))
 
 
-def empty_config() -> AppConfig:
+def empty_config() -> Config:
     return build_config_model()()
 
 
-def load_config(data: Mapping[str, Any]) -> AppConfig:
+def load_config(data: Mapping[str, Any]) -> Config:
     return build_config_model().model_validate(dict(data))
 
 
-def command_config(config: AppConfig, model: type[_ConfigT]) -> _ConfigT:
+def command_config(config: Config, model: type[_ConfigT]) -> _ConfigT:
     node: Any = getattr(config, 'commands')
     for ident in _COMMAND_PATHS[model]:
         node = getattr(node, ident)
@@ -203,7 +201,7 @@ def validated_toml_loader(config_path: str) -> dict[str, Any]:
     """
     Load and validate a TOML configuration file for use with typer-config.
 
-    Validates into the typed AppConfig (stored for get_config()) and returns the
+    Validates into the typed Config (stored for get_config()) and returns the
     raw mapping so typer-config can map top-level keys onto CLI option defaults.
     """
     global _loaded_config, _loaded_config_path  # pylint: disable=global-statement
@@ -244,7 +242,7 @@ def get_config_path() -> str | None:
     return _loaded_config_path
 
 
-def get_config() -> AppConfig:
+def get_config() -> Config:
     """
     Get the currently loaded configuration - should only be used with prior @use_config(validated_config_callback).
     """

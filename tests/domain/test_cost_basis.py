@@ -26,14 +26,14 @@ import pytest
 from _pytest.logging import LogCaptureFixture
 
 from pp_terminal.data.filters import filter_by_security
-from pp_terminal.domain.cost_basis import calculate_total_cost_basis
+from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType
 
 
 def test_only_purchases_no_sells(portfolio_with_purchases: Portfolio) -> None:
     """Test cost basis with only purchases (no sells)."""
-    cost_basis = calculate_total_cost_basis(portfolio_with_purchases.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio_with_purchases.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     # Lot 1: 10 shares @ €100 = €1,000
     # Lot 2: 10 shares @ €150 = €1,500
@@ -43,7 +43,7 @@ def test_only_purchases_no_sells(portfolio_with_purchases: Portfolio) -> None:
     assert cost_basis == pytest.approx(4500.0, abs=0.01)
 
 def test_purchases_and_sells(portfolio_with_sells: Portfolio) -> None:
-    cost_basis = calculate_total_cost_basis(portfolio_with_sells.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio_with_sells.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     # Purchases:
     #   2020-01-15: acc-1, 10 shares @ €100 = €1,000
@@ -71,13 +71,13 @@ def test_no_transactions() -> None:
 
     portfolio = Portfolio(accounts=accounts, transactions=None, securities=None, prices=None)
 
-    cost_basis = calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     assert cost_basis == pytest.approx(0.0)
 
 def test_no_purchases_for_security(portfolio_with_purchases: Portfolio) -> None:
     """Test with security that has no purchases."""
-    cost_basis = calculate_total_cost_basis(portfolio_with_purchases.securities_account_transactions.pipe(filter_by_security, security_id='non-existent-security'))
+    cost_basis = calculate_cost_basis_by_security(portfolio_with_purchases.securities_account_transactions.pipe(filter_by_security, security_id='non-existent-security')).sum()
 
     assert cost_basis == pytest.approx(0.0)
 
@@ -96,7 +96,7 @@ def test_all_shares_sold(portfolio_with_purchases: Portfolio) -> None:
 
     transactions = pd.concat([transactions, sales])
 
-    cost_basis = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     assert cost_basis == pytest.approx(0.0)
 
@@ -114,7 +114,7 @@ def test_sell_exceeds_purchases(portfolio_with_purchases: Portfolio, caplog: Log
     transactions = pd.concat([transactions, sales])
 
     with caplog.at_level(logging.WARNING):
-        cost_basis = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-1'))
+        cost_basis = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     # Should only match the 40 shares available in acc-1, leaving acc-2's 5 shares
     # Remaining: 5 shares @ €0 (lot 3 from acc-2) = €0
@@ -133,7 +133,7 @@ def test_sell_before_first_purchase_does_not_consume_later_lots(portfolio_with_p
     transactions = pd.concat([transactions, sales])
 
     with caplog.at_level(logging.WARNING):
-        cost_basis = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-1'))
+        cost_basis = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     assert cost_basis == pytest.approx(4500.0, abs=0.01)
     assert 'for security sec-1 on 2019-06-01 in account acc-1 could not be fully matched' in caplog.text
@@ -152,7 +152,7 @@ def test_sell_without_time_of_day_matches_purchase_later_on_the_same_day(portfol
     transactions = pd.concat([transactions, sec2_transactions])
 
     with caplog.at_level(logging.WARNING):
-        cost_basis = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-2'))
+        cost_basis = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-2')).sum()
 
     assert cost_basis == pytest.approx(2000.0, abs=0.01)
     assert 'could not be fully matched' not in caplog.text
@@ -172,11 +172,11 @@ def test_multiple_securities(portfolio_with_purchases: Portfolio) -> None:
     transactions = pd.concat([transactions, sec2_transactions])
 
     # Calculate cost basis for sec-1 (should ignore sec-2)
-    cost_basis_sec1 = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis_sec1 = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-1')).sum()
     assert cost_basis_sec1 == pytest.approx(4500.0, abs=0.01)
 
     # Calculate cost basis for sec-2 (30 - 10 = 20 shares @ €100 = €2,000)
-    cost_basis_sec2 = calculate_total_cost_basis(transactions.pipe(filter_by_security, security_id='sec-2'))
+    cost_basis_sec2 = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-2')).sum()
     assert cost_basis_sec2 == pytest.approx(2000.0, abs=0.01)
 
 
@@ -197,7 +197,7 @@ def test_cost_basis_with_fees() -> None:
     transactions = transactions.set_index(['date', 'accountId', 'securityId'])
 
     portfolio = Portfolio(accounts=accounts, transactions=transactions, securities=None, prices=None)
-    cost_basis = calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     # Total cost basis: (10 shares * 100) + 10 fees = 1010
     assert cost_basis == pytest.approx(1010.0, abs=0.01)
@@ -225,7 +225,7 @@ def test_cost_basis_with_fees_and_sells() -> None:
     transactions = transactions.set_index(['date', 'accountId', 'securityId'])
 
     portfolio = Portfolio(accounts=accounts, transactions=transactions, securities=None, prices=None)
-    cost_basis = calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     assert cost_basis == pytest.approx(1836.0, abs=0.01)
 
@@ -249,7 +249,7 @@ def test_cost_basis_with_mixed_fees() -> None:
     transactions = transactions.set_index(['date', 'accountId', 'securityId'])
 
     portfolio = Portfolio(accounts=accounts, transactions=transactions, securities=None, prices=None)
-    cost_basis = calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     # Total: (10*100 + 0) + (10*150 + 30) + (20*100 + 0) = 1000 + 1530 + 2000 = 4530
     assert cost_basis == pytest.approx(4530.0, abs=0.01)
@@ -272,7 +272,7 @@ def test_cost_basis_delivery_inbound_with_fees() -> None:
     transactions = transactions.set_index(['date', 'accountId', 'securityId'])
 
     portfolio = Portfolio(accounts=accounts, transactions=transactions, securities=None, prices=None)
-    cost_basis = calculate_total_cost_basis(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1'))
+    cost_basis = calculate_cost_basis_by_security(portfolio.securities_account_transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     # Total cost basis: (5 shares * 0) + 25 fees = 25
     assert cost_basis == pytest.approx(25.0, abs=0.01)

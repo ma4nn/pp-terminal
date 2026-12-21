@@ -76,11 +76,7 @@ class PaidTaxValidationRule(ValidationRule):
 
         return deemed_income_by_year
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=too-many-locals,too-many-branches
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
-
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:  # pylint: disable=too-many-locals,too-many-branches
         tax_csv_data: DataFrame[TaxPaidSchema] | None = context.get('tax_csv_data')
         deemed_income_by_year: dict[int, dict[str, Any]] | None = context.get('deemed_income_by_year')
         portfolio = cast(Portfolio, context.get('portfolio'))
@@ -90,15 +86,15 @@ class PaidTaxValidationRule(ValidationRule):
             exempt_rate = portfolio.securities.loc[entity_id, exempt_rate_attr_uuid]
             if pd.notna(exempt_rate) and exempt_rate >= 1.0:
                 log.debug('Paid tax validation skipped for security %s: 100%% exempt rate', entity_id)
-                return False, None
+                return None
 
         if tax_csv_data is None or tax_csv_data.empty:
             log.debug('Paid tax validation skipped for security %s: no tax CSV data', entity_id)
-            return False, None
+            return None
 
         if deemed_income_by_year is None:
             log.debug('Paid tax validation skipped for security %s: no pre-calculated deemed income data', entity_id)
-            return False, None
+            return None
 
         mismatches = []
         shares_by_year: dict[int, pd.Series] = context['shares_by_year']  # of the past years, the current one is not taxed yet
@@ -125,7 +121,6 @@ class PaidTaxValidationRule(ValidationRule):
                 log.debug('yield values within tolerance for %d: %s vs. %s', year, calculated_value, csv_value)
 
         if mismatches:
-            message = f"unexpected/missing paid tax values: {', '.join(mismatches)}"
-            return self.is_error(), message
+            return f"unexpected/missing paid tax values: {', '.join(mismatches)}"
 
-        return False, None
+        return None

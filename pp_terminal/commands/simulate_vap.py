@@ -20,11 +20,10 @@
 from datetime import datetime
 import logging
 import threading
-from typing import Any, cast
+from typing import Any, cast, Annotated
 
 import pandas as pd
 import typer
-from typing_extensions import Annotated
 
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import get_last_year, footer

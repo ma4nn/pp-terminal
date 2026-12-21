@@ -20,8 +20,7 @@
 from datetime import datetime, date as DateType
 import logging
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar, cast
-from typing_extensions import Annotated
+from typing import Any, NamedTuple, TypeVar, cast, Annotated
 
 import pandas as pd
 import typer
@@ -92,10 +91,11 @@ def horizon_years(date: datetime, end_date: datetime) -> float:
 
 def _security_categories(portfolio: Portfolio, values: pd.Series, taxonomy: str) -> pd.Index:
     category_by_security, multi_category = build_category_map(portfolio.taxonomy_assignments, taxonomy)
-    if multi_category:
+    held_multi = [sid for sid in multi_category if sid in values.index]
+    if held_multi:
         log.warning(
             "Securities span multiple categories in '%s'; using the dominant one: %s",
-            taxonomy, _security_names(portfolio, multi_category)
+            taxonomy, _security_names(portfolio, held_multi)
         )
 
     categories = values.index.map(category_by_security)

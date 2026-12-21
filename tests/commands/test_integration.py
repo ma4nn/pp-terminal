@@ -407,7 +407,7 @@ def test_share_sell_preserve_allocation_requires_target_net(request: TopRequest,
 
     assert result.exit_code != 0
     assert isinstance(result.exception, SystemExit)  # aborted with a message, the traceback needs --verbose
-    assert '--preserve-allocation requires --target-net' in caplog.text
+    assert 'preserve-allocation requires a target net' in caplog.text
 
 
 def test_pmt_json_output(request: TopRequest) -> None:

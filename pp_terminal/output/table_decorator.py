@@ -26,6 +26,7 @@ import pandas as pd
 from rich import box
 from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, RenderResult
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
@@ -114,7 +115,8 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
         formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
         return colorize(formatted, 'negative') if round(value, 2) < 0 else formatted
 
-    return '' if value is pd.NaT else str(value)
+    text = '' if value is pd.NaT else str(value)
+    return text if column_name == 'messages' else escape(text)  # only the messages of the output strategy are markup, not e.g. a security name with brackets
 
 
 def percent_attribute_columns(attributes: dict[str, Attribute]) -> tuple[str, ...]:

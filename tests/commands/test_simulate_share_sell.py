@@ -30,7 +30,7 @@ from typer.testing import CliRunner, Result
 
 from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.commands.simulate_share_sell import (
-    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options, unoffset_losses, select_fields
+    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, unoffset_losses, select_fields
 )
 from pp_terminal.main import app
 from pp_terminal.domain.portfolio import Portfolio
@@ -257,14 +257,17 @@ def test_target_gross_and_net_are_mutually_exclusive() -> None:
                               target_net=1000.0, target_gross=1000.0)
 
 
-@pytest.mark.parametrize('kwargs', [
-    {'shares': 10.0, 'target_gross': 1000.0},
-    {'target_net': 1000.0, 'target_gross': 1000.0},
-])
-def test_validate_options_rejects_conflicting_targets(kwargs: dict[str, Any]) -> None:
+def test_shares_and_target_are_mutually_exclusive() -> None:
     with pytest.raises(InputError, match="mutually exclusive"):
-        _validate_options('sec-1', kwargs.get('shares'), None, kwargs.get('target_net'),
-                          kwargs.get('target_gross'), None, None)
+        prepare_share_sell_df(Portfolio(), empty_config(), datetime(2025, 1, 1), 26.375,
+                              security_id='sec-1', shares=10.0, target_gross=1000.0)
+
+
+@pytest.mark.parametrize('kwargs', [{'shares': 10.0}, {'price': 100.0}])
+def test_shares_and_price_require_a_security(kwargs: dict[str, Any]) -> None:
+    """A price or share count given without a security would be applied to every holding."""
+    with pytest.raises(InputError, match="a security"):
+        prepare_share_sell_df(Portfolio(), empty_config(), datetime(2025, 1, 1), 26.375, **kwargs)
 
 
 def test_prepare_share_sell_df_target_gross_reaches_requested_proceeds(portfolio_with_purchases: Portfolio) -> None:

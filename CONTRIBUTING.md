@@ -12,7 +12,7 @@ reviews short and get your changes merged quickly.
   does not offer (e.g. tax simulations, sell planning, validation). Features that only expose data Portfolio Performance
   already shows or exports are out of scope.
 - If your command is rather specific to your own use case, consider shipping it as a
-  [plugin](README.md#create-your-own-command-️) instead. This needs no change in this repository.
+  [plugin](docs/plugins.md) instead. This needs no change in this repository.
 
 ## Pull Requests
 

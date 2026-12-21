@@ -2,7 +2,7 @@
 
 `simulate pmt` calculates this year's net withdrawal (after German tax) so that the portfolio lasts exactly until the end date
 at an assumed real return, and `simulate pmt-outlook` tests how that yearly recomputed withdrawal holds up over random markets.
-Both read their defaults from `[commands.simulate.pmt]` in the [configuration file](../README.md#configuration-file).
+Both read their defaults from `[commands.simulate.pmt]` in the [configuration file](../README.md#configuration).
 
 ## Expected Returns
 

@@ -32,6 +32,17 @@ plan offer different columns, `--fields=xx` lists the available ones.
 `simulate vap` calculates the Vorabpauschale (preliminary taxes) for Germany:
 ![Vorabpauschale command in pp-terminal](sample_vorabpauschale.svg)
 
+Every security counts as a fund with the `exemption-rate` of `[tax]`, unless a taxonomy tells the funds apart: then only
+securities in a category listed with its exempt rate (Teilfreistellung) are funds, also in `simulate share-sell`:
+```toml
+[tax]
+fund-taxonomy = "Wertpapierart"
+
+[tax.exemption-rates]
+"Exchange Traded Fund (ETF)" = 30
+"Anleihen-ETF" = 0  # subcategories inherit the rate of their parent, unless listed
+```
+
 The calculation is based on the historical prices stored in Portfolio Performance. Banks calculate the Vorabpauschale from the
 redemption price of the fund company, so with stock exchange prices as quote source the result may slightly deviate
 from the bank statement. Distributions are only deducted if booked as dividends with the number of shares and,

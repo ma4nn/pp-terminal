@@ -18,12 +18,12 @@
 """
 
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
 import logging
 import pandas as pd
 from pandera.typing import DataFrame
 
-from pp_terminal.data.tax import load_prepaid_tax_data
+from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TaxPaidSchema, Percent
@@ -58,7 +58,7 @@ class PaidTaxValidationRule(ValidationRule):
             'shares_by_year': {year: PortfolioSnapshot(portfolio, datetime(year, 12, 31)).shares.groupby(level='securityId').sum()
                                for year in range(_START_YEAR, snapshot.date.year)},
             'tax_csv_data': tax_csv_data,
-            'exempt_rate_attr_uuid': config.tax.exemption_rate_attribute,
+            'funds': fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates).index,
         }
 
     @staticmethod
@@ -79,14 +79,11 @@ class PaidTaxValidationRule(ValidationRule):
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:  # pylint: disable=too-many-locals,too-many-branches
         tax_csv_data: DataFrame[TaxPaidSchema] | None = context.get('tax_csv_data')
         deemed_income_by_year: dict[int, dict[str, Any]] | None = context.get('deemed_income_by_year')
-        portfolio = cast(Portfolio, context.get('portfolio'))
-        exempt_rate_attr_uuid: str | None = context.get('exempt_rate_attr_uuid')
+        funds: pd.Index | None = context.get('funds')
 
-        if exempt_rate_attr_uuid and exempt_rate_attr_uuid in portfolio.securities.columns:
-            exempt_rate = portfolio.securities.loc[entity_id, exempt_rate_attr_uuid]
-            if pd.notna(exempt_rate) and exempt_rate >= 1.0:
-                log.debug('Paid tax validation skipped for security %s: 100%% exempt rate', entity_id)
-                return None
+        if funds is not None and entity_id not in funds:
+            log.debug('Paid tax validation skipped for security %s: no fund', entity_id)
+            return None
 
         if tax_csv_data is None or tax_csv_data.empty:
             log.debug('Paid tax validation skipped for security %s: no tax CSV data', entity_id)

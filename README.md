@@ -100,7 +100,7 @@ The server reads your [configuration file](#configuration) as usual, e.g. for th
 > replace names and notes and to alter amounts and dates (ISINs and WKNs are kept, so the assistant still recognizes the
 > securities). The results then no longer match your real portfolio, and changes to the file need a restart of the server.
 
-## Command Line
+## Command Line (CLI)
 
 Every tab of the terminal app is a command as well, ready for scripts, cron jobs or piping into other tools:
 ```bash

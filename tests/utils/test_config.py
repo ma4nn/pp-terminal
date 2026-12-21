@@ -134,7 +134,7 @@ def test_should_expose_typed_config_after_load(request: TopRequest) -> None:
     validated_toml_loader(str(request.path.parent.parent / 'fixtures' / 'kommer.toml'))
 
     assert get_config().tax.rate == pytest.approx(27.375)
-    assert get_config().tax.exemption_rate_attribute == '2baac2d0-459b-4b41-a0ef-d7dad0866892'
+    assert get_config().tax.exemption_rate == pytest.approx(30)
 
 def test_should_parse_native_toml_date(tmp_path: Path) -> None:
     validated_toml_loader(_write_config(tmp_path, '[commands.simulate.pmt]\nend-date = 2055-12-31\n'))

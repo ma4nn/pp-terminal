@@ -106,17 +106,20 @@ def test_vap_without_paid_tax_validation_has_no_messages() -> None:
     assert all('messages' not in row for row in json.loads(result.stdout))
 
 
-@pytest.mark.parametrize('config, hinted', [(('--config', 'kommer.toml'), False), ((), True)])
-def test_vap_hints_at_the_exempt_rate_attribute_only_without_one(monkeypatch: pytest.MonkeyPatch, config: tuple[str, ...], hinted: bool) -> None:
+@pytest.mark.parametrize('tax_config, hinted', [('fund-taxonomy = "Anlagekategorien"\n[tax.exemption-rates]\nFremdkapital = 0\n', False), ('', True)])
+def test_vap_hints_at_the_fund_taxonomy_only_without_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tax_config: str, hinted: bool) -> None:
     monkeypatch.chdir(FIXTURES)
+    config = tmp_path / 'config.toml'
+    config.write_text(f'[tax]\n{tax_config}', encoding='utf-8')
 
     result = CliRunner().invoke(app, [
-        '--file', 'kommer.ids.xml', *config, '--output', 'table', '--no-cache',
+        '--file', 'kommer.ids.xml', '--config', str(config), '--output', 'table', '--no-cache',
         'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert ('custom security attribute' in result.output) is hinted
+    assert ('fund-taxonomy' in result.output) is hinted
+    assert ('Amazon' in result.output) is hinted  # no fund, as it is not assigned to a category with an exempt rate
 
 
 @pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])

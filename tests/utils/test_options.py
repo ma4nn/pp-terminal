@@ -78,6 +78,12 @@ def test_should_return_default_exempt_rate_instead_of_prompting_while_only_parsi
 
     assert exempt_rate_callback(_make_ctx({}, resilient_parsing=True), _PARAM, None) == pytest.approx(30.0)
 
+def test_should_not_prompt_for_exempt_rate_with_a_fund_taxonomy(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fail_prompt(monkeypatch)
+    tax = {'fund-taxonomy': 'Wertpapierart', 'exemption-rates': {'Exchange Traded Fund (ETF)': 30.0}}
+
+    assert exempt_rate_callback(_make_ctx({'tax': tax}), _PARAM, None) == pytest.approx(30.0)
+
 def test_should_prompt_for_exempt_rate_when_neither_cli_nor_config_provided(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(typer, 'prompt', lambda *args, **kwargs: 70.0)
 

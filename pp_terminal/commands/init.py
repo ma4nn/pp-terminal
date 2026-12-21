@@ -57,10 +57,15 @@ CONFIG_TEMPLATE = """\
 #files = ["taxes_paid.csv"]
 # Partial exemption in percent (Teilfreistellung), e.g. 30 for equity funds.
 #exemption-rate = 30.0
-# Attribute UUID whose per-security value overrides exemption-rate.
-#exemption-rate-attribute = "b3c38686-2d22-4b5d-8e38-e61dcf6fdde3"
+# Taxonomy to tell the funds apart: only securities in a category of [tax.exemption-rates] are funds.
+#fund-taxonomy = "Wertpapierart"
 # Annual tax-free allowance (Sparerpauschbetrag) in account currency.
 #allowance = 1000.0
+
+# Partial exemption in percent per category of the fund-taxonomy, instead of exemption-rate.
+#[tax.exemption-rates]
+#Aktienfonds = 30.0
+#"Exchange Traded Fund (ETF)" = 30.0
 
 # --- View: accounts ---
 

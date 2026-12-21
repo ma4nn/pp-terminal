@@ -93,7 +93,8 @@ make test               # Run pytest test suite
 uv run pytest           # Run pytest directly
 ```
 
-Test fixtures are in `tests/fixtures/` with sample Portfolio Performance XML files.
+Test fixtures are in `tests/fixtures/` with sample Portfolio Performance XML files.  
+The `kommer(.ids).xml` files are based on the kommer sample that ships with Portfolio Performance.
 
 ### Code Quality
 ```bash

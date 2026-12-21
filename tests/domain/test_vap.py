@@ -30,6 +30,7 @@ from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
 from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
+from pp_terminal.data.tax import fund_exempt_rates
 from tests.conftest import TAX_RATE
 
 
@@ -73,7 +74,7 @@ def test_inyear_buy(sample_accounts: pd.DataFrame, sample_transactions: pd.DataF
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, 2.29, TAX_RATE, exempt_rate_percent=0.0)
+    result = calculate_vap(snapshot_begin, snapshot_end, 2.29, TAX_RATE)
 
     assert not result.empty
     assert_frame_equal(expected_df, result.round(2))
@@ -97,7 +98,7 @@ def _vap_2024(portfolio: Portfolio) -> DataFrame[VapResultSchema]:
         PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
         base_rate_percent=2.29,
         tax_rate_percent=TAX_RATE,
-        exempt_rate_percent=30)
+        exempt_rates=fund_exempt_rates(portfolio, 30.0))
 
 
 def test_buy_on_january_first_is_not_double_counted(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
@@ -174,13 +175,19 @@ def test_single_security_buy_only(   # pylint: disable=too-many-arguments,too-ma
         snapshot_end,
         base_rate_percent=base_rate_percent,
         tax_rate_percent=tax_rate_percent,
-        exempt_rate_percent=30)
+        exempt_rates=fund_exempt_rates(snapshot_end.portfolio, 30.0))
 
     if expected_tax_value == 0:
         assert result.empty
     else:
         assert not result.empty
         assert_frame_equal(expected_df, round(result, 2))
+
+
+def _kommer_exempt_rates(portfolio: Portfolio) -> pd.Series:
+    """The funds of the demo portfolio by its "Teilfreistellung" attribute, where 100% marks the stocks."""
+    rates = (portfolio.securities['2baac2d0-459b-4b41-a0ef-d7dad0866892'].astype(float) * 100).round(6).fillna(30.0)
+    return rates[rates < 100]
 
 
 def test_kommer_2023(request: TopRequest) -> None:
@@ -198,7 +205,7 @@ def test_kommer_2023(request: TopRequest) -> None:
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2023), TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
+    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2023), TAX_RATE, _kommer_exempt_rates(portfolio))
 
     assert not result.empty
     assert_frame_equal(expected_df, result.round(5))
@@ -227,7 +234,7 @@ def test_kommer_2024(request: TopRequest) -> None:
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2024), TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
+    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2024), TAX_RATE, _kommer_exempt_rates(portfolio))
 
     assert_frame_equal(expected_df, result.round(5))
 
@@ -260,7 +267,7 @@ def test_full_exempt_rate(request: TopRequest) -> None:
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2021, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2021, 12, 31))
 
-    result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rate_percent=100.0)
+    result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rates=fund_exempt_rates(portfolio, 100.0))
 
     assert result.empty
 

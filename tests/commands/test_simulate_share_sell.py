@@ -306,15 +306,17 @@ def test_tax_ratio_is_tax_share_of_gross_proceeds(portfolio_with_purchases: Port
     assert (result['taxRatio'] > 0).any()
 
 
-@pytest.mark.parametrize('attribute, exempt_rate', [(0.15, 15.0), (None, 30.0)])
-def test_exempt_rate_is_taken_from_the_security_attribute(
-        portfolio_with_purchases: Portfolio, attribute: float | None, exempt_rate: float
+@pytest.mark.parametrize('category, exempt_rate', [('Mischfonds', 15.0), ('Aktie', 0.0), (None, 0.0)])
+def test_exempt_rate_is_taken_from_the_category_in_the_fund_taxonomy(
+        portfolio_with_purchases: Portfolio, category: str | None, exempt_rate: float
 ) -> None:
-    attribute_id = '2baac2d0-459b-4b41-a0ef-d7dad0866892'
     priced = _priced_portfolio(portfolio_with_purchases)
+    categories = pd.DataFrame([['Fondsart', name, None] for name in ('Mischfonds', 'Aktie')], columns=['taxonomyName', 'name', 'parent'], index=['Mischfonds', 'Aktie'])
+    assignments = pd.DataFrame([['Fondsart', 'sec-1', 'security', category, category]] if category else [],
+                               columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId'])
     portfolio = Portfolio(accounts=priced.securities_accounts, transactions=priced.securities_account_transactions,
-                          securities=priced.securities.assign(**{attribute_id: [attribute]}), prices=priced.prices)
-    config = load_config({'tax': {'exemption-rate': 30.0, 'exemption-rate-attribute': attribute_id}})
+                          securities=priced.securities, prices=priced.prices, taxonomy_categories=categories, taxonomy_assignments=assignments)
+    config = load_config({'tax': {'exemption-rate': 30.0, 'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Mischfonds': 15.0}}})
 
     result = prepare_share_sell_df(portfolio, config, datetime(2025, 1, 1), 26.375)
 

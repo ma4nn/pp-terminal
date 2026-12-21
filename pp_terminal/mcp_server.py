@@ -38,7 +38,7 @@ from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.data.filters import clean_for_display
-from pp_terminal.data.tax import load_prepaid_tax_data
+from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
@@ -293,7 +293,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
 
         result = calculate_vap(
             snapshot_begin, snapshot_end,
-            base_rate_pct, tax_rate_pct, exempt_rate_percent=config.tax.exemption_rate, exempt_rate_attr_uuid=config.tax.exemption_rate_attribute
+            base_rate_pct, tax_rate_pct, fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates)
         )
 
         if result.empty:

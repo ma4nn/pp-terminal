@@ -25,7 +25,6 @@ import numpy as np
 from pandera.typing import DataFrame
 
 from pp_terminal.data.filters import filter_by_type, drop_empty_values
-from pp_terminal.data.tax import get_exempt_multiplier_per_security
 from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
@@ -122,11 +121,11 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
         snapshot_period_end: PortfolioSnapshot,
         base_rate_percent: Percent,
         tax_rate_percent: Percent,
-        exempt_rate_percent: Percent = 0.0,
-        exempt_rate_attr_uuid: str | None = None
+        exempt_rates: pd.Series | None = None
 ) -> DataFrame[VapResultSchema]:
     """
-    Calculate detailed Vorabpauschale (VAP) for German tax purposes.
+    Calculate detailed Vorabpauschale (VAP) for German tax purposes, for the funds given by their exempt rate in percent
+    (if omitted, every security is a fund without exemption).
 
     Returns:
         DataFrame with VAP amounts per security and account.
@@ -142,16 +141,9 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
 
     vap = vap * tax_rate_percent / 100
 
-    if not vap.empty:
-        exempt_multiplier = get_exempt_multiplier_per_security(
-            snapshot_period_end.portfolio,
-            exempt_rate_percent,
-            exempt_rate_attr_uuid
-        )
-
-        if not exempt_multiplier.empty:
-            exempt_rate_df = exempt_multiplier.to_frame(0)
-            vap = exempt_rate_df.mul(vap.to_frame(), level='securityId').iloc[:, 0]
+    if exempt_rates is not None:
+        is_fund = vap.index.get_level_values('securityId').isin(exempt_rates.index)
+        vap = vap[is_fund].mul(1 - exempt_rates / 100, level='securityId')
 
     if not vap.empty:
         vap = vap.unstack(level='accountId')
@@ -193,8 +185,7 @@ def calculate_vap_by_security(
         portfolio: Portfolio,
         year: int,
         tax_rate_percent: Percent,
-        default_exempt_rate_percent: Percent = 0.0,
-        exempt_rate_attr_uuid: str | None = None
+        exempt_rates: pd.Series
 ) -> dict[str, Money] | None:
     """
     Calculate total VAP per security, summed across all securities accounts.
@@ -212,8 +203,7 @@ def calculate_vap_by_security(
         snapshot_end,
         base_rate_percent,
         tax_rate_percent,
-        default_exempt_rate_percent,
-        exempt_rate_attr_uuid
+        exempt_rates
     )
 
     if vap_result.empty:
@@ -245,8 +235,7 @@ def calculate_vap_by_account(  # pylint: disable=too-many-arguments,too-many-pos
         portfolio: Portfolio,
         year: int,
         tax_rate_percent: Percent,
-        default_exempt_rate_percent: Percent = 0.0,
-        exempt_rate_attr_uuid: str | None = None
+        exempt_rates: pd.Series
 ) -> dict[str, Money] | None:
     """
     Calculate total VAP liability per deposit account.
@@ -264,8 +253,7 @@ def calculate_vap_by_account(  # pylint: disable=too-many-arguments,too-many-pos
         snapshot_end,
         base_rate_percent,
         tax_rate_percent,
-        default_exempt_rate_percent,
-        exempt_rate_attr_uuid
+        exempt_rates
     )
 
     if vap_result.empty:

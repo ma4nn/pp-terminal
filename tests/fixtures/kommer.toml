@@ -7,7 +7,12 @@ precision = 4
 [tax]
 rate = 27.375
 exemption-rate = 30
-exemption-rate-attribute = "2baac2d0-459b-4b41-a0ef-d7dad0866892"
+fund-taxonomy = "Wertpapierart"
+
+[tax.exemption-rates]
+"Exchange Traded Fund (ETF)" = 30
+"Anleihen-ETF" = 0
+"Rohstoff-ETF" = 0
 
 [commands.view.securities]
 fields = ["SecurityId", "WKN", "Name", "Shares", "c1c24e1e-0901-4cf1-a9af-9d13d50ef63e", "fcb8490a-0121-4fa7-950c-a06cdd6ac4f9", "Messages"]

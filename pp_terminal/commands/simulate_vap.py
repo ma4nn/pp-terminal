@@ -33,7 +33,7 @@ from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Percent, Money, PriceFreshness
 from pp_terminal.domain.price_freshness import price_freshness
-from pp_terminal.data.tax import has_exempt_rate_attribute
+from pp_terminal.data.tax import fund_exempt_rates
 from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, apply_allowance_to_vap
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
 from pp_terminal.commands.metadata import command_metadata
@@ -65,7 +65,7 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
         year: Annotated[datetime, typer.Option(formats=["%Y"], help="The year to calculate the preliminary tax for", prompt=True, callback=set_begin, default_factory=get_last_year)],
         base_rate: Annotated[Percent, typer.Option(help="The base rate (Basiszinssatz)", min=-100, max=100, prompt="Base Rate (%)", prompt_required=True, default_factory=_get_base_rate_percent_by_year)],
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
-        exempt_rate: Annotated[Percent, typer.Option(help="Default exemption rate (Teilfreistellung), can be overwritten for each security.", min=0, max=100, callback=exempt_rate_callback)] = None,  # type: ignore
+        exempt_rate: Annotated[Percent, typer.Option(help="Exemption rate (Teilfreistellung) of all securities, unless a fund taxonomy is configured.", min=0, max=100, callback=exempt_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag still available this year", min=0, callback=allowance_callback)] = None  # type: ignore
 ) -> None:
     """
@@ -75,14 +75,14 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     output = cast(OutputStrategy, ctx.obj.output)
     config = cast(Config, ctx.obj.config)
 
-    exempt_rate_uuid = config.tax.exemption_rate_attribute
-    if not has_exempt_rate_attribute(portfolio, exempt_rate_uuid):
-        console.print(output.hint('You can define the exempt rate per each security individually by creating a custom security attribute of type "Percent Number" in Portfolio Performance and add it to pp-terminal configuration file.'))
+    if config.tax.fund_taxonomy is None:
+        console.print(output.hint(f'Every security is treated as a fund with an exempt rate of {exempt_rate:g}%. To exclude stocks and set the exempt rate per fund, '
+                                  'classify the funds in a taxonomy in Portfolio Performance and configure it as [command]fund-taxonomy[/command].'))
 
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(year.year, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(year.year, 12, 31))
 
-    result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, exempt_rate, exempt_rate_uuid)
+    result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, fund_exempt_rates(portfolio, exempt_rate, config.tax.fund_taxonomy, config.tax.exemption_rates))
     result = apply_allowance_to_vap(result, allowance, tax_rate)
     for snapshot in (snapshot_begin, snapshot_end):
         _warn_on_outdated_prices(result, snapshot)

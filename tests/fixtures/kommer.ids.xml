@@ -1,5 +1,5 @@
 <client id="1">
-  <version>66</version>
+  <version>70</version>
   <baseCurrency>EUR</baseCurrency>
   <securities>
     <security id="2">
@@ -37987,6 +37987,248 @@
           <entry>
             <string>portfolioClassificationKey</string>
             <string>regions-msci</string>
+          </entry>
+        </data>
+      </root>
+    </taxonomy>
+    <taxonomy>
+      <id>34e0c678-f340-4a3c-b2ac-e85fdca46a1b</id>
+      <name>Wertpapierart</name>
+      <dimensions>
+        <string>Wertpapierart</string>
+      </dimensions>
+      <root id="529">
+        <id>b2731bac-e81a-446f-abcb-a0bff4cd5f58</id>
+        <name>Wertpapierart</name>
+        <color>#ca8af6</color>
+        <children>
+          <classification id="530">
+            <id>d20a40ba-c141-4872-ac1f-c699ef803a0b</id>
+            <name>Aktie</name>
+            <color>#0000ff</color>
+            <parent reference="529"/>
+            <children/>
+            <assignments>
+              <assignment>
+                <investmentVehicle class="security" reference="14"/>
+                <weight>10000</weight>
+                <rank>0</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="16"/>
+                <weight>10000</weight>
+                <rank>1</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="15"/>
+                <weight>10000</weight>
+                <rank>2</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="17"/>
+                <weight>10000</weight>
+                <rank>3</rank>
+              </assignment>
+            </assignments>
+            <weight>10000</weight>
+            <rank>0</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>Stock</string>
+              </entry>
+            </data>
+          </classification>
+          <classification id="531">
+            <id>c01b90e7-0b89-41b5-a4c7-69f71cc95e92</id>
+            <name>Aktienfonds</name>
+            <color>#ffff00</color>
+            <parent reference="529"/>
+            <children/>
+            <assignments/>
+            <weight>10000</weight>
+            <rank>1</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>Fund</string>
+              </entry>
+            </data>
+          </classification>
+          <classification id="532">
+            <id>b933aa7f-13a8-4f69-b702-d1585694d2e1</id>
+            <name>Exchange Traded Fund (ETF)</name>
+            <color>#ff0000</color>
+            <parent reference="529"/>
+            <children>
+              <classification id="533">
+                <id>9d00e336-505d-454b-81dd-aae7b73aa02a</id>
+                <name>Anleihen-ETF</name>
+                <color>#abcbe3</color>
+                <parent reference="532"/>
+                <children/>
+                <assignments>
+                  <assignment>
+                    <investmentVehicle class="security" reference="10"/>
+                    <weight>10000</weight>
+                    <rank>0</rank>
+                  </assignment>
+                </assignments>
+                <weight>10000</weight>
+                <rank>5</rank>
+              </classification>
+              <classification id="534">
+                <id>a5aeddea-2297-488d-b1fd-01ff2cf04c0f</id>
+                <name>Rohstoff-ETF</name>
+                <color>#e697b0</color>
+                <parent reference="532"/>
+                <children/>
+                <assignments>
+                  <assignment>
+                    <investmentVehicle class="security" reference="11"/>
+                    <weight>10000</weight>
+                    <rank>0</rank>
+                  </assignment>
+                </assignments>
+                <weight>0</weight>
+                <rank>6</rank>
+              </classification>
+            </children>
+            <assignments>
+              <assignment>
+                <investmentVehicle class="security" reference="6"/>
+                <weight>10000</weight>
+                <rank>0</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="9"/>
+                <weight>10000</weight>
+                <rank>2</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="7"/>
+                <weight>10000</weight>
+                <rank>3</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="8"/>
+                <weight>10000</weight>
+                <rank>4</rank>
+              </assignment>
+            </assignments>
+            <weight>10000</weight>
+            <rank>2</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>ETF</string>
+              </entry>
+            </data>
+          </classification>
+          <classification id="535">
+            <id>49a75bf8-eeee-4ae0-80ed-bc63b5fdceb5</id>
+            <name>Anleihe</name>
+            <color>#80ff80</color>
+            <parent reference="529"/>
+            <children/>
+            <assignments/>
+            <weight>10000</weight>
+            <rank>3</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>Bond</string>
+              </entry>
+            </data>
+          </classification>
+          <classification id="536">
+            <id>44f3b751-703a-4a0d-b12d-48c821660c10</id>
+            <name>Optionsschein</name>
+            <color>#cfd18f</color>
+            <parent reference="529"/>
+            <children/>
+            <assignments/>
+            <weight>10000</weight>
+            <rank>4</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>Option</string>
+              </entry>
+            </data>
+          </classification>
+          <classification id="537">
+            <id>58a8efe6-40b5-47ca-a27b-0e3c498bdbcf</id>
+            <name>Index</name>
+            <color>#9082dd</color>
+            <parent reference="529"/>
+            <children/>
+            <assignments>
+              <assignment>
+                <investmentVehicle class="security" reference="2"/>
+                <weight>10000</weight>
+                <rank>0</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="3"/>
+                <weight>10000</weight>
+                <rank>1</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="5"/>
+                <weight>10000</weight>
+                <rank>2</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="4"/>
+                <weight>10000</weight>
+                <rank>3</rank>
+              </assignment>
+              <assignment>
+                <investmentVehicle class="security" reference="12"/>
+                <weight>10000</weight>
+                <rank>4</rank>
+              </assignment>
+            </assignments>
+            <weight>10000</weight>
+            <rank>6</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>Index</string>
+              </entry>
+            </data>
+          </classification>
+          <classification id="538">
+            <id>9486a694-0407-47bc-84b1-94dbf2d932b5</id>
+            <name>Währung</name>
+            <color>#ff8000</color>
+            <parent reference="529"/>
+            <children/>
+            <assignments>
+              <assignment>
+                <investmentVehicle class="security" reference="13"/>
+                <weight>10000</weight>
+                <rank>0</rank>
+              </assignment>
+            </assignments>
+            <weight>10000</weight>
+            <rank>7</rank>
+            <data>
+              <entry>
+                <string>portfolioClassificationKey</string>
+                <string>Currency</string>
+              </entry>
+            </data>
+          </classification>
+        </children>
+        <assignments/>
+        <weight>10000</weight>
+        <rank>0</rank>
+        <data>
+          <entry>
+            <string>portfolioClassificationKey</string>
+            <string>security-type</string>
           </entry>
         </data>
       </root>

@@ -18,6 +18,7 @@
 """
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -31,37 +32,40 @@ from pp_terminal.domain.schemas import TaxPaidSchema, Percent, TaxLotSchema
 log = logging.getLogger(__name__)
 
 
-def has_exempt_rate_attribute(portfolio: Portfolio, exempt_rate_attr_uuid: str | None) -> bool:
-    return bool(exempt_rate_attr_uuid) and exempt_rate_attr_uuid in portfolio.securities.columns \
-        and bool(portfolio.securities[exempt_rate_attr_uuid].notna().any())
-
-
-def get_exempt_rate_per_security(
+def fund_exempt_rates(
     portfolio: Portfolio,
     default_exempt_rate_percent: Percent,
-    exempt_rate_attr_uuid: str | None = None
+    fund_taxonomy: str | None = None,
+    exempt_rates_by_category: Mapping[str, float] | None = None
 ) -> pd.Series:
-    """Exempt rate (Teilfreistellung) in percent per security: its attribute if set, the default otherwise."""
-    default = pd.Series(float(default_exempt_rate_percent), index=portfolio.securities.index, name='exemptRate')
-    if not exempt_rate_attr_uuid or exempt_rate_attr_uuid not in portfolio.securities.columns:
-        return default
+    """Exempt rate (Teilfreistellung) in percent of each fund, by securityId. Without a fund taxonomy every security is a fund with
+    the default rate, otherwise only those assigned to a category with a rate of its own or of a parent (stocks and others are left out)."""
+    if fund_taxonomy is None:
+        return pd.Series(float(default_exempt_rate_percent), index=portfolio.securities.index, name='exemptRate')
 
-    # the attribute holds a fraction, rounded to drop the binary noise of its conversion to percent
-    return (portfolio.securities[exempt_rate_attr_uuid].astype(float) * 100).round(6).fillna(default).rename('exemptRate')
+    categories = portfolio.taxonomy_categories
+    categories = categories if categories.empty else categories[categories['taxonomyName'] == fund_taxonomy]
+    if categories.empty:
+        raise InputError(f'the fund taxonomy "{fund_taxonomy}" does not exist in the Portfolio Performance file')
 
+    rates = exempt_rates_by_category or {}
+    if unknown := sorted(set(rates) - set(categories['name'])):
+        raise InputError(f'the taxonomy "{fund_taxonomy}" has no category "{'", "'.join(unknown)}"')
 
-def get_exempt_multiplier_per_security(
-    portfolio: Portfolio,
-    default_exempt_rate_percent: Percent,
-    exempt_rate_attr_uuid: str | None = None
-) -> pd.Series:
-    """
-    Calculate exemption multiplier (1 - exempt_rate) for each security.
+    assignments = portfolio.taxonomy_assignments
+    assignments = assignments[(assignments['taxonomyName'] == fund_taxonomy) & (assignments['itemType'] == 'security')]
+    if (split := assignments.loc[assignments['itemId'].duplicated(), 'itemId'].unique()).size:
+        names = ', '.join(portfolio.securities.loc[split, 'name'].astype(str))
+        raise InputError(f'assign each security to only one category of "{fund_taxonomy}" in Portfolio Performance: {names}')
 
-    Returns:
-        Series indexed by securityId with multiplier values (e.g., 0.70 for 30% exemption)
-    """
-    return (1 - get_exempt_rate_per_security(portfolio, default_exempt_rate_percent, exempt_rate_attr_uuid) / 100).rename('multiplier')
+    def inherited_rate(category_id: str) -> float | None:
+        while category_id in categories.index:
+            if (name := categories.at[category_id, 'name']) in rates:
+                return rates[name]
+            category_id = categories.at[category_id, 'parent']
+        return None
+
+    return assignments.set_index('itemId')['categoryId'].map(inherited_rate).dropna().astype(float).rename('exemptRate').rename_axis('securityId')
 
 
 def load_prepaid_tax_data_from_csv(

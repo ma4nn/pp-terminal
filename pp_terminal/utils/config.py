@@ -25,7 +25,7 @@ from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Mapping, TypeVar, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator, model_validator
 from typer_config import conf_callback_factory
 from typer_config.loaders import toml_loader
 
@@ -59,7 +59,8 @@ class TaxConfig(ConfigModel):
     rate: float = Field(26.375, ge=0, le=100)
     files: list[Path] = []
     exemption_rate: float = Field(30.0, ge=0, le=100)
-    exemption_rate_attribute: UUIDStr | None = None
+    fund_taxonomy: str | None = None
+    exemption_rates: dict[str, Annotated[float, Field(ge=0, le=100)]] = {}
     allowance: float = Field(1000.0, ge=0)
 
     @field_validator('files', mode='before')
@@ -67,6 +68,12 @@ class TaxConfig(ConfigModel):
     def _coerce_files(cls, value: Any) -> Any:
         # a single path may be given without wrapping it in a list
         return [value] if isinstance(value, str) else value
+
+    @model_validator(mode='after')
+    def _require_fund_taxonomy_with_rates(self) -> 'TaxConfig':
+        if bool(self.exemption_rates) != (self.fund_taxonomy is not None):
+            raise ValueError('fund-taxonomy and exemption-rates require each other')
+        return self
 
 
 class Config(ConfigModel):

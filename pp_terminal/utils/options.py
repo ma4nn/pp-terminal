@@ -51,8 +51,9 @@ def exempt_rate_callback(ctx: typer.Context, param: typer.CallbackParam, value: 
         return value
 
     # 2. Use the config value only if the user set it explicitly (a bare default should still prompt)
+    # ...or if the rates come from the fund taxonomy anyway
     tax = ctx.obj.config.tax
-    if 'exemption_rate' in tax.model_fields_set:
+    if 'exemption_rate' in tax.model_fields_set or tax.fund_taxonomy is not None:
         return Percent(tax.exemption_rate)
 
     # 3. Prompt user with 4. hard-coded default, never while the command line is only parsed (e.g. by the tui)

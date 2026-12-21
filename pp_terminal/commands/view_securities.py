@@ -25,6 +25,7 @@ from typing import Annotated, cast
 import typer
 import pandas as pd
 from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns, retired_row_labels
+from pp_terminal.data.tax import fund_exempt_rates
 from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.vap import calculate_vap_by_security
 from pp_terminal.output.column_utils import normalize_columns
@@ -93,8 +94,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
         portfolio,
         by.year,
         config.tax.rate,
-        config.tax.exemption_rate,
-        config.tax.exemption_rate_attribute
+        fund_exempt_rates(portfolio, config.tax.exemption_rate, config.tax.fund_taxonomy, config.tax.exemption_rates)
     )
     df['vap'] = df['securityId'].map(vap_by_security) if vap_by_security else None
 

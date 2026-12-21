@@ -29,7 +29,7 @@ from pydantic import Field
 
 from pp_terminal.data.filters import filter_by_security, filter_by_account
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, signed_taxable_gain
-from pp_terminal.data.tax import load_prepaid_tax_data, get_exempt_rate_per_security
+from pp_terminal.data.tax import load_prepaid_tax_data, fund_exempt_rates
 from pp_terminal.domain.sell_strategy import (
     SellStrategy, FixedSharesStrategy, MinTaxStrategy, TargetGrossStrategy, AllocationPreservingStrategy
 )
@@ -200,9 +200,9 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     if missing_prices:
         raise InputError(f"No price data for: {', '.join(missing_prices)}")
 
-    exempt_rates = get_exempt_rate_per_security(portfolio, Percent(config.tax.exemption_rate), config.tax.exemption_rate_attribute)
+    exempt_rates = fund_exempt_rates(portfolio, Percent(config.tax.exemption_rate), config.tax.fund_taxonomy, config.tax.exemption_rates)
     result = enrich_fifo_lots_per_security(all_transactions, {
-        sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, Percent(exempt_rates[sec_id]), tax_csv_data)
+        sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, Percent(exempt_rates.get(sec_id, 0.0)), tax_csv_data)
         for sec_id in security_ids
     })
     if result.empty:

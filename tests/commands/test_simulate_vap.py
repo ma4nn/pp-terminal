@@ -126,6 +126,18 @@ def test_vap_hints_at_the_fund_taxonomy_only_without_one(monkeypatch: pytest.Mon
     assert 'iShares' in result.output
 
 
+def test_vap_shows_the_exempt_rate_of_each_fund_also_if_zero() -> None:
+    arguments = ['--file', str(FIXTURES / 'kommer.ids.xml'), '--config', str(FIXTURES / 'kommer.toml'), '--no-cache']
+    command = ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0']
+
+    records = json.loads(CliRunner().invoke(app, [*arguments, '--output', 'json', *command]).stdout)
+    table = CliRunner().invoke(app, [*arguments, '--output', 'table', *command]).output
+
+    assert {row['wkn']: row['exemptRate'] for row in records if row['wkn']} == {
+        'ETF013': 30.0, 'A0RL83': 0.0, 'A0MZWQ': 30.0, 'A2DK6R': 0.0, 'A0HGWC': 30.0, 'A0J201': 30.0}
+    assert table.count('30%') == 4 and table.count(' 0%') == 2  # not in the total and the account balance
+
+
 @pytest.mark.parametrize('year, outdated', [('2024', False), ('2025', True)])
 def test_vap_warns_on_outdated_year_end_prices(caplog: pytest.LogCaptureFixture, year: str, outdated: bool) -> None:
     xml_file = FIXTURES / 'kommer.ids.xml'  # its prices end on 2025-01-20

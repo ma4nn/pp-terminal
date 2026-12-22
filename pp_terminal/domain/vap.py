@@ -293,6 +293,11 @@ def calculate_vap_by_account(  # pylint: disable=too-many-arguments,too-many-pos
     return vap_by_deposit_account if vap_by_deposit_account else None
 
 
+def add_exempt_rates(vap_result: DataFrame[VapResultSchema], exempt_rates: pd.Series) -> DataFrame[VapResultSchema]:
+    vap_result.insert(vap_result.columns.get_loc('currency') + 1, 'exemptRate', exempt_rates.reindex(vap_result.index))
+    return vap_result
+
+
 def add_account_balances(
         vap_result: DataFrame[VapResultSchema],
         portfolio: Portfolio,

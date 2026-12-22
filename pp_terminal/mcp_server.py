@@ -46,7 +46,7 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances
+from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, add_exempt_rates
 from pp_terminal.utils.config import Config
 
 log = logging.getLogger(__name__)
@@ -274,8 +274,8 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
     ) -> list[dict[str, Any]]:
         """Calculate German preliminary lump-sum tax (Vorabpauschale/VAP) per security for a given year (section 18 InvStG).
 
-        Each row is one security showing: securityId, name, WKN, currency, and one column per
-        securities account with the VAP amount. A 'Related Account Balance' row shows whether
+        Each row is one security showing: securityId, name, WKN, currency, exemptRate (Teilfreistellung in
+        percent) and one column per securities account with the VAP amount. A 'Related Account Balance' row shows whether
         the linked deposit account has sufficient funds to cover the tax.
 
         Args:
@@ -291,15 +291,13 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         snapshot_begin = PortfolioSnapshot(portfolio, datetime(effective_year, 1, 2))
         snapshot_end = PortfolioSnapshot(portfolio, datetime(effective_year, 12, 31))
 
-        result = calculate_vap(
-            snapshot_begin, snapshot_end,
-            base_rate_pct, tax_rate_pct, fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
-        )
+        exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
+        result = calculate_vap(snapshot_begin, snapshot_end, base_rate_pct, tax_rate_pct, exempt_rates)
 
         if result.empty:
             return []
 
-        result = add_account_balances(result, portfolio, snapshot_end)
+        result = add_account_balances(add_exempt_rates(result, exempt_rates), portfolio, snapshot_end)
         return _clean_records(result)
 
     def _sell_defaults(date: str | None, tax_rate: float | None) -> tuple[datetime, float]:

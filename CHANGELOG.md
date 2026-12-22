@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `view securities` marks whether the latest price is up-to-date and offers the `priceTrend` field
 - `view accounts --with-balance` to hide accounts without a balance
 - `simulate share-sell --fields`, with the tax ratio and a hint at losses not offset across securities
-- `simulate vap` shows the `paid-tax-validation` violations and warns of outdated prices
+- `simulate vap` shows the exempt rate of each fund and the `paid-tax-validation` violations, and warns of outdated prices
 
 ### Changed
 

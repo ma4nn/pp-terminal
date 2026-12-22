@@ -78,7 +78,7 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
         ])
         assert result.exit_code == 0, f"Command failed with: {result.output}"
         rows = list(csv.DictReader(io.StringIO(result.output)))
-        cols = [c for c in (rows[0].keys() if rows else []) if c not in ('wkn', 'name', 'currency')]
+        cols = [c for c in (rows[0].keys() if rows else []) if c not in ('wkn', 'name', 'currency', 'exemptRate')]
         return sum(float(r[c]) for r in rows if r.get('name') != 'Related Account Balance'
                    for c in cols if r[c] not in (None, ''))
 

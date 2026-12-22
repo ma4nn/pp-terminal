@@ -34,7 +34,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Percent, Money, PriceFreshness
 from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.data.tax import fund_exempt_rates
-from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, apply_allowance_to_vap
+from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, add_exempt_rates, apply_allowance_to_vap
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
 from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.validation.engine import ValidationResult, configured_rule_types, validate_securities
@@ -80,7 +80,8 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(year.year, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(year.year, 12, 31))
 
-    result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates))
+    exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
+    result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, exempt_rates)
     result = apply_allowance_to_vap(result, allowance, tax_rate)
     for snapshot in (snapshot_begin, snapshot_end):
         _warn_on_outdated_prices(result, snapshot)
@@ -93,9 +94,11 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
             # the valid-months of the rule refer to the reporting date, today, not to the year simulated
             result['messages'] = _paid_tax_messages(result[account_columns], validate_securities(
                 portfolio, PortfolioSnapshot(portfolio), config, rule_types={'paid-tax-validation'}, context={'years': [year.year]}), output)
-        result = add_account_balances(result, portfolio, snapshot_end)
+        result = add_account_balances(add_exempt_rates(result, exempt_rates), portfolio, snapshot_end)
 
     def format_value_with_balance_check(value: Any, index: str, row: pd.Series) -> str:
+        if index == 'exemptRate':  # the table blanks out zeros, but a fund without exemption is worth showing
+            return f'{0 if pd.isna(value) else value:g}%' if row.name in exempt_rates.index else ''
         if 'name' in row.index and row['name'] == 'Related Account Balance' and isinstance(value, Money) and index in vap_totals:
             color = 'negative' if value < vap_totals[index] else 'positive'
             return colorize(format_value(value, index, row), color)
@@ -107,6 +110,8 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
             title=f"Estimated Taxes on Vorabpauschale {year.year} (§18 InvStG)",
             show_index=False,
             footer_lines=1,
+            non_summable_columns=('exemptRate',),
+            keep_columns=('exemptRate',),
             value_formatter=format_value_with_balance_check
         )
     ))

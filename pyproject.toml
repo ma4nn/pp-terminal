@@ -5,7 +5,7 @@ authors = [{ name = "Christoph Massmann", email = "chris@dev-investor.de" }]
 requires-python = ">=3.13,<4.0.0"
 license = "GPL-3.0-or-later"
 dependencies = [
-    "typer>=0.29.2,<0.30.0",
+    "typer>=0.29.5,<0.30.0",
     "pandas (>=3.0.3,<4.0.0)",
     "rich (>=14.3.4,<16.0.0)",
     "pandera>=0.29.0,<0.37.0",

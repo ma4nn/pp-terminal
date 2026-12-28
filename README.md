@@ -14,8 +14,7 @@ which shares to sell to minimize taxes, how much Vorabpauschale is due or how mu
 
 It covers the nice-to-have features that won't make it into the official Portfolio Performance app, be it because of
 (country-)specific tax rules, complex Java implementation, highly individual requirements or too many edge-cases.
-This includes **specific tax concepts** like FIFO, [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale), [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag),
-[Grundfreibetrag](https://de.wikipedia.org/wiki/Grundfreibetrag_(Deutschland)), [Günstigerprüfung](https://de.wikipedia.org/wiki/G%C3%BCnstigerpr%C3%BCfung)
+This includes **specific tax concepts** like FIFO, [Vorabpauschale](https://de.wikipedia.org/wiki/Vorabpauschale), [Sparer-Pauschbetrag](https://de.wikipedia.org/wiki/Sparer-Pauschbetrag)
 and [Teilfreistellungen](https://de.wikipedia.org/wiki/Investmentsteuergesetz_(Deutschland)).
 
 > [!IMPORTANT]

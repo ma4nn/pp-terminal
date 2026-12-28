@@ -129,6 +129,37 @@ def test_prepare_pmt_result_applies_the_exempt_rate_of_the_funds(portfolio_with_
     assert withdrawal_base(portfolio, config, _DATE, _TAX_RATE).exempt_rate == pytest.approx(30.0)  # passed on to the outlook
 
 
+def _savings_plan_portfolio(prices: dict[str, float]) -> Portfolio:
+    """Each security was bought twice in one securities account: 100 shares at 50 in 2015 and, where its price is below 150, 100 at 150 in 2024."""
+    accounts = pd.DataFrame([['Depot', AccountType.SECURITIES.value, None, False, 'EUR']],
+                            columns=['name', 'type', 'referenceAccount', 'isRetired', 'currency'], index=pd.Index(['depot'], name='accountId'))
+    buys = [[datetime(2015, 1, 15), 'depot', security_id, TransactionType.BUY.value, -5000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]
+            for security_id in prices]
+    buys += [[datetime(2024, 1, 15), 'depot', 'etf-x', TransactionType.BUY.value, -15000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]]
+    transactions = pd.DataFrame(buys, columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
+    securities = pd.DataFrame([[security_id.upper(), security_id, 'EUR'] for security_id in prices], columns=['name', 'wkn', 'currency'],
+                              index=pd.Index(list(prices), name='securityId'))
+    quotes = pd.DataFrame([[datetime(2024, 12, 31), security_id, price] for security_id, price in prices.items()], columns=['date', 'securityId', 'price'])
+    return Portfolio(accounts=accounts, transactions=transactions.set_index(['date', 'accountId', 'securityId']),
+                     securities=securities, prices=quotes.set_index(['date', 'securityId']))
+
+
+@pytest.mark.parametrize('prices, gain_of_the_gaining_lots, market_value, expected_tax', [
+    ({'etf-x': 100.0}, 5000.0, 20000.0, 65.94),  # +5000 on the lot of 2015, -5000 on the one of 2024
+    ({'etf-x': 90.0, 'etf-y': 100.0}, 9000.0, 28000.0, 118.69),  # etf-x: +4000 and -6000, etf-y: +5000
+])
+def test_prepare_pmt_result_does_not_offset_gains_with_the_losses_of_lots_a_withdrawal_leaves_unsold(
+        prices: dict[str, float], gain_of_the_gaining_lots: float, market_value: float, expected_tax: float
+) -> None:
+    """A withdrawal sells the oldest lots only (FIFO), so the losses of the newer ones are not realized and must not lower the tax."""
+    row = prepare_pmt_result(_savings_plan_portfolio(prices), empty_config(), _DATE, _TAX_RATE, [0.0], datetime(2045, 1, 1), allowance=0.0).iloc[0]
+
+    gross = market_value / 20
+    assert row['grossPerYear'] == pytest.approx(gross)
+    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(gross * gain_of_the_gaining_lots / market_value * _TAX_RATE / 100)
+    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(expected_tax, abs=0.005)
+
+
 def test_prepare_pmt_result_allowance_shelters_small_gain(portfolio_with_prices: Portfolio) -> None:
     result = prepare_pmt_result(portfolio_with_prices, empty_config(), _DATE, _TAX_RATE, [5.0], _END_DATE, allowance=10000.0)
 

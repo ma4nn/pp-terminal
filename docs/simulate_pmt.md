@@ -4,6 +4,10 @@
 at an assumed real return, and `simulate pmt-outlook` tests how that yearly recomputed withdrawal holds up over random markets.
 Both read their defaults from `[commands.simulate.pmt]` in the [configuration file](../README.md#configuration).
 
+The tax assumes that a withdrawal sells the same share of every holding and of the cash, oldest lots first (FIFO), and nets
+gains and losses only within a holding. The oldest lots usually carry the highest gains, so the first withdrawals bear more
+tax than the average gain of all lots suggests. `simulate share-sell --target-gross` plans the orders of a withdrawal.
+
 ## Expected Returns
 
 `simulate pmt` computes one scenario per `returns` entry: a fixed rate, or a per-category table blended over your current

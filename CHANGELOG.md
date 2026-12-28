@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and losses within an order and applies the exempt rate of each fund
 - Funds and their exempt rates are configured per taxonomy category (`fund-taxonomy`, `[tax.exemption-rates]`), without
   it every security is a fund without exemption; `exemption-rate`, `exemption-rate-attribute` and `simulate vap --exempt-rate` are removed
+- `simulate pmt` and `simulate pmt-outlook` tax the lots a withdrawal sells (the same share of every holding, oldest lots
+  first) instead of the average gain of all lots, which underestimated the tax of the first withdrawals
 - CSV and JSON output: camelCase columns in `view taxonomies`, only the requested fields in `view securities`, dates as ISO strings
 - Validation rules and the cost basis refer to the reporting date (e.g. `--by`) instead of today
 - The MCP server requires `mcp` 2.x

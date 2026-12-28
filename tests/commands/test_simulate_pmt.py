@@ -24,6 +24,7 @@ import pandas as pd
 import pytest
 
 from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, withdrawal_base, split_return_scenario, _format_value, _next_step_hint, resolve_return_scenarios
+from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df
 from pp_terminal.domain.amortization import amortization_factor
 from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.domain.portfolio import Portfolio
@@ -101,7 +102,8 @@ def test_prepare_pmt_result_taxes_the_drawn_gain(portfolio_with_prices: Portfoli
 
     row = result.iloc[0]
     gross = 9000.0 * amortization_factor(0.05, _HORIZON_YEARS)
-    gain_per_euro = 4500.0 / 9000.0  # no Teilfreistellung without a fund taxonomy
+    # the same share of acc-1 (8000, oldest lot bought at 100) and acc-2 (1000, a gift) is sold; no Teilfreistellung without a fund taxonomy
+    gain_per_euro = (8000.0 * 0.5 + 1000.0) / 9000.0
     expected_tax = gross * gain_per_euro * _TAX_RATE / 100
 
     assert row['grossPerYear'] == pytest.approx(gross)
@@ -125,8 +127,8 @@ def test_prepare_pmt_result_applies_the_exempt_rate_of_the_funds(portfolio_with_
     row = prepare_pmt_result(portfolio, config, _DATE, _TAX_RATE, [5.0], _END_DATE, allowance=0.0).iloc[0]
 
     gross = 9000.0 * amortization_factor(0.05, _HORIZON_YEARS)
-    assert row['netPerYear'] == pytest.approx(gross - gross * 4500.0 * (1 - 0.30) / 9000.0 * _TAX_RATE / 100)
-    assert withdrawal_base(portfolio, config, _DATE, _TAX_RATE).exempt_rate == pytest.approx(30.0)  # passed on to the outlook
+    assert row['netPerYear'] == pytest.approx(gross - gross * 5000.0 * (1 - 0.30) / 9000.0 * _TAX_RATE / 100)
+    assert set(withdrawal_base(portfolio, config, _DATE, _TAX_RATE).lots['exemptRate']) == {30.0}  # passed on to the outlook
 
 
 def _savings_plan_portfolio(prices: dict[str, float]) -> Portfolio:
@@ -144,20 +146,28 @@ def _savings_plan_portfolio(prices: dict[str, float]) -> Portfolio:
                      securities=securities, prices=quotes.set_index(['date', 'securityId']))
 
 
-@pytest.mark.parametrize('prices, gain_of_the_gaining_lots, market_value, expected_tax', [
-    ({'etf-x': 100.0}, 5000.0, 20000.0, 65.94),  # +5000 on the lot of 2015, -5000 on the one of 2024
-    ({'etf-x': 90.0, 'etf-y': 100.0}, 9000.0, 28000.0, 118.69),  # etf-x: +4000 and -6000, etf-y: +5000
-])
-def test_prepare_pmt_result_does_not_offset_gains_with_the_losses_of_lots_a_withdrawal_leaves_unsold(
-        prices: dict[str, float], gain_of_the_gaining_lots: float, market_value: float, expected_tax: float
-) -> None:
-    """A withdrawal sells the oldest lots only (FIFO), so the losses of the newer ones are not realized and must not lower the tax."""
+_SAVINGS_PLANS = [
+    ({'etf-x': 100.0}, 20000.0, 500.0),  # 10 of the shares bought at 50 are sold at 100
+    ({'etf-x': 90.0, 'etf-y': 100.0}, 28000.0, 400.0 + 250.0),  # 10 shares of etf-x at 90 and 5 of etf-y at 100, all bought at 50
+]
+
+
+@pytest.mark.parametrize('prices, market_value, expected_taxable_gain', _SAVINGS_PLANS)
+def test_prepare_pmt_result_taxes_the_oldest_lots_which_a_withdrawal_sells(prices: dict[str, float], market_value: float, expected_taxable_gain: float) -> None:
+    """The lots bought at 150 are below their cost, but a withdrawal of 5% does not sell them, so their losses must not lower the tax."""
     row = prepare_pmt_result(_savings_plan_portfolio(prices), empty_config(), _DATE, _TAX_RATE, [0.0], datetime(2045, 1, 1), allowance=0.0).iloc[0]
 
-    gross = market_value / 20
-    assert row['grossPerYear'] == pytest.approx(gross)
-    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(gross * gain_of_the_gaining_lots / market_value * _TAX_RATE / 100)
-    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(expected_tax, abs=0.005)
+    assert row['grossPerYear'] == pytest.approx(market_value / 20)
+    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(expected_taxable_gain * _TAX_RATE / 100)
+
+
+def test_prepare_pmt_result_taxes_a_single_holding_like_the_sale_of_the_same_gross_amount() -> None:
+    portfolio = _savings_plan_portfolio({'etf-x': 100.0})
+
+    row = prepare_pmt_result(portfolio, empty_config(), _DATE, _TAX_RATE, [0.0], datetime(2045, 1, 1), allowance=0.0).iloc[0]
+    sale = prepare_share_sell_df(portfolio, empty_config(), _DATE, _TAX_RATE, target_gross=row['grossPerYear'])
+
+    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(sale['totalTax'].sum())
 
 
 def test_prepare_pmt_result_allowance_shelters_small_gain(portfolio_with_prices: Portfolio) -> None:

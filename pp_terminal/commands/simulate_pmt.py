@@ -22,6 +22,7 @@ import logging
 from pathlib import Path
 from typing import Any, NamedTuple, TypeVar, cast, Annotated
 
+import numpy as np
 import pandas as pd
 import typer
 from pandera.typing import DataFrame
@@ -30,11 +31,11 @@ from pydantic import Field
 from pp_terminal.data.filters import retired_row_labels
 from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.allocation import build_category_map
-from pp_terminal.domain.amortization import amortization_factor
+from pp_terminal.domain.amortization import amortization_factor, taxable_gains
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.schemas import Money, Percent, TaxPaidSchema
+from pp_terminal.domain.schemas import Money, Percent, TaxLotSellSchema, TaxPaidSchema
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.output.table_decorator import TableOptions, format_value
@@ -65,8 +66,7 @@ class PmtConfig(ConfigModel):
 
 class WithdrawalBase(NamedTuple):
     start_capital: Money
-    taxable_gain: Money
-    exempt_rate: Percent  # of the securities, weighted by their market value
+    lots: DataFrame[TaxLotSellSchema]  # of the securities held
 
 _RESULT_COLUMNS = ['assumedReturn', 'startCapital', 'currency', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate']
 
@@ -199,16 +199,16 @@ def resolve_return_scenarios(
     return resolved
 
 
-def _taxable_position(
+def _held_lots(
         snapshot: PortfolioSnapshot,
         tax_rate: Percent,
         exempt_rates: pd.Series,
         tax_csv_data: DataFrame[TaxPaidSchema] | None
-) -> tuple[Money, Money, Percent]:
-    """Market value, taxable gain if sold today and exempt rate weighted by market value of the securities held in active accounts."""
+) -> DataFrame[TaxLotSellSchema]:
+    """The FIFO lots of the securities held in active accounts, as if sold today."""
     holdings = _active_holdings(snapshot)
     if holdings.empty:
-        return Money(0), Money(0), Percent(0)
+        return TaxLotSellSchema.empty()
 
     latest_prices = snapshot.latest_prices
     missing_prices = [sid for sid in holdings.index.get_level_values('securityId').unique() if sid not in latest_prices.index]
@@ -219,11 +219,7 @@ def _taxable_position(
         security_id: SellContext(snapshot.date, latest_prices.loc[security_id], tax_rate, Percent(exempt_rates.get(security_id, 0.0)), tax_csv_data)
         for security_id in holdings.index.get_level_values('securityId').unique()
     })
-    lots = _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts)
-
-    market_value = lots['grossProceeds'].sum()
-    exempt_rate = (lots['exemptRate'] * lots['grossProceeds']).sum() / market_value if market_value else 0.0
-    return Money(market_value), Money(lots['taxableGain'].sum()), Percent(exempt_rate)
+    return cast(DataFrame[TaxLotSellSchema], _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts))
 
 
 def withdrawal_base(
@@ -235,14 +231,15 @@ def withdrawal_base(
 ) -> WithdrawalBase:
     snapshot = PortfolioSnapshot(portfolio, date)
     exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
-    market_value, taxable_gain, exempt_rate = _taxable_position(snapshot, tax_rate, exempt_rates, tax_csv_data)
+    lots = _held_lots(snapshot, tax_rate, exempt_rates, tax_csv_data)
+    market_value = lots['grossProceeds'].sum()
     cash = Money(_active_account_balances(snapshot).sum())
 
     start_capital = market_value + cash
     if start_capital < 0 or (start_capital == 0 and market_value != 0):
         raise InputError("Negative cash balances cancel out the securities value, nothing left to withdraw")
 
-    return WithdrawalBase(Money(start_capital), taxable_gain, exempt_rate)
+    return WithdrawalBase(Money(start_capital), lots)
 
 
 def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -261,16 +258,16 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     years = horizon_years(date, end_date)
     effective_allowance = allowance if allowance is not None else config.tax.allowance
 
-    start_capital, taxable_gain, _ = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
+    start_capital, lots = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     if start_capital == 0:
         return pd.DataFrame()
 
-    gain_per_euro = taxable_gain / start_capital
-
     rows = []
     for assumed_return in assumed_returns:
-        gross = start_capital * amortization_factor(assumed_return / 100, years)
-        tax = max(gross * gain_per_euro - effective_allowance, 0) * tax_rate / 100
+        factor = amortization_factor(assumed_return / 100, years)
+        gross = start_capital * factor
+        taxable_gain = taxable_gains(lots, start_capital, np.array([factor]), np.array([[gross]]))[0, 0]
+        tax = max(taxable_gain - effective_allowance, 0) * tax_rate / 100
         net = gross - tax
         rows.append({
             'assumedReturn': Percent(assumed_return),
@@ -395,7 +392,8 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
         f'by {end_date.strftime("%Y-%m-%d")} ({round(horizon_years(date, end_date) * 12)} months left) at {rate_clause} '
         f'The [bold]net[/bold] amount is what is left to spend after an [bold]estimated[/bold] German tax on the drawn gain '
         f'(up to {allowance:.2f} Sparerpauschbetrag applied). All amounts are in today\'s purchasing power.\n'
-        '[dim]Restrictions: the tax (and hence net) is approximate — run [command]simulate share-sell[/command] for the exact per-security figure, matching this row\'s gross '
+        '[dim]Restrictions: the tax (and hence net) assumes that the same share of every holding and of the cash is sold, oldest lots first (FIFO) — '
+        'run [command]simulate share-sell[/command] to plan the orders, matching this row\'s gross '
         'with [command]--target-gross[/command] (or its net with [command]--target-net[/command]). Cash is included at par; future '
         'Vorabpauschale and the nominal taxation of real gains are not modeled.[/dim]'
     ))

@@ -232,7 +232,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     tax_csv_data = load_prepaid_tax_data([tax_csv] if tax_csv else config.tax.files, portfolio)
     base = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     years = horizon_years(date, end_date)
-    tax = TaxAssumption(tax_rate, allowance, base.taxable_gain, base.exempt_rate)
+    tax = TaxAssumption(tax_rate, allowance, base.lots)
 
     if base.start_capital == 0:
         console.print(output.empty_result())
@@ -250,7 +250,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         '[dim]The plan is recomputed every year from the capital then left, so a bad market lowers the withdrawals instead of '
         'depleting the capital early. P10 and P90 are the 10% and 90% quantiles; all amounts are net of the estimated German tax '
         'and in today\'s purchasing power. Restrictions: one return distribution for the whole capital (lognormal, independent '
-        'years), cash is not kept apart as a buffer, the allowance and tax rate stay constant, future Vorabpauschale and the '
+        'years), every withdrawal sells the same share of every holding (oldest lots first) and of the cash, which is not kept apart as a buffer, the allowance and tax rate stay constant, future Vorabpauschale and the '
         'nominal taxation of real gains are not modeled.[/dim]'
     ))
     if per_year:

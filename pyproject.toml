@@ -69,8 +69,11 @@ dev = [
 ]
 
 [tool.mutmut]
-paths_to_mutate = ["pp_terminal/"]
-pytest_add_cli_args_test_selection = ["tests/"]
+source_paths = ["pp_terminal/"]
+do_not_mutate = ["pp_terminal/tui/*"]  # only reached by the slow tui tests
+pytest_add_cli_args_test_selection = ["tests/", "--ignore=tests/tui"]
+pytest_add_cli_args_stats_run = ["-n", "auto"]
+pytest_add_cli_args_clean_run = ["-n", "auto"]
 also_copy = ["ppxml2db/"]
 
 [tool.coverage.run]

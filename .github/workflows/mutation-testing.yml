@@ -9,7 +9,7 @@ jobs:
   mutation-test:
     name: Mutation Test
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     permissions:
       contents: read
     env:
@@ -28,5 +28,20 @@ jobs:
     - name: Install Dependencies
       run: make install ARGS="--locked"
 
+    - name: Restore Mutation Results
+      uses: actions/cache/restore@v6
+      with:
+        path: mutants
+        key: mutants-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: mutants-
+
+    # the results of unchanged functions are kept, a run that hits the time limit is continued by the next one
     - name: Run Mutation Tests
-      run: make test-mutations
+      run: make test-mutations MUTATION_TIME_LIMIT=300m
+
+    - name: Save Mutation Results
+      if: always()
+      uses: actions/cache/save@v6
+      with:
+        path: mutants
+        key: mutants-${{ github.run_id }}-${{ github.run_attempt }}

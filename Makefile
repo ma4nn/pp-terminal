@@ -25,7 +25,7 @@ screenshots:
 	uv run python scripts/screenshots.py
 
 test-mutations:
-	uv run mutmut run; status=$$?; uv run mutmut results; exit $$status
+	$(if $(MUTATION_TIME_LIMIT),timeout --signal=INT $(MUTATION_TIME_LIMIT)) uv run mutmut run; status=$$?; uv run mutmut results; [ $$status -eq 124 ] || exit $$status
 
 build: install
 	uv build

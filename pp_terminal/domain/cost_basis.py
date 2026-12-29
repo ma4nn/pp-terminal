@@ -117,7 +117,6 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
     """
     lots = _filter_purchase_transactions(transactions)
     lots['purchasePrice'] = lots['amount'].abs() / lots['shares']  # save actual market price per share
-    lots['fees'] = lots['fees'].fillna(0)
     lots = lots.rename(columns={'amount': 'costBasis'})
 
     outgoing = transactions.pipe(
@@ -167,7 +166,7 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
 
 def _calculate_cost_basis(df: DataFrame[TaxLotSchema]) -> DataFrame[TaxLotSchema]:
     df = df.copy()
-    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees'].fillna(0)
+    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees']
     return TaxLotSchema.validate(df)
 
 
@@ -182,12 +181,11 @@ def _apply_tax(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
 
 
 def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
-    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees'].fillna(0)
+    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees']
     df['grossProceeds'] = df['shares'] * df['salePrice']
     df['capitalGain'] = df['grossProceeds'] - df['costBasis']
 
-    adjusted_gain = (df['capitalGain'] - df['deemedIncome']).clip(lower=0)
-    df['taxableGain'] = (adjusted_gain * (1 - df['exemptRate'] / 100)).clip(lower=0)
+    df['taxableGain'] = signed_taxable_gain(df).clip(lower=0)
     return _apply_tax(df)
 
 
@@ -219,7 +217,7 @@ def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContex
     df['exemptRate'] = ctx.exempt_rate
     df['deemedIncome'] = calculate_prepaid_tax_per_lot(df, ctx.sell_date, ctx.tax_csv_data).values
 
-    df['feePerShare'] = df['fees'].fillna(0) / df['shares']
+    df['feePerShare'] = df['fees'] / df['shares']
     df['deemedIncomePerShare'] = df['deemedIncome'] / df['shares']
 
     return _compute_sell_metrics(df)

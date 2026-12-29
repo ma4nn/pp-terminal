@@ -98,6 +98,20 @@ def test_full_transfer_preserves_cost_basis() -> None:
     assert lots.iloc[0]['fees'] == pytest.approx(10.0)
 
 
+def test_transfer_of_whole_shares_moves_the_fractional_lots_of_a_savings_plan() -> None:
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -50.0, 0.5, AccountType.SECURITIES.value, 'EUR', 0.0, 1.0, None],
+        [datetime(2020, 2, 15), 'depot1', 'sec1', TransactionType.BUY.value, -60.0, 0.5, AccountType.SECURITIES.value, 'EUR', 0.0, 1.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert remaining_lots(portfolio)[['accountId', 'shares', 'purchasePrice', 'fees']].to_dict('records') == [
+        {'accountId': 'depot2', 'shares': 0.5, 'purchasePrice': 100.0, 'fees': 1.0},
+        {'accountId': 'depot2', 'shares': 0.5, 'purchasePrice': 120.0, 'fees': 1.0},
+    ]
+
+
 def test_transfer_pairs_via_cross_entry_regardless_of_leg_dates() -> None:
     """Pairing uses the authoritative cross-entry link, so transfer legs booked on different days still pair."""
     portfolio = build_portfolio([

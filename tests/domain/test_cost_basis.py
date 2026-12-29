@@ -26,9 +26,10 @@ import pytest
 from _pytest.logging import LogCaptureFixture
 
 from pp_terminal.data.filters import filter_by_security
-from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
+from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots, get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType, TransactionType
+from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema
+from tests.conftest import fifo_sell
 
 
 def test_only_purchases_no_sells(portfolio_with_purchases: Portfolio) -> None:
@@ -122,11 +123,11 @@ def test_sell_exceeds_purchases(portfolio_with_purchases: Portfolio, caplog: Log
     assert 'could not be fully matched' in caplog.text
 
 
-def test_sell_before_first_purchase_does_not_consume_later_lots(portfolio_with_purchases: Portfolio, caplog: LogCaptureFixture) -> None:
+def test_sell_on_the_day_before_the_first_purchase_does_not_consume_later_lots(portfolio_with_purchases: Portfolio, caplog: LogCaptureFixture) -> None:
     transactions = portfolio_with_purchases.securities_account_transactions.copy()
 
     sales = pd.DataFrame([
-        [datetime(2019, 6, 1), 'acc-1', 'sec-1', TransactionType.SELL.value, 500.0, 5.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+        [datetime(2020, 1, 14), 'acc-1', 'sec-1', TransactionType.SELL.value, 500.0, 5.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
     ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
     sales = sales.set_index(['date', 'accountId', 'securityId'])
 
@@ -136,7 +137,7 @@ def test_sell_before_first_purchase_does_not_consume_later_lots(portfolio_with_p
         cost_basis = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id='sec-1')).sum()
 
     assert cost_basis == pytest.approx(4500.0, abs=0.01)
-    assert 'for security sec-1 on 2019-06-01 in account acc-1 could not be fully matched' in caplog.text
+    assert 'for security sec-1 on 2020-01-14 in account acc-1 could not be fully matched' in caplog.text
     assert 'may be off by up to that many shares' in caplog.text
 
 
@@ -276,3 +277,75 @@ def test_cost_basis_delivery_inbound_with_fees() -> None:
 
     # Total cost basis: (5 shares * 0) + 25 fees = 25
     assert cost_basis == pytest.approx(25.0, abs=0.01)
+
+
+def _transactions(*rows: tuple[datetime, TransactionType, float, float, float]) -> pd.DataFrame:
+    return pd.DataFrame([
+        [date, 'acc-1', 'sec-1', transaction_type.value, amount, shares, AccountType.SECURITIES.value, 'EUR', 0.0, fees]
+        for date, transaction_type, amount, shares, fees in rows
+    ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+
+
+def test_sale_across_fractional_lots_of_a_savings_plan() -> None:
+    transactions = _transactions(
+        (datetime(2020, 1, 15), TransactionType.BUY, 50.0, 0.5, 1.0),
+        (datetime(2020, 2, 15), TransactionType.BUY, 60.0, 0.5, 1.0),
+        (datetime(2020, 3, 15), TransactionType.SELL, 100.0, 0.75, 0.0),
+    )
+
+    # a quarter share at 120 with half of the fees of its lot remains
+    assert calculate_cost_basis_by_security(transactions).to_dict() == {'sec-1': pytest.approx(30.5)}
+
+
+def test_sale_exceeding_the_purchases_by_a_fractional_share_is_warned_about(caplog: LogCaptureFixture) -> None:
+    transactions = _transactions(
+        (datetime(2020, 1, 15), TransactionType.BUY, 50.0, 0.5, 0.0),
+        (datetime(2020, 3, 15), TransactionType.SELL, 100.0, 1.0, 0.0),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert get_remaining_lots_after_fifo_matching(transactions).empty
+
+    assert 'Sale/transfer of 0.50000000 shares' in caplog.text
+
+
+def test_partial_sale_of_a_lot_takes_its_share_of_the_fees() -> None:
+    transactions = _transactions((datetime(2020, 1, 15), TransactionType.BUY, 1000.0, 10.0, 20.0))
+
+    lot = fifo_sell(transactions, SellContext(datetime(2022, 6, 1), 150.0, 25.0), shares_to_sell=5.0).iloc[0]
+
+    assert lot['fees'] == pytest.approx(10.0)
+    assert lot['costBasis'] == pytest.approx(510.0)
+    assert lot['capitalGain'] == pytest.approx(240.0)
+    assert lot['totalTax'] == pytest.approx(60.0)
+
+
+def test_sale_order_with_a_net_loss_is_not_taxed() -> None:
+    transactions = _transactions(
+        (datetime(2020, 1, 15), TransactionType.BUY, 5000.0, 50.0, 0.0),
+        (datetime(2020, 2, 15), TransactionType.BUY, 10000.0, 50.0, 0.0),
+    )
+
+    lots = fifo_sell(transactions, SellContext(datetime(2022, 6, 1), 140.0, 25.0), shares_to_sell=100.0)
+
+    assert lots['capitalGain'].tolist() == pytest.approx([2000.0, -3000.0])
+    assert lots['taxableGain'].tolist() == [0.0, 0.0]
+    assert lots['totalTax'].tolist() == [0.0, 0.0]
+
+
+def test_lots_are_taxed_on_their_gain_less_deemed_income_and_exemption() -> None:
+    transactions = _transactions(
+        (datetime(2020, 1, 15), TransactionType.BUY, 10000.0, 100.0, 0.0),
+        (datetime(2020, 1, 16), TransactionType.BUY, 20000.0, 100.0, 0.0),
+    )
+    deemed_income = TaxPaidSchema.validate(pd.DataFrame(
+        {'deemed_income': [1.0, 1.0]}, index=pd.MultiIndex.from_tuples([(2020, 'sec-1'), (2021, 'sec-1')], names=['year', 'security_id'])
+    ))
+
+    lots = enrich_fifo_lots(transactions, SellContext(datetime(2022, 6, 1), 150.0, 25.0, exempt_rate=30.0, tax_csv_data=deemed_income))
+
+    assert lots['capitalGain'].tolist() == pytest.approx([5000.0, -5000.0])
+    assert lots['deemedIncome'].tolist() == pytest.approx([200.0, 200.0])
+    assert lots['taxableGain'].tolist() == pytest.approx([(5000.0 - 200.0) * 0.7, 0.0])
+    assert lots['totalTax'].tolist() == pytest.approx([840.0, 0.0])
+    assert lots['netProceeds'].tolist() == pytest.approx([15000.0 - 840.0, 15000.0])

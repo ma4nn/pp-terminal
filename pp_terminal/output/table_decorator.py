@@ -169,7 +169,8 @@ def tree_labels(df: pd.DataFrame, tree: Tree) -> pd.Series:
     prefixes = []
     for position, depth in enumerate(depths):
         lines = ''.join('│  ' if has_next_sibling(position, level) else '   ' for level in range(1, depth))
-        prefixes.append(lines + ('├─ ' if has_next_sibling(position, depth) else '└─ ') if depth > 0 else '')
+        branch = '├─ ' if has_next_sibling(position, depth) else '└─ '
+        prefixes.append(lines + branch if depth > 0 else '')
 
     return pd.Series(prefixes, index=df.index) + df[tree.column].astype(str)
 

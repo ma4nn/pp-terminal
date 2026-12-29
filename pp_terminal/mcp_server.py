@@ -24,7 +24,7 @@ import math
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, ParamSpec, TypeVar, cast
+from typing import Any, Literal, cast
 
 import pandas as pd
 import typer
@@ -95,15 +95,12 @@ def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
         for record in records
     ]
 
-_P = ParamSpec('_P')
-_R = TypeVar('_R')
 
-
-def _report_input_errors(reported_as: type[ToolError | ResourceError]) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+def _report_input_errors[**P, R](reported_as: type[ToolError | ResourceError]) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """MCPServer hides the message of any exception other than ToolError/ResourceError from the client."""
-    def decorator(handler: Callable[_P, _R]) -> Callable[_P, _R]:
+    def decorator(handler: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(handler)
-        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             try:
                 return handler(*args, **kwargs)
             except (InputError, ValueError) as error:

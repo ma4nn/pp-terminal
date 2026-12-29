@@ -18,7 +18,7 @@
 """
 
 from dataclasses import dataclass
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import pandas as pd
@@ -29,8 +29,6 @@ from pp_terminal.output.strategy import OutputStrategy
 from pp_terminal.utils.config import Config
 
 _ATTRIBUTE = '_pp_terminal_metadata'
-
-Callback = TypeVar('Callback', bound=Callable[..., Any])
 
 
 @dataclass(frozen=True)
@@ -83,7 +81,7 @@ class CommandMetadata:  # pylint: disable=too-many-instance-attributes
     drill_down: Callable[[DrillDown], list[str] | Link | None] | None = None  # the arguments to open the command for a chosen result row, or a link to open in the browser
 
 
-def command_metadata(**kwargs: Any) -> Callable[[Callback], Callback]:
+def command_metadata[Callback: Callable[..., Any]](**kwargs: Any) -> Callable[[Callback], Callback]:
     metadata = CommandMetadata(**kwargs)
 
     def decorate(callback: Callback) -> Callback:

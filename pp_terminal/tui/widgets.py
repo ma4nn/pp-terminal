@@ -67,6 +67,13 @@ def _flash_color(before: Any, after: Any) -> str:
     return 'accent'
 
 
+def _marker(message: Any) -> Text:
+    if not isinstance(message, dict):
+        return Text()
+
+    return Text('▌', style='message.error' if message['isError'] else 'message.warning')
+
+
 def _changes(before: _Cells, after: _Cells) -> dict[_Cell, str]:  # the flash color per cell, also of a new row
     return {cell: _flash_color(before[cell][1], value) if cell in before else 'accent'
             for cell, (text, value) in after.items() if cell not in before or before[cell][0] != text}
@@ -128,7 +135,7 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         _, table, _ = RichOutputStrategy().result_table(self._df, self._options)
 
         self._find_shown()
-        markers = [Text('▌', style='message.error' if message['isError'] else 'message.warning') if isinstance(message, dict) else Text() for message in self.messages]
+        markers = [_marker(message) for message in self.messages]
         rows, cells = self._shown_cells(table)
         self._text_headers = {str(column.header).upper() for column in table.columns if column.justify == 'left'}
         self._widths = self._fit_widths(cells)
@@ -145,7 +152,9 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
                 plain = Text.from_markup(markup).plain
                 return Text(plain, style=f"{row_style or ''} {background.get_contrast_text().rich_color.name} on {background.rich_color.name}", justify=column.justify)
             # tinted only, to tell it from a flashing cell
-            tint = '' if is_error is None else f" on {Color.parse(colors['error-muted' if is_error else 'warning-muted']).rich_color.name}"
+            tint = ''
+            if is_error is not None:
+                tint = f" on {Color.parse(colors['error-muted' if is_error else 'warning-muted']).rich_color.name}"
             return Text.from_markup(markup, style=f"{row_style or ''}{tint}", justify=column.justify, overflow='ellipsis')
 
         cursor, scroll = self.cursor_coordinate, self.scroll_offset

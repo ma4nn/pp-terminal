@@ -49,7 +49,7 @@ jobs:
     - name: Summarize Mutation Results
       if: always()
       run: |
-        uv run mutmut results --all true > mutation-results.txt
+        .venv/bin/mutmut results --all true > mutation-results.txt  # uv run would resolve the dependencies again
         {
           echo '## Mutation Testing'
           echo

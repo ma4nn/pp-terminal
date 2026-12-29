@@ -20,7 +20,7 @@
 from datetime import datetime, date as DateType
 import logging
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar, cast, Annotated
+from typing import Any, NamedTuple, cast, Annotated
 
 import numpy as np
 import pandas as pd
@@ -47,8 +47,6 @@ from pp_terminal.commands.metadata import command_metadata
 app = typer.Typer()
 console = Console()
 log = logging.getLogger(__name__)
-
-_AccountIndexed = TypeVar('_AccountIndexed', pd.Series, pd.DataFrame)
 
 
 AssumedReturn = Annotated[float, Field(ge=0, le=100)]
@@ -138,7 +136,7 @@ def _account_categories(portfolio: Portfolio, balances: pd.Series, taxonomy: str
     return categories
 
 
-def _exclude_retired_accounts(data: _AccountIndexed, accounts: pd.DataFrame) -> _AccountIndexed:
+def _exclude_retired_accounts[AccountIndexed: (pd.Series, pd.DataFrame)](data: AccountIndexed, accounts: pd.DataFrame) -> AccountIndexed:
     """Drops the rows held in a retired account, which no longer backs a withdrawal."""
     retired = retired_row_labels(accounts)
     if not retired:

@@ -9,26 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Started without a command, an interactive terminal user interface (TUI) opens, which reloads the portfolio once
-  Portfolio Performance saved the file
-- `news` to show the latest stock market news from RSS and Atom feeds
-- `view taxonomies` shows the categories as a tree with allocation, target allocation, deviation and the exempt rate of the fund categories
-- `view securities` marks whether the latest price is up-to-date and offers the `priceTrend` field
-- `view accounts --with-balance` to hide accounts without a balance
-- `simulate share-sell --fields`, with the tax ratio and a hint at losses not offset across securities
-- `simulate vap` shows the exempt rate of each fund and the `paid-tax-validation` violations, and warns of outdated prices
+- Interactive terminal user interface (TUI) when started without a command, reloading the file once Portfolio Performance saved it
+- `news` for the latest stock market news from RSS and Atom feeds
+- `view taxonomies` as a tree with allocation, target allocation and exempt rates
+- `view securities` marks outdated prices and offers the `priceTrend` field
+- `view accounts --with-balance`, `simulate share-sell --fields`
 
 ### Changed
 
-- `simulate share-sell` shows one order per account and security by default (`--lots` lists every lot), nets the gains
-  and losses within an order and applies the exempt rate of each fund
-- Funds and their exempt rates are configured per taxonomy category (`fund-taxonomy`, `[tax.exemption-rates]`), without
-  it every security is a fund without exemption; `exemption-rate`, `exemption-rate-attribute` and `simulate vap --exempt-rate` are removed
-- `simulate pmt` and `simulate pmt-outlook` tax the lots a withdrawal sells (the same share of every holding, oldest lots
-  first) instead of the average gain of all lots, which underestimated the tax of the first withdrawals
-- CSV and JSON output: camelCase columns in `view taxonomies`, only the requested fields in `view securities`, dates as ISO strings
+- Funds and their exempt rates are configured per taxonomy category (`fund-taxonomy`, `[tax.exemption-rates]`);
+  `exemption-rate`, `exemption-rate-attribute` and `simulate vap --exempt-rate` are removed
+- `simulate share-sell` shows one order per account and security (`--lots` for every lot) and nets gains and losses within an order
+- `simulate pmt` and `simulate pmt-outlook` tax the lots a withdrawal sells instead of the average gain of all lots
+- Vorabpauschale is based on the first price of the year, also for funds without a price at its beginning
 - Validation rules and the cost basis refer to the reporting date (e.g. `--by`) instead of today
+- CSV and JSON output: camelCase columns in `view taxonomies`, only the requested fields in `view securities`, ISO dates
 - The MCP server requires `mcp` 2.x
+
+### Fixed
+
+- Vorabpauschale of securities accounts with the same name counted twice
+- Brackets in values vanishing from the output
+- `--anonymize` not randomizing the latest price
 
 ## [0.13.0] - 2026-12-10
 

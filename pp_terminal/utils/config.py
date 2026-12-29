@@ -23,7 +23,7 @@ import os
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Any, Mapping, TypeVar, cast
+from typing import Annotated, Any, Mapping, cast
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator, model_validator
 from typer_config import conf_callback_factory
@@ -82,8 +82,6 @@ class Config(ConfigModel):
     anonymize: AnonymizeConfig | None = None
     tax: TaxConfig = Field(default_factory=TaxConfig)
 
-
-_ConfigT = TypeVar('_ConfigT', bound=ConfigModel)
 
 # python-identifier path (below "commands") of each registered command config model
 _COMMAND_PATHS: dict[type[ConfigModel], tuple[str, ...]] = {}
@@ -182,11 +180,11 @@ def load_config(data: Mapping[str, Any]) -> Config:
     return build_config_model().model_validate(dict(data))
 
 
-def command_config(config: Config, model: type[_ConfigT]) -> _ConfigT:
+def command_config[ConfigT: ConfigModel](config: Config, model: type[ConfigT]) -> ConfigT:
     node: Any = getattr(config, 'commands')
     for ident in _COMMAND_PATHS[model]:
         node = getattr(node, ident)
-    return cast('_ConfigT', node)
+    return cast(ConfigT, node)
 
 
 def _default_config_path() -> Path:

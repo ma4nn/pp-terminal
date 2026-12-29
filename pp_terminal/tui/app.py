@@ -401,12 +401,11 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
         yield _Results(self._saved_panels())
         yield PanelMode(fallback='#command')
-        with Collapsible(id='notes', collapsed=False):
-            with TabbedContent():
-                with TabPane('MESSAGES', id='messages'):
-                    yield VerticalScroll()
-                with TabPane('VALIDATION', id='validation'):
-                    yield DataTable(cursor_type='none', zebra_stripes=True, show_header=False)
+        with Collapsible(id='notes', collapsed=False), TabbedContent():
+            with TabPane('MESSAGES', id='messages'):
+                yield VerticalScroll()
+            with TabPane('VALIDATION', id='validation'):
+                yield DataTable(cursor_type='none', zebra_stripes=True, show_header=False)
         yield Static(footer(), id='disclaimer')
         yield Footer()
 
@@ -757,7 +756,10 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             self.action_execute(shlex.join([*path.split(), *args]), panel=source)
 
     def _resolve(self, line: str) -> tuple[str, TyperCommand | TyperGroup, dict[str, Any], dict[str, Any]]:
-        ctx, command, names, values, defaults = self._ctx, self._commands, list[str](), dict[str, Any](), dict[str, Any]()
+        ctx, command = self._ctx, self._commands
+        names: list[str] = []
+        values: dict[str, Any] = {}
+        defaults: dict[str, Any] = {}
         try:
             args = shlex.split(line)
             while isinstance(command, TyperGroup) and args and not args[0].startswith('-'):

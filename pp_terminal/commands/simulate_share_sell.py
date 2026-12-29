@@ -85,7 +85,7 @@ def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
     with_share = 'classShare' in lots.columns
     group = ['assetClass', *_PLAN_GROUP] if with_class else _PLAN_GROUP
     columns = ['assetClass', *_PLAN_COLUMNS] if with_class else list(_PLAN_COLUMNS)
-    aggregations: dict[str, str] = {column: 'sum' for column in _PLAN_SUM_COLUMNS}
+    aggregations: dict[str, str] = dict.fromkeys(_PLAN_SUM_COLUMNS, 'sum')
     for column in ('securityName', 'isin', 'account', 'currency', 'salePrice', 'salePriceDate'):
         aggregations[column] = 'first'  # constant across the lots of an order
     if with_share:

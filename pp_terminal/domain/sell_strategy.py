@@ -65,15 +65,12 @@ def _tax_priority(row: pd.Series) -> float:
 
 
 def _build_fifo_queues(df: pd.DataFrame) -> dict[tuple[str, str], list[int]]:
-    groups: dict[tuple[str, str], list[int]] = {}
-    for idx, row in df.iterrows():
-        groups.setdefault((row['accountId'], row['securityId']), []).append(idx)
-    return groups
+    return {key: list(index) for key, index in df.groupby(['accountId', 'securityId'], sort=False).groups.items()}
 
 
 def _net_proceeds(selected: pd.DataFrame) -> float:
     """Net proceeds of the selected shares, with gains and losses netted within each sale order."""
-    return float(finalize_sell_lots(selected)['netProceeds'].sum()) if not selected.empty else 0.0
+    return float(finalize_sell_lots(selected)['netProceeds'].sum())
 
 
 def _consume_lots_to_gross(df: pd.DataFrame, target_gross: float) -> pd.DataFrame:
@@ -117,11 +114,6 @@ def _fifo_tax_ratio(lots: pd.DataFrame, gross: float) -> float:
     tax = taxable * float(lots['taxRate'].iloc[0]) / 100
     net = float(taken.sum()) - tax
     return tax / net if net > 0 else float('inf')
-
-
-def _consume_group_lots(group: pd.DataFrame, target_gross: float) -> pd.DataFrame:
-    """Fill a group's gross quota drawing the most tax-efficient lots first (lot-level, no order floor)."""
-    return _consume_lots_to_gross(group, target_gross)
 
 
 class MinTaxStrategy(SellStrategy):  # pylint: disable=too-few-public-methods
@@ -309,7 +301,7 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
     def _consume_group_to_gross(self, group: pd.DataFrame, target_gross: float) -> pd.DataFrame:
         if self.min_amount:
             return self._consume_group_with_floor(group, target_gross, self.min_amount)
-        return _consume_group_lots(group, target_gross)
+        return _consume_lots_to_gross(group, target_gross)
 
     @staticmethod
     def _consume_group_with_floor(group: pd.DataFrame, target_gross: float, floor: float) -> pd.DataFrame:
@@ -317,8 +309,7 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
         orders = {cast(tuple[str, str], key): sub.sort_values('date')
                   for key, sub in group.groupby(['accountId', 'securityId'], sort=False)}
         allocations = AllocationPreservingStrategy._allocate_gross(orders, target_gross, floor)
-        parts = [AllocationPreservingStrategy._consume_key_fifo(group, list(orders[key].index), gross)
-                 for key, gross in allocations.items()]
+        parts = [_consume_lots_to_gross(orders[key], gross) for key, gross in allocations.items()]
         return pd.concat(parts) if parts else group.iloc[0:0].copy()
 
     @staticmethod
@@ -356,21 +347,3 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
                         break
             else:
                 del allocations[key]  # cannot form a valid order here; leave this sliver (< floor) unsold
-
-    @staticmethod
-    def _consume_key_fifo(group: pd.DataFrame, fifo_idx: list[int], target_gross: float) -> pd.DataFrame:
-        taken: dict[int, float] = {}
-        remaining = target_gross
-        for idx in fifo_idx:
-            if remaining <= 0.005:
-                break
-            row = group.loc[idx]
-            if row['grossProceeds'] <= remaining + 0.005:
-                taken[idx] = row['shares']
-                remaining -= row['grossProceeds']
-            else:
-                taken[idx] = remaining / row['salePrice']
-                remaining = 0.0
-        result = group.loc[list(taken.keys())].copy()
-        result['shares'] = list(taken.values())
-        return result

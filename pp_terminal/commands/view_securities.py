@@ -96,7 +96,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
         config.tax.rate,
         fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     )
-    df['vap'] = df['securityId'].map(vap_by_security) if vap_by_security else None
+    df['vap'] = df['securityId'].map(vap_by_security) if not vap_by_security.empty else None
 
     df = df.pipe(pivot_taxonomy_columns, portfolio.taxonomy_assignments, 'securityId', 'security')
     return df.pipe(clean_for_display, portfolio.security_attributes)

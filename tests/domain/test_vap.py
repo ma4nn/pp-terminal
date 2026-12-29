@@ -28,7 +28,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
-from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year, vap_period_snapshots
+from pp_terminal.domain.vap import calculate_vap, calculate_vap_by_account, calculate_vap_by_security, apply_allowance_to_vap, get_base_rate_for_year, vap_period_snapshots
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from tests.conftest import TAX_RATE
 
@@ -320,7 +320,10 @@ def test_apply_allowance_to_vap_zero_is_noop() -> None:
     assert relieved['Depot'].sum() == pytest.approx(400.0)
 
 
-def _distribution_portfolio(sample_securities: pd.DataFrame, end_price: float, depot_shares: dict[str, float], payouts: list[tuple[datetime, str, str, float]], buy_dates: dict[str, datetime] | None = None) -> Portfolio:
+def _distribution_portfolio(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        sample_securities: pd.DataFrame, end_price: float, depot_shares: dict[str, float], payouts: list[tuple[datetime, str, str, float]],
+        buy_dates: dict[str, datetime] | None = None, reference_accounts: dict[str, str] | None = None
+) -> Portfolio:
     accounts = pd.DataFrame([
         ['Depot A', AccountType.SECURITIES.value, 'EUR'],
         ['Depot B', AccountType.SECURITIES.value, 'EUR'],
@@ -328,6 +331,8 @@ def _distribution_portfolio(sample_securities: pd.DataFrame, end_price: float, d
         ['Konto L', AccountType.DEPOSIT.value, 'EUR'],
     ], columns=['name', 'type', 'currency'], index=['A', 'B', 'K', 'L'])
     accounts.index.name = 'accountId'
+    if reference_accounts is not None:
+        accounts['referenceAccount'] = accounts.index.map(reference_accounts)
     prices = pd.DataFrame([
         [datetime(2023, 12, 5), '1234567890', 50.0],
         [datetime(2024, 12, 31), '1234567890', end_price],
@@ -488,3 +493,42 @@ def test_distribution_on_december_31_with_time_of_day_is_deducted(sample_securit
     result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [(datetime(2024, 12, 31, 10), 'K', 'EUR', 2000.0)]))
 
     assert result.loc['1234567890', 'Depot A'] == pytest.approx(203.64, abs=0.01)
+
+
+def test_distribution_for_a_single_share_has_a_share_count_and_is_deducted(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 1.0)]))
+
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(0.1018, abs=0.0001)
+
+
+@pytest.mark.parametrize('year, first_trading_day', [(2024, datetime(2024, 1, 2)), (2027, datetime(2027, 1, 4))])
+def test_vap_period_begins_with_the_first_trading_day_of_the_year(sample_securities: pd.DataFrame, year: int, first_trading_day: datetime) -> None:
+    snapshot_begin, snapshot_end = vap_period_snapshots(_distribution_portfolio(sample_securities, 62.5, {'A': 1.0}, []), year)
+
+    assert snapshot_begin.date == first_trading_day
+    assert snapshot_end.date == datetime(year, 12, 31)
+
+
+def test_vap_by_security_sums_up_the_securities_accounts(sample_securities: pd.DataFrame) -> None:
+    portfolio = _distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)])
+
+    assert calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).to_dict() == {'1234567890': pytest.approx(152.73 + 50.91, abs=0.01)}
+
+
+@pytest.mark.parametrize('reference_accounts, expected', [
+    ({'A': 'K', 'B': 'K'}, {'K': 152.73 + 50.91}),
+    ({'A': 'K', 'B': 'L'}, {'K': 152.73, 'L': 50.91}),
+    ({'A': 'K'}, {'K': 152.73}),
+    (None, {}),
+])
+def test_vap_by_account_is_charged_to_the_reference_account(sample_securities: pd.DataFrame, reference_accounts: dict[str, str] | None, expected: dict[str, float]) -> None:
+    portfolio = _distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)], reference_accounts=reference_accounts)
+
+    assert calculate_vap_by_account(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).to_dict() == pytest.approx(expected, abs=0.01)
+
+
+def test_vap_by_security_and_by_account_are_empty_without_holdings(sample_securities: pd.DataFrame) -> None:
+    portfolio = _distribution_portfolio(sample_securities, 62.5, {}, [], reference_accounts={'A': 'K'})
+
+    assert calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).empty
+    assert calculate_vap_by_account(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).empty

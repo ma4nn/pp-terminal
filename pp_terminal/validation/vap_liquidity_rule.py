@@ -56,10 +56,6 @@ class VapLiquidityRule(ValidationRule):
             fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
         )
 
-        if vap_totals is None:
-            log.debug('VAP liquidity check skipped for account %s: no VAP calculated', entity_id)
-            return None
-
         vap_liability = vap_totals.get(entity_id, 0.0)
         if math.isclose(vap_liability, 0.0):
             log.debug('VAP liquidity check skipped for account %s: no VAP liability', entity_id)

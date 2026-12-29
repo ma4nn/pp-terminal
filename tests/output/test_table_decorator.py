@@ -437,6 +437,55 @@ def test_tree_labels_draw_the_branches_to_each_row() -> None:
     ]
 
 
+def test_tree_labels_are_cut_instead_of_wrapped_apart_from_their_branches() -> None:
+    df = pd.DataFrame({'name': ['World', 'North America and the Caribbean'], 'depth': [0, 1], 'value': [100.0, 70.0]})
+    tree = Tree('name', 'depth')
+    console = Console(force_terminal=True, width=30, theme=THEME)
+
+    with console.capture() as capture:
+        console.print(TableDecorator(TableOptions(show_index=False, show_total=False, tree=tree)).add_df(df.assign(name=tree_labels(df, tree)).drop(columns='depth')))
+
+    lines = capture.get().splitlines()
+    assert len(lines) == 4  # header, rule and one line per row
+    assert '└─ North America' in lines[-1] and '…' in lines[-1] and '70.00' in lines[-1]
+
+
+_DEEP_TREE_DF = pd.DataFrame({'name': ['Industries', 'Financials', 'Banks', 'Diversified Banks', 'Regional Banks', 'Thrifts and Mortgages'],
+                              'depth': [0, 1, 2, 3, 4, 4], 'value': [100.0, 90.0, 80.0, 70.0, 40.0, 30.0]})
+
+
+def _render_tree(df: pd.DataFrame, width: int, bars: tuple[str, ...] = ()) -> str:
+    tree = Tree('name', 'depth')
+    console = Console(force_terminal=True, width=width, theme=THEME)
+    with console.capture() as capture:
+        console.print(TableDecorator(TableOptions(show_index=False, show_total=False, tree=tree, bars=bars)).add_df(df.assign(name=tree_labels(df, tree)).drop(columns='depth')))
+    return capture.get()
+
+
+def test_deeply_nested_tree_labels_keep_a_part_of_their_name() -> None:
+    output = _render_tree(_DEEP_TREE_DF, 30)
+
+    assert '├─ Regiona' in output
+    assert '└─ Thrifts' in output and '…' in output
+    assert len(output.splitlines()) == 8
+
+
+def test_tree_labels_are_wrapped_if_too_little_of_them_would_be_left() -> None:
+    output = _render_tree(_DEEP_TREE_DF, 24)
+
+    assert 'Mortgages' in output  # on a line of its own
+    assert all(f'{value:.2f}' in output for value in _DEEP_TREE_DF['value'])  # instead of cutting the values
+
+
+def test_bars_are_left_out_before_tree_labels_are_cut() -> None:
+    assert '█' in _render_tree(_DEEP_TREE_DF, 60, bars=('value',))
+
+    output = _render_tree(_DEEP_TREE_DF, 44, bars=('value',))
+
+    assert '█' not in output
+    assert 'Thrifts and Mortgages' in output
+
+
 def test_sorting_a_tree_sorts_the_subcategories_among_themselves() -> None:
     ascending = sort_tree(_TREE_DF, Tree('name', 'depth'), 'value', ascending=True)
 

@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Started without a command, an interactive terminal user interface (TUI) opens, which reloads the portfolio once
   Portfolio Performance saved the file
 - `news` to show the latest stock market news from RSS and Atom feeds
-- `view taxonomies` shows the categories as a tree with allocation, target allocation and deviation
+- `view taxonomies` shows the categories as a tree with allocation, target allocation, deviation and the exempt rate of the fund categories
 - `view securities` marks whether the latest price is up-to-date and offers the `priceTrend` field
 - `view accounts --with-balance` to hide accounts without a balance
 - `simulate share-sell --fields`, with the tax ratio and a hint at losses not offset across securities

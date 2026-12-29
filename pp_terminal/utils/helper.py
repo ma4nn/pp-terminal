@@ -72,6 +72,10 @@ def format_percent(value: float) -> str:
     return f"{float(value) * 100:.2f}%"
 
 
+def format_exempt_rate(value: float, is_fund: bool) -> str:  # tables blank out zeros, but a fund without exemption is worth showing
+    return f'{0 if pd.isna(value) else value:g}%' if is_fund else ''
+
+
 def enum_list_to_values(enum_list: List[Any]) -> List[Any]:
     return [item.value for item in enum_list]
 

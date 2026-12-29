@@ -25,11 +25,12 @@ import pytest
 from typer import Context
 
 from pp_terminal.commands.simulate_pmt import PmtConfig
+from pp_terminal.data.tax import category_exempt_rates
 from pp_terminal.commands.view_taxonomies import print_taxonomies, prepare_taxonomies_df
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.output.strategy import RichOutputStrategy
-from pp_terminal.utils.config import command_config, empty_config
+from pp_terminal.utils.config import command_config, empty_config, load_config
 
 
 def _categories(*rows: tuple[str, str, str | None, str, int]) -> pd.DataFrame:
@@ -207,6 +208,45 @@ def test_print_taxonomies_renders_configured_returns(portfolio_with_taxonomies: 
     assert '5.00%' in captured.out
     assert '1.90%' in captured.out
     assert 'HINT' in captured.out and 'pmt' in captured.out  # hint points at the pmt configuration origin
+
+
+def _print_with_exemption_rates(portfolio: Portfolio, rates: dict[str, float]) -> None:
+    ctx = Context(Mock())
+    ctx.obj = Mock()
+    ctx.obj.portfolio = portfolio
+    ctx.obj.output = RichOutputStrategy()
+    ctx.obj.config = load_config({'tax': {'fund-taxonomy': 'Asset Allocation', 'exemption-rates': rates}})
+
+    print_taxonomies(ctx)
+
+
+def test_print_taxonomies_shows_the_exempt_rate_of_each_category_of_the_fund_taxonomy(portfolio_with_taxonomies: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_with_exemption_rates(portfolio_with_taxonomies, {'Risky': 30.0, 'Safe': 15.0, 'Cash': 0.0})
+
+    rows = {line.split('─ ')[1].split()[0]: line.split()[-1] for line in capsys.readouterr().out.splitlines() if '─ ' in line}
+    assert rows['Risky'] == '30%'
+    assert rows['Equities'] == '30%'  # of its parent
+    assert rows['Bonds'] == '15%'
+    assert rows['Cash'] == '0%'  # its own instead of the one of its parent
+
+
+def test_categories_without_an_exempt_rate_of_their_own_or_a_parent_have_none(portfolio_with_taxonomies: Portfolio) -> None:
+    rates = category_exempt_rates(portfolio_with_taxonomies, 'Asset Allocation', {'Risky': 30.0})
+
+    df = prepare_taxonomies_df(portfolio_with_taxonomies, exempt_rates=rates).set_index('category')
+
+    assert df['exemptRate'].dropna().to_dict() == {'Risky': 30.0, 'Equities': 30.0}
+
+
+def test_print_taxonomies_warns_of_unknown_fund_categories_instead_of_failing(
+        portfolio_with_taxonomies: Portfolio, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    _print_with_exemption_rates(portfolio_with_taxonomies, {'Funds': 30.0})
+
+    out = capsys.readouterr().out
+    assert 'has no category "Funds"' in caplog.text  # logged, so that it is told in every output format
+    assert '├─ Risky' in out  # the names to configure are still listed
+    assert 'EXEMPT RATE' not in out
 
 
 @pytest.fixture(name='valued_portfolio')

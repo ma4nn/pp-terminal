@@ -17,6 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import logging
 from datetime import datetime
 from typing import Annotated, Any, cast
 
@@ -24,17 +25,20 @@ import pandas as pd
 import typer
 
 from pp_terminal.commands.simulate_pmt import PmtConfig, split_return_scenario
+from pp_terminal.data.tax import category_exempt_rates
 from pp_terminal.domain.allocation import allocation_by_category
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
+from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.output.table_decorator import TableOptions, Tree, colorize, format_value
 from pp_terminal.utils.config import Config, command_config
-from pp_terminal.utils.helper import footer, format_percent, now_if_unset
+from pp_terminal.utils.helper import footer, format_exempt_rate, format_percent, now_if_unset
 from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
+log = logging.getLogger(__name__)
 
 
 _PERCENT_COLUMNS = ('allocation', 'targetAllocation', 'deviation')
@@ -45,6 +49,7 @@ def prepare_taxonomies_df(
         taxonomy: str | None = None,
         return_scenarios: list[dict[str, float]] | None = None,
         by: datetime | None = None,
+        exempt_rates: pd.Series | None = None,
 ) -> pd.DataFrame:
     """Each taxonomy as tree of its categories, with what is assigned to a category or its subcategories, without the empty ones not aimed at."""
     allocation = allocation_by_category(portfolio.taxonomy_categories, portfolio.taxonomy_assignments, item_values(PortfolioSnapshot(portfolio, by)))
@@ -52,6 +57,9 @@ def prepare_taxonomies_df(
     result.insert(result.columns.get_loc('marketValue'), 'currency', portfolio.base_currency)
     result['deviation'] = result['allocation'] - result['targetAllocation']
     result = result[(result['securities'] + result['accounts'] > 0) | (result['targetAllocation'] > 0)]  # a parent has at least the target of its subcategories
+
+    if exempt_rates is not None:
+        result['exemptRate'] = exempt_rates.reindex(result.index)
 
     return _add_return_columns(result, taxonomy, return_scenarios or [])  # indexed by the category ID, unlike its name unique
 
@@ -111,18 +119,29 @@ def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
 @app.command(name="taxonomies")
 @command_metadata(mnemonic='TXO', title='Taxonomies', menu_position=3)
 def print_taxonomies(ctx: typer.Context, by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the market values (defaults to today)", show_default=False)] = None) -> None:
-    """Show all taxonomies with their categories, assignment counts, allocation, target allocation and any configured per-category returns."""
+    """Show all taxonomies with their categories, assignment counts, allocation, target allocation and any configured per-category returns and exempt rates."""
     by = now_if_unset(by)
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
     config = cast(Config, ctx.obj.config)
 
     scenarios = [entry for entry in (command_config(config, PmtConfig).returns or []) if isinstance(entry, dict)]
-    df = prepare_taxonomies_df(portfolio, config.taxonomy, scenarios, by)
+    exempt_rates = None
+    if config.tax.fund_taxonomy is not None:
+        try:
+            exempt_rates = category_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
+        except InputError as error:  # the names to configure are looked up here
+            log.warning("No exempt rates shown, %s", error)
+    df = prepare_taxonomies_df(portfolio, config.taxonomy, scenarios, by, exempt_rates)
+
+    def format_cell(value: Any, column_name: str, row: pd.Series) -> str:
+        if column_name == 'exemptRate':
+            return format_exempt_rate(value, exempt_rates is not None and row.name in exempt_rates.index)
+        return _format_counts(value, column_name, row)
 
     console.print(*output.result_table(
         df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories per {by.strftime('%Y-%m-%d')}", show_index=False, show_total=False,
-                         value_formatter=_format_counts, table_hidden_columns=('taxonomy', 'depth'), bars=('allocation',), tree=Tree('category', 'depth'))
+                         value_formatter=format_cell, keep_columns=('exemptRate',), table_hidden_columns=('taxonomy', 'depth'), bars=('allocation',), tree=Tree('category', 'depth'))
     ))
 
     if foreign := foreign_currency_items(portfolio, item_values(PortfolioSnapshot(portfolio, by))):

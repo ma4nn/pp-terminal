@@ -38,7 +38,7 @@ from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.data.filters import clean_for_display
-from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
+from pp_terminal.data.tax import category_exempt_rates, fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
@@ -172,9 +172,12 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
     @_report_input_errors(ResourceError)
     def taxonomies_resource() -> str:
-        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target allocation."""
+        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target
+        allocation, and the exempt rate (Teilfreistellung) in percent of the categories of funds."""
         portfolio = _ensure_fresh_portfolio()
-        df = prepare_taxonomies_df(portfolio)
+        fund_taxonomy = config.tax.fund_taxonomy
+        exempt_rates = category_exempt_rates(portfolio, fund_taxonomy, config.tax.exemption_rates) if fund_taxonomy is not None else None
+        df = prepare_taxonomies_df(portfolio, exempt_rates=exempt_rates)
         return json.dumps(_clean_records(df))
 
     @mcp.tool()

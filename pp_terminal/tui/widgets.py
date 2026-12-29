@@ -42,7 +42,7 @@ from pp_terminal.output.table_decorator import Chart, TableDecorator, TableOptio
 _CHART_COLORS = ('primary', 'accent', 'success', 'warning', 'error', 'secondary')
 _CHART_TICKS = 5
 _FLASH_SECONDS = 5.0
-_MIN_TEXT_WIDTH = 20  # the text columns are shortened to it at most, e.g. on small screens
+_MIN_TEXT_WIDTH = 16  # the text columns are shortened to it at most, e.g. on small screens
 
 type _Cell = tuple[Hashable, str]  # the key of the row and the header of the column
 type _Cells = dict[_Cell, tuple[str, Any]]  # the text shown and the value

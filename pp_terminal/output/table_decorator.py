@@ -27,7 +27,7 @@ from rich import box
 from rich.cells import cell_len
 from rich.console import Console, ConsoleOptions, RenderResult
 from rich.markup import escape
-from rich.table import Table
+from rich.table import Column, Table
 from rich.text import Text
 
 from pp_terminal.data.filters import drop_empty_values
@@ -39,6 +39,7 @@ _SPARKLINE_BARS = '▁▂▃▄▅▆▇█'
 _BAR_EIGHTHS = ' ▏▎▍▌▋▊▉'
 _BAR_WIDTH = 10
 _UNLIMITED_WIDTH = 10_000
+_MIN_TREE_LABEL_WIDTH = 8  # the labels of a tree are cut to it at most, beside their branches
 _BAR_BLANK = '\u2800'  # unlike a space neither stripped nor wrapped at, keeps the values aligned
 
 
@@ -238,6 +239,17 @@ def row_keys(df: pd.DataFrame, options: TableOptions) -> list[Hashable]:  # kept
     return list(df.index) if df.index.is_unique else list(range(len(df)))
 
 
+def _shorten_tree(column: Column, excess: int) -> None:
+    """Cuts the labels of a tree instead of wrapping them apart from their branches, unless too little of them would be left."""
+    labels = [Text.from_markup(str(cell)).plain for cell in [column.header, *column.cells]]
+    width = max(map(cell_len, labels)) - excess
+    branches = max(cell_len(label) - cell_len(label.lstrip('│├└─ ')) for label in labels)
+    if width >= branches + _MIN_TREE_LABEL_WIDTH:
+        column.max_width = width
+    else:
+        column.no_wrap = False
+
+
 class TableDecorator(Table):
     _options: TableOptions
     _df: pd.DataFrame
@@ -245,6 +257,7 @@ class TableDecorator(Table):
     def __init__(self, options: TableOptions) -> None:
         self._options = options
         self._source_parts: list[tuple[list[Hashable], pd.DataFrame]] = []  # the keys and the values of the rows added, the footer last
+        self._tree_column: Column | None = None
 
         super().__init__(show_footer=self.show_default_footer, box=box.HORIZONTALS, show_edge=False, padding=(0, 1, 0, 0), min_width=cell_len(options.title) + 2)
 
@@ -252,9 +265,16 @@ class TableDecorator(Table):
         if not self.columns:
             return
 
-        if self._options.bars and console.measure(self, options=options.update_width(_UNLIMITED_WIDTH)).minimum > options.max_width:  # too narrow, the bars are left out
+        tree = self._tree_column
+        if tree is not None:
+            tree.no_wrap, tree.max_width = True, None
+        unlimited = console.measure(self, options=options.update_width(_UNLIMITED_WIDTH))
+        excess = unlimited.maximum - options.max_width
+        if self._options.bars and (excess > 0 if tree is not None else unlimited.minimum > options.max_width):  # too narrow, the bars are left out
             yield from TableDecorator(replace(self._options, bars=())).add_df(self._df).__rich_console__(console, options)
             return
+        if tree is not None and excess > 0:
+            _shorten_tree(tree, excess)
 
         title, caption = self._options.title, self._options.caption
         width = console.measure(self, options=options).maximum
@@ -315,6 +335,8 @@ class TableDecorator(Table):
             column_title = camel_case_to_title(str(column)).upper()
 
             self.add_column(column_title, footer=footer_value if self.show_default_footer else '', justify=justify)
+            if self._options.tree is not None and column == self._options.tree.column:
+                self._tree_column = self.columns[-1]
 
         for label, row_data in zip(df.index, self._prepare_rows(df)):
             self.add_row(*row_data, style='dim' if label in self._options.dimmed_rows else None)

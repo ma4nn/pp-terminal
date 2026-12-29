@@ -32,15 +32,8 @@ from pp_terminal.domain.schemas import TaxPaidSchema, TaxLotSchema
 log = logging.getLogger(__name__)
 
 
-def fund_exempt_rates(
-    portfolio: Portfolio,
-    fund_taxonomy: str | None,
-    exempt_rates_by_category: Mapping[str, float]
-) -> pd.Series:
-    """Exempt rate (Teilfreistellung) in percent per fund; without a fund taxonomy every security is a fund without exemption."""
-    if fund_taxonomy is None:
-        return pd.Series(0.0, index=portfolio.securities.index, name='exemptRate')
-
+def category_exempt_rates(portfolio: Portfolio, fund_taxonomy: str, exempt_rates_by_category: Mapping[str, float]) -> pd.Series:
+    """Exempt rate (Teilfreistellung) in percent per category of the fund taxonomy, its own or the one of the closest parent."""
     categories = portfolio.taxonomy_categories
     categories = categories if categories.empty else categories[categories['taxonomyName'] == fund_taxonomy]
     if categories.empty:
@@ -50,12 +43,6 @@ def fund_exempt_rates(
     if unknown := sorted(set(rates) - set(categories['name'])):
         raise InputError(f'the taxonomy "{fund_taxonomy}" has no category "{'", "'.join(unknown)}"')
 
-    assignments = portfolio.taxonomy_assignments
-    assignments = assignments[(assignments['taxonomyName'] == fund_taxonomy) & (assignments['itemType'] == 'security')]
-    if (split := assignments.loc[assignments['itemId'].duplicated(), 'itemId'].unique()).size:
-        names = ', '.join(portfolio.securities.loc[split, 'name'].astype(str))
-        raise InputError(f'assign each security to only one category of "{fund_taxonomy}" in Portfolio Performance: {names}')
-
     def inherited_rate(category_id: str) -> float | None:
         while category_id in categories.index:
             if (name := categories.at[category_id, 'name']) in rates:
@@ -63,7 +50,27 @@ def fund_exempt_rates(
             category_id = categories.at[category_id, 'parent']
         return None
 
-    return assignments.set_index('itemId')['categoryId'].map(inherited_rate).dropna().astype(float).rename('exemptRate').rename_axis('securityId')
+    return categories.index.to_series().map(inherited_rate).dropna().astype(float).rename('exemptRate').rename_axis('categoryId')
+
+
+def fund_exempt_rates(
+    portfolio: Portfolio,
+    fund_taxonomy: str | None,
+    exempt_rates_by_category: Mapping[str, float]
+) -> pd.Series:
+    """Exempt rate (Teilfreistellung) in percent per fund; without a fund taxonomy every security is a fund without exemption."""
+    if fund_taxonomy is None:
+        return pd.Series(0.0, index=portfolio.securities.index, name='exemptRate')
+
+    rates = category_exempt_rates(portfolio, fund_taxonomy, exempt_rates_by_category)
+
+    assignments = portfolio.taxonomy_assignments
+    assignments = assignments[(assignments['taxonomyName'] == fund_taxonomy) & (assignments['itemType'] == 'security')]
+    if (split := assignments.loc[assignments['itemId'].duplicated(), 'itemId'].unique()).size:
+        names = ', '.join(portfolio.securities.loc[split, 'name'].astype(str))
+        raise InputError(f'assign each security to only one category of "{fund_taxonomy}" in Portfolio Performance: {names}')
+
+    return assignments.set_index('itemId')['categoryId'].map(rates).dropna().rename('exemptRate').rename_axis('securityId')
 
 
 def load_prepaid_tax_data_from_csv(

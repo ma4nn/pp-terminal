@@ -26,7 +26,7 @@ import pandas as pd
 import typer
 
 from pp_terminal.utils.config import Config
-from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, get_last_year, footer
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, format_exempt_rate, get_last_year, footer
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
@@ -97,8 +97,8 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
         result = add_account_balances(add_exempt_rates(result, exempt_rates), portfolio, snapshot_end)
 
     def format_value_with_balance_check(value: Any, index: str, row: pd.Series) -> str:
-        if index == 'exemptRate':  # the table blanks out zeros, but a fund without exemption is worth showing
-            return f'{0 if pd.isna(value) else value:g}%' if row.name in exempt_rates.index else ''
+        if index == 'exemptRate':
+            return format_exempt_rate(value, row.name in exempt_rates.index)
         if 'name' in row.index and row['name'] == 'Related Account Balance' and isinstance(value, Money) and index in vap_totals:
             color = 'negative' if value < vap_totals[index] else 'positive'
             return colorize(format_value(value, index, row), color)

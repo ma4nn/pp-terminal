@@ -45,8 +45,7 @@ from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
 from pp_terminal.utils.cache import checksum
-from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, add_exempt_rates
+from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates
 from pp_terminal.utils.config import Config
 
 log = logging.getLogger(__name__)
@@ -291,8 +290,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         base_rate_pct = get_base_rate_for_year(effective_year)
         tax_rate_pct = tax_rate if tax_rate is not None else config.tax.rate
 
-        snapshot_begin = PortfolioSnapshot(portfolio, datetime(effective_year, 1, 2))
-        snapshot_end = PortfolioSnapshot(portfolio, datetime(effective_year, 12, 31))
+        snapshot_begin, snapshot_end = vap_period_snapshots(portfolio, effective_year)
 
         exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
         result = calculate_vap(snapshot_begin, snapshot_end, base_rate_pct, tax_rate_pct, exempt_rates)

@@ -25,7 +25,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
-from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year
+from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year, vap_period_snapshots
 
 
 @pytest.fixture(name='minimal_accounts')
@@ -205,3 +205,23 @@ def test_distributing_fund_matches_deemed_income_published_by_fund_company(
         get_base_rate_for_year(2025))
 
     assert result['sec-1'] == pytest.approx(expected, abs=1e-7)
+
+
+@pytest.mark.parametrize('prices, expected', [
+    ([(datetime(2026, 12, 31), 40.0), (datetime(2027, 1, 4), 50.0)], 1.12),  # the 2nd of January is a Saturday
+    ([(datetime(2026, 12, 31), 50.0), (datetime(2027, 1, 5), 40.0)], 1.12),  # without a price on the first weekday the latest one before counts
+    ([(datetime(2027, 6, 10), 50.0), (datetime(2027, 6, 11), 60.0)], 1.12),  # no price before the fund was launched
+])
+def test_base_yield_is_based_on_the_first_price_of_the_year(
+        minimal_accounts: pd.DataFrame,
+        minimal_securities: pd.DataFrame,
+        prices: list[tuple[datetime, float]],
+        expected: float
+) -> None:
+    portfolio = Portfolio(minimal_accounts, None, minimal_securities, pd.DataFrame(
+        [[date, 'sec-1', price] for date, price in [*prices, (datetime(2027, 12, 30), 70.0)]],
+        columns=['date', 'securityId', 'price']).set_index(['date', 'securityId']))
+
+    result = calculate_deemed_income_per_share(*vap_period_snapshots(portfolio, 2027), base_rate_percent=3.2)
+
+    assert result['sec-1'] == pytest.approx(expected)

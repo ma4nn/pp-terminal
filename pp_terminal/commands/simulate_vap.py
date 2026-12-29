@@ -34,7 +34,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Percent, Money, PriceFreshness
 from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.data.tax import fund_exempt_rates
-from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances, add_exempt_rates, apply_allowance_to_vap
+from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates, apply_allowance_to_vap
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
 from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.validation.engine import ValidationResult, configured_rule_types, validate_securities
@@ -77,8 +77,7 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
     if config.tax.fund_taxonomy is None:
         console.print(output.hint(FUND_TAXONOMY_HINT))
 
-    snapshot_begin = PortfolioSnapshot(portfolio, datetime(year.year, 1, 2))
-    snapshot_end = PortfolioSnapshot(portfolio, datetime(year.year, 12, 31))
+    snapshot_begin, snapshot_end = vap_period_snapshots(portfolio, year.year)
 
     exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, exempt_rates)
@@ -132,12 +131,12 @@ def _paid_tax_messages(vap: pd.DataFrame, validation_results: dict[str, Validati
 
 
 def _warn_on_outdated_prices(result: pd.DataFrame, snapshot: PortfolioSnapshot) -> None:
-    price_dates = snapshot.latest_price_dates.reindex(result.index)
+    price_dates = snapshot.latest_price_dates.reindex(result.index).dropna()  # calculate_vap warns about missing prices
     outdated = price_dates[price_freshness(price_dates, snapshot.date) == PriceFreshness.OUTDATED]
     if outdated.empty:
         return
 
-    securities = ', '.join(sorted(f"{result.at[security_id, 'name']} ({date.strftime('%Y-%m-%d') if pd.notna(date) else 'no price'})"
+    securities = ', '.join(sorted(f"{result.at[security_id, 'name']} ({date.strftime('%Y-%m-%d')})"
                                   for security_id, date in outdated.items()))
     log.warning('The Vorabpauschale is based on outdated prices on %s, update them in Portfolio Performance: %s',
                 snapshot.date.strftime('%Y-%m-%d'), securities)

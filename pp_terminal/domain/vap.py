@@ -24,7 +24,7 @@ import pandas as pd
 import numpy as np
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_type, drop_empty_values
+from pp_terminal.data.filters import filter_by_type, filter_later_than, drop_empty_values
 from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
@@ -51,6 +51,12 @@ _SUSPICIOUSLY_SHORT_TIME_BETWEEN_PAYOUTS = pd.Timedelta(days=3)
 
 def get_base_rate_for_year(year: int, fallback: Percent = 3.2) -> Percent:
     return _BASE_RATE_BY_YEAR.get(year, fallback)
+
+
+def vap_period_snapshots(portfolio: Portfolio, year: int) -> tuple[PortfolioSnapshot, PortfolioSnapshot]:
+    # §18 (1) InvStG asks for the first redemption price of the year, usually the one of its first weekday
+    first_trading_day = pd.offsets.BDay().rollforward(datetime(year, 1, 2)).to_pydatetime()
+    return PortfolioSnapshot(portfolio, first_trading_day), PortfolioSnapshot(portfolio, datetime(year, 12, 31))
 
 
 def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Series:
@@ -145,6 +151,13 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
         is_fund = vap.index.get_level_values('securityId').isin(exempt_rates.index)
         vap = vap[is_fund].mul(1 - exempt_rates / 100, level='securityId')
 
+    without_begin_price = vap.index.get_level_values('securityId').unique().difference(snapshot_period_begin.latest_prices.index)
+    if not without_begin_price.empty:
+        log.warning(
+            'No price of %s at the beginning of %d, the Vorabpauschale is based on the first price in the year and may be too low — add the earlier prices in Portfolio Performance unless the fund was launched in that year',
+            ', '.join(snapshot_period_end.portfolio.securities['name'].reindex(without_begin_price).dropna()), snapshot_period_end.date.year
+        )
+
     if not vap.empty:
         vap = vap.unstack(level='accountId')
 
@@ -195,8 +208,7 @@ def calculate_vap_by_security(
         Returns None if VAP cannot be calculated.
     """
     base_rate_percent = get_base_rate_for_year(year)
-    snapshot_begin = PortfolioSnapshot(portfolio, datetime(year, 1, 2))
-    snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
+    snapshot_begin, snapshot_end = vap_period_snapshots(portfolio, year)
 
     vap_result = calculate_vap(
         snapshot_begin,
@@ -223,8 +235,13 @@ def calculate_deemed_income_per_share(
         snapshot_period_end: PortfolioSnapshot,
         base_rate_percent: Percent
 ) -> pd.Series:
-    outcome = snapshot_period_end.latest_prices.subtract(snapshot_period_begin.latest_prices, fill_value=0).clip(lower=0).fillna(0)
-    base_yield = snapshot_period_begin.latest_prices * 0.7 * max(base_rate_percent, 0) / 100
+    # a fund without a price at the beginning of the year starts with its first one in the year
+    prices_in_year = snapshot_period_end.prices.pipe(filter_later_than, target_date=snapshot_period_begin.date)
+    first_prices_in_year = prices_in_year.sort_index(level='date').groupby('securityId')['price'].first()
+    begin_prices = snapshot_period_begin.latest_prices.combine_first(first_prices_in_year)
+
+    outcome = snapshot_period_end.latest_prices.subtract(begin_prices, fill_value=0).clip(lower=0).fillna(0)
+    base_yield = begin_prices * 0.7 * max(base_rate_percent, 0) / 100
     distributions = _calculate_distributions_per_share(snapshot_period_end)
 
     # §18 (1) InvStG: the base yield is capped at the price increase plus distributions, which are then deducted
@@ -245,8 +262,7 @@ def calculate_vap_by_account(  # pylint: disable=too-many-arguments,too-many-pos
         Returns None if VAP cannot be calculated (no securities, no prices, etc.).
     """
     base_rate_percent = get_base_rate_for_year(year)
-    snapshot_begin = PortfolioSnapshot(portfolio, datetime(year, 1, 2))
-    snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
+    snapshot_begin, snapshot_end = vap_period_snapshots(portfolio, year)
 
     vap_result = calculate_vap(
         snapshot_begin,

@@ -28,7 +28,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
-from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year
+from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year, vap_period_snapshots
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from tests.conftest import TAX_RATE
 
@@ -117,6 +117,22 @@ def test_december_buy_counts_one_twelfth(sample_accounts: pd.DataFrame, sample_s
     result = _vap_2024(_single_buy_portfolio(sample_accounts, sample_securities, datetime(2024, 12, 6)))
 
     assert result.loc['1234567890', 'Testdepot'] == pytest.approx(295.95 / 12, abs=0.01)
+
+
+@pytest.mark.parametrize('first_price_date, warned', [(datetime(2024, 1, 2), False), (datetime(2024, 6, 3), True)])
+def test_fund_without_price_at_the_beginning_of_the_year_is_based_on_its_first_price_with_a_warning(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        sample_accounts: pd.DataFrame, sample_transactions: pd.DataFrame, sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture, first_price_date: datetime, warned: bool
+) -> None:
+    prices = pd.DataFrame([
+        [first_price_date, '1234567890', 200.0],
+        [datetime(2024, 12, 30), '1234567890', 250.0],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = Portfolio(sample_accounts, sample_transactions, sample_securities, prices)
+
+    result = calculate_vap(*vap_period_snapshots(portfolio, 2024), base_rate_percent=2.29, tax_rate_percent=100)
+
+    assert result.loc['1234567890', 'Testdepot'] == pytest.approx(5 * 200 * 0.7 * 0.0229)
+    assert ('No price of Some Share at the beginning of 2024' in caplog.text) is warned
 
 
 # @see https://github.com/MStrecke/vorabpauschale/blob/master/test.ini

@@ -27,7 +27,7 @@ from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TaxPaidSchema, Percent
-from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year
+from pp_terminal.domain.vap import calculate_deemed_income_per_share, get_base_rate_for_year, vap_period_snapshots
 from pp_terminal.utils.config import Config
 from pp_terminal.validation.base import ValidationRule
 
@@ -66,8 +66,7 @@ class PaidTaxValidationRule(ValidationRule):
         deemed_income_by_year: dict[int, pd.Series] = {}
 
         for year in range(_START_YEAR, current_year + 1):
-            snapshot_begin = PortfolioSnapshot(portfolio, datetime(year, 1, 2))
-            snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
+            snapshot_begin, snapshot_end = vap_period_snapshots(portfolio, year)
             base_rate = get_base_rate_for_year(year)
 
             deemed_income_by_security = calculate_deemed_income_per_share(snapshot_begin, snapshot_end, base_rate)

@@ -20,12 +20,14 @@
 import asyncio
 from unittest.mock import patch
 
+import pytest
+
 from rich.text import Text
-from textual.widgets import Select
+from textual.widgets import Input, Select
 
 from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.tui.widgets import ResultChart
-from pp_terminal.utils.helper import format_money
+from pp_terminal.utils.helper import format_money, get_last_year
 
 from tests.data.test_news_feed import RSS
 from tests.tui.helpers import _tui, _output, _output_text, _table, _line, _panel, _settle, _enter, _choose_row, _press, _run
@@ -79,33 +81,65 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
     assert line == f'simulate share-sell {security_id}'
 
 
+@pytest.mark.parametrize(('line', 'year'), [('VAP --year 2024', '2024'), ('VAP', get_last_year())])
+def test_enter_on_a_vorabpauschale_simulates_the_sale_at_the_end_of_its_year(tui: PortfolioTerminalApp, line: str, year: str) -> None:
+    async def drive() -> tuple[object, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, line)
+            await _choose_row(tui, pilot, 'iShares Core MSCI Europe')
+            return tui.query('_Panel.-active Parameters Select').first(Select).value, _line(tui)
+
+    security_id, shown_line = asyncio.run(drive())
+
+    assert shown_line == f'simulate share-sell {security_id} --date {year}-12-31'
+
+
 def test_sale_opens_as_plan_and_enter_on_a_security_shows_its_lots(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> tuple[str, str, object, str]:
+    async def drive() -> tuple[str, str, list[object], str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SELL')
             plan = _output_text(tui)
             await _choose_row(tui, pilot, 'Mercedes')
-            return plan, _output_text(tui), tui.query('_Panel.-active Parameters Select').first(Select).value, _line(tui)
+            return plan, _output_text(tui), [select.value for select in tui.query('_Panel.-active Parameters Select').results(Select)], _line(tui)
 
-    plan, lots, security_id, line = asyncio.run(drive())
+    plan, lots, (security_id, account_id, *_), line = asyncio.run(drive())
 
     assert 'SHARE SALE PLAN' in plan
     assert 'SHARE SALE SIMULATION' in lots
-    assert line == f'simulate share-sell {security_id} --lots'
+    assert line == f'simulate share-sell {security_id} --account-id {account_id} --lots'
 
 
 def test_enter_on_a_sale_plan_asked_for_explicitly_keeps_its_other_options(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> tuple[object, str]:
+    async def drive() -> tuple[list[object], str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
             await _enter(tui, pilot, 'SELL --summary --tax-rate 25')
             await _choose_row(tui, pilot, 'Mercedes')
-            return tui.query('_Panel.-active Parameters Select').first(Select).value, _line(tui)
+            return [select.value for select in tui.query('_Panel.-active Parameters Select').results(Select)], _line(tui)
+
+    (security_id, account_id, *_), line = asyncio.run(drive())
+
+    assert line == f'simulate share-sell {security_id} --tax-rate 25 --account-id {account_id} --lots'
+
+
+def test_enter_on_a_sale_plan_of_a_number_of_shares_shows_their_lots_in_all_accounts(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[object, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SEC')
+            await _choose_row(tui, pilot, 'Mercedes')
+            security_id = tui.query('_Panel.-active Parameters Select').first(Select).value
+            tui.query_one('#command', Input).focus()
+            await pilot.pause()
+            await _enter(tui, pilot, f'SELL {security_id} --shares 1')
+            await _choose_row(tui, pilot, 'Mercedes')
+            return security_id, _line(tui)
 
     security_id, line = asyncio.run(drive())
 
-    assert line == f'simulate share-sell {security_id} --tax-rate 25 --lots'
+    assert line == f'simulate share-sell {security_id} --shares 1 --lots'
 
 
 def test_enter_on_a_targeted_sale_plan_shows_the_lots_of_the_whole_plan(tui: PortfolioTerminalApp) -> None:

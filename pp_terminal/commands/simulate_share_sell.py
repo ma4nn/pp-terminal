@@ -329,6 +329,8 @@ def _drill_down(drill_down: DrillDown) -> list[str] | None:
     if drill_down.source_path == 'simulate share-sell':
         return _lots_drill_down(drill_down)
     if drill_down.security_id is not None:
+        if drill_down.source_path == 'simulate vap':  # the shares held at the end of the year are the ones taxed
+            return [drill_down.security_id, '--date', f"{drill_down.source_params['year'].year}-12-31"]
         return [drill_down.security_id]
 
     is_securities_account = drill_down.account_id in drill_down.portfolio.securities_accounts.index
@@ -336,15 +338,20 @@ def _drill_down(drill_down: DrillDown) -> list[str] | None:
 
 
 def _lots_drill_down(drill_down: DrillDown) -> list[str] | None:
-    options = {arg.partition('=')[0] for arg in drill_down.source_args}
-    if '--lots' in options:
+    params = drill_down.source_params
+    if not params['summary']:
         return None
 
     args = [arg for arg in drill_down.source_args if arg != '--summary']  # a flag, it takes no value along
     # a target spreads over all securities, so their lots only add up to it together
-    is_targeted = not options.isdisjoint({'--target-net', '--target-gross'})
-    if drill_down.security_id is not None and drill_down.security_id not in args and not is_targeted:
-        args = [drill_down.security_id, *args]
+    is_targeted = params['target_net'] is not None or params['target_gross'] is not None
+    if drill_down.security_id is not None and not is_targeted:
+        if params['security_id'] is None:
+            args = [drill_down.security_id, *args]
+        account_id = drill_down.row.get('accountId')
+        # a number of shares is taken from all accounts, so only their lots together add up to it
+        if pd.notna(account_id) and params['account_id'] is None and params['shares'] is None:
+            args += ['--account-id', str(account_id)]
     return [*args, '--lots']
 
 

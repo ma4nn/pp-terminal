@@ -110,4 +110,4 @@ def test_a_news_row_leads_to_its_article(source_path: str, row: dict[str, object
     drill_down = get_command_metadata(cast(TyperCommand, get_command(app))).drill_down
     assert drill_down is not None
 
-    assert drill_down(DrillDown(source_path, [], pd.Series(row), Portfolio())) == expected
+    assert drill_down(DrillDown(source_path, [], {}, pd.Series(row), Portfolio())) == expected

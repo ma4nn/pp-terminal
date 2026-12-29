@@ -745,8 +745,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         if not isinstance(table, ResultTable) or source is None:
             return
 
-        path = self._resolve(source.shown_line)[0]
-        drill_down = DrillDown(path, shlex.split(source.shown_line)[len(path.split()):], table.source_row(event.cursor_row), self._ctx.obj.portfolio)
+        path, _, _, params = self._resolve(source.shown_line)
+        drill_down = DrillDown(path, shlex.split(source.shown_line)[len(path.split()):], params, table.source_row(event.cursor_row), self._ctx.obj.portfolio)
         destinations = ((path, destination) for path, _, metadata in _menu(self._commands, include_hidden=True)
                         if metadata.drill_down and (destination := metadata.drill_down(drill_down)) is not None)
         path, args = next(destinations, ('', None))  # the first in menu order, if several commands open for the row

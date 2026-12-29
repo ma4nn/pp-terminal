@@ -37,6 +37,7 @@ Callback = TypeVar('Callback', bound=Callable[..., Any])
 class DrillDown:
     source_path: str
     source_args: list[str]
+    source_params: dict[str, Any]  # of the source command by name, with its defaults
     row: pd.Series
     portfolio: Portfolio
 
@@ -51,15 +52,13 @@ class DrillDown:
         return str(value) if self.security_id is None and pd.notna(value) else None
 
     def source_args_without(self, *options: str) -> list[str]:
-        kept: list[str] = []
-        is_value = False
-        for arg in self.source_args:
-            if not is_value and arg.partition('=')[0] in options:
-                is_value = '=' not in arg
-                continue
-            if not is_value:
+        args, kept = iter(self.source_args), list[str]()
+        for arg in args:
+            name, is_assigned, _ = arg.partition('=')
+            if name not in options:
                 kept.append(arg)
-            is_value = False
+            elif not is_assigned:
+                next(args, None)
         return kept
 
 

@@ -52,6 +52,7 @@ CONFIG_TEMPLATE = """\
 
 #[tax]
 # Capital gains tax rate in percent (Abgeltungsteuer incl. Soli).
+# With church tax: 27.8186 (8 %) or 27.9951 (9 %).
 #rate = 26.375
 # CSV file(s) with prepaid tax already paid (Vorabpauschale).
 #files = ["taxes_paid.csv"]

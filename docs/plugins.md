@@ -38,7 +38,7 @@ def simulate_safe_withdrawal(ctx: typer.Context) -> None:
 ```
 Without a mnemonic, the tab is named after the command; `is_in_menu=False` leaves it out of the menu (it can still be typed
 into the GO field), and `available_fields` lists the choices of a `--fields` option. With `drill_down`, the command opens
-when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id` and the source command line) and
+when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id`, the source command line and its parsed parameters) and
 returns the arguments to run with, a `Link` to open in the browser instead (e.g. of a news article), or `None` if the row is
 none of its business.
 To have the terminal app draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`

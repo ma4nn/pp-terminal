@@ -54,7 +54,7 @@ def test_command_without_metadata_has_the_defaults() -> None:
 
 
 def _drill_down(row: dict[str, object], source_args: list[str] | None = None) -> DrillDown:
-    return DrillDown('view securities', source_args or [], pd.Series(row), Portfolio())
+    return DrillDown('view securities', source_args or [], {}, pd.Series(row), Portfolio())
 
 
 def test_row_with_a_security_stands_for_the_security() -> None:

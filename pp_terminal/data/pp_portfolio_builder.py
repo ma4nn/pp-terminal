@@ -133,13 +133,19 @@ select datetime(day) as date, security, value from latest
 
     def _parse_transactions(self) -> pd.DataFrame:
         transactions = pd.read_sql_query("""
+with x as (
+    select x.*, xu.forex_amount, xu.forex_currency,
+        iif(x.acctype = 'portfolio', 1.0 * xu.forex_amount / xu.amount, null) as forex_rate
+    from xact as x
+    left join xact_unit as xu on xu.xact = x.uuid and xu.type = 'GROSS_VALUE'
+)
 select datetime(x.date) as date,
-    case when x.acctype = 'account' then x.currency else ifnull(xu.forex_currency, x.currency) end as currency,
-    case when x.acctype = 'account' then x.amount else ifnull(xu.forex_amount, x.amount)-x.fees end as amount,
-    xu.forex_amount as forexGrossValue, xu.forex_currency as forexCurrency,
-    x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype as accountType, ce.to_acc as transferTargetAccount
-from xact as x
-left join xact_unit as xu on xu.xact = x.uuid and xu.type = 'GROSS_VALUE'
+    iif(x.acctype = 'portfolio', ifnull(x.forex_currency, x.currency), x.currency) as currency,
+    (x.amount - iif(x.acctype = 'portfolio', x.fees, 0)) * ifnull(x.forex_rate, 1) as amount,
+    x.forex_amount as forexGrossValue, x.forex_currency as forexCurrency,
+    x.fees * ifnull(x.forex_rate, 1) as fees, x.taxes * ifnull(x.forex_rate, 1) as taxes,
+    x.uuid, x.account, x.type, x.security, x.shares, x.acctype as accountType, ce.to_acc as transferTargetAccount
+from x
 left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfolio-transfer'
         """, self._db.connection, index_col=['date', 'account', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'amount': np.float64, 'forexGrossValue': np.float64, 'shares': np.float64, 'taxes': np.float64})
         transactions['shares'] = transactions['shares'] / _SCALE

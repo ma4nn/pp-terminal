@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Deposit account balances, cash flows and interest counting a foreign currency dividend or transfer in the foreign
-  currency instead of the account currency, and deducting the fees of a booking twice
+- Foreign currency transactions mixing currencies: deposit account balances, cash flows and interest in the foreign
+  instead of the account currency, cost basis and purchase price without converted fees and taxes
 
 ## [0.14.0] - 2026-12-29
 

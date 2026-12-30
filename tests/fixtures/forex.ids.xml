@@ -140,7 +140,60 @@
     </account>
     <account reference="10"/>
   </accounts>
-  <portfolios/>
+  <portfolios>
+    <portfolio id="12">
+      <uuid>forex-portfolio-001</uuid>
+      <name>Forex Depot</name>
+      <isRetired>false</isRetired>
+      <referenceAccount reference="4"/>
+      <transactions>
+        <portfolio-transaction id="13">
+          <uuid>forex-txn-delivery-inbound-001</uuid>
+          <date>2024-01-05T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>41200</amount>
+          <security reference="2"/>
+          <shares>1000000000</shares>
+          <units>
+            <unit type="GROSS_VALUE">
+              <amount currency="EUR" amount="40000"/>
+              <forex currency="USD" amount="50000"/>
+              <exchangeRate>0.8</exchangeRate>
+            </unit>
+            <unit type="FEE">
+              <amount currency="EUR" amount="800"/>
+            </unit>
+            <unit type="TAX">
+              <amount currency="EUR" amount="400"/>
+            </unit>
+          </units>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>DELIVERY_INBOUND</type>
+        </portfolio-transaction>
+        <portfolio-transaction id="14">
+          <uuid>forex-txn-delivery-outbound-001</uuid>
+          <date>2024-01-06T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>0</amount>
+          <security reference="2"/>
+          <shares>400000000</shares>
+          <units>
+            <unit type="GROSS_VALUE">
+              <amount currency="EUR" amount="0"/>
+              <forex currency="USD" amount="0"/>
+              <exchangeRate>0.8</exchangeRate>
+            </unit>
+          </units>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>DELIVERY_OUTBOUND</type>
+        </portfolio-transaction>
+      </transactions>
+      <attributes>
+        <map/>
+      </attributes>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </portfolio>
+  </portfolios>
   <plans/>
   <taxonomies/>
   <dashboards/>

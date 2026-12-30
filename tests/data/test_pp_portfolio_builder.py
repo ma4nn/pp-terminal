@@ -31,6 +31,7 @@ from _pytest.fixtures import TopRequest
 from pp_terminal.exceptions import InputError
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.data.ppxml2db_wrapper import Ppxml2dbWrapper, DB_NAME_IN_MEMORY
+from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType
 from pp_terminal.utils.cache import get_cache_path
@@ -155,7 +156,7 @@ def test_transaction_amount_sign_and_scaling_per_type(request: TopRequest) -> No
 def test_deposit_account_transactions_are_booked_in_the_account_currency(request: TopRequest) -> None:
     """A 25.00 USD and a 10.00 EUR gross dividend, credited to a EUR account as 16.50 and 7.25 after taxes and fees,
     and a transfer of 100.00 EUR to a USD account as 110.00 USD."""
-    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'deposit_forex.ids.xml')
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'forex.ids.xml')
 
     transactions = portfolio.deposit_account_transactions.sort_values('amount', ascending=False)
 
@@ -170,6 +171,28 @@ def test_deposit_account_transactions_are_booked_in_the_account_currency(request
         ('forex-account-001', 'EUR'): 923.75,
         ('forex-account-002', 'USD'): 110.0,
     }
+
+
+def test_foreign_currency_purchase_is_booked_in_the_security_currency(request: TopRequest) -> None:
+    """An inbound delivery of 10 shares for 500.00 USD at 0.8 EUR, with 8.00 EUR (10.00 USD) fees and 4.00 EUR (5.00 USD) taxes."""
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'forex.ids.xml')
+
+    purchase = portfolio.securities_account_transactions.iloc[0]
+
+    assert purchase['currency'] == 'USD'
+    assert purchase['amount'] == pytest.approx(505.0)
+    assert purchase['fees'] == pytest.approx(10.0)
+    assert purchase['taxes'] == pytest.approx(5.0)
+    assert calculate_cost_basis_by_security(portfolio.securities_account_transactions.iloc[[0]]).sum() == pytest.approx(515.0)
+
+
+def test_worthless_outbound_delivery_reduces_the_foreign_currency_position(request: TopRequest) -> None:
+    """4 of 10 shares in USD are written off with a gross value of 0, which has no exchange rate to derive."""
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'forex.ids.xml')
+
+    share_balances = PortfolioSnapshot(portfolio, datetime(2024, 12, 31)).share_balances
+
+    assert share_balances.to_dict() == {('forex-portfolio-001', 'forex-security-usd-001', 'USD'): 6.0}
 
 
 def test_xml_file_opened_readonly(request: TopRequest) -> None:

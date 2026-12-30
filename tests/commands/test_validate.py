@@ -275,6 +275,39 @@ def test_mixed_severities(sample_portfolio_with_limits: Portfolio) -> None:
     assert exc_info.value.exit_code == 1
 
 
+def test_error_limit_is_not_hidden_by_a_preceding_warning_limit(sample_portfolio_with_limits: Portfolio, caplog: Any) -> None:
+    """The balance of 1050 exceeds both limits, which is reported once."""
+    caplog.set_level(logging.WARNING)
+    ctx = _make_ctx(sample_portfolio_with_limits, {'commands': {'validate': {'accounts': {'rules': [
+        {'type': 'balance-limit', 'value': 900.0, 'severity': 'warning', 'applies-to': ['account-1']},
+        {'type': 'balance-limit', 'value': 1000.0, 'applies-to': ['account-1']}
+    ]}}}})
+
+    with pytest.raises(typer.Exit) as exc_info:
+        run_validations(ctx, rule=None)
+
+    assert exc_info.value.exit_code == 1
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]
+    assert 'exceeds limit 1000.00' in caplog.text
+
+
+def test_passed_dates_of_several_attributes_are_all_reported(sample_portfolio_with_limits: Portfolio, caplog: Any) -> None:
+    caplog.set_level(logging.ERROR)
+    first_attr_uuid, second_attr_uuid = '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333'
+    portfolio = _with_account_attribute(sample_portfolio_with_limits, first_attr_uuid, {'account-1': datetime(2020, 1, 1)})
+    portfolio = _with_account_attribute(portfolio, second_attr_uuid, {'account-1': datetime(2021, 1, 1)})
+    ctx = _make_ctx(portfolio, {'commands': {'validate': {'accounts': {'rules': [
+        {'type': 'date-passed-from-attribute', 'value': first_attr_uuid},
+        {'type': 'date-passed-from-attribute', 'value': second_attr_uuid}
+    ]}}}})
+
+    with pytest.raises(typer.Exit):
+        run_validations(ctx, rule=None)
+
+    assert 'has passed 2020-01-01' in caplog.text
+    assert 'has passed 2021-01-01' in caplog.text
+
+
 def test_multiple_errors_logged(sample_portfolio_with_limits: Portfolio, caplog: Any) -> None:
     """Test that all errors are logged before exiting."""
     caplog.set_level(logging.ERROR)

@@ -844,14 +844,15 @@ def test_simulate_interest_json_output_is_parseable(request: TopRequest) -> None
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert json.loads(result.stdout) == [{
-        'name': 'Wertpapierkonto',
-        'currency': 'EUR',
-        'meanBalance': 572.8546212121,
-        'interestRate': '2.0%',
-        'simulatedInterest': 4.2063464864,
-        'actualInterest': None,
-    }]
+    assert json.loads(result.stdout) == [
+        {'name': name, 'currency': currency, 'meanBalance': mean_balance, 'interestRate': '2.0%', 'simulatedInterest': interest, 'actualInterest': None}
+        for name, currency, mean_balance, interest in (
+            ('Fremdwährungskonto USD', 'USD', 324.0, 6.6552475269),
+            ('Tagesgeld', 'EUR', 500.0, 10.2704437144),
+            ('Wertpapierkonto', 'EUR', 578.1557103825, 11.8123306763),
+            ('Fremdwährungskonto GBP', 'GBP', 2000.0, 41.0817748576),
+        )
+    ]
 
 
 def test_missing_file_is_reported_as_a_usage_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

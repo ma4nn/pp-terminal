@@ -70,7 +70,8 @@ pp-terminal --file depot.xml validate --rule price-staleness --rule balance-limi
 
 Rules are configured under `[commands.validate.accounts]` / `[commands.validate.securities]` as `[[...rules]]` arrays;
 `pp-terminal init` lists every rule type and field. Each rule has a `type` and an optional `severity` (`error` default,
-or `warning`), and rules run in the given order, triggering once per entity:
+or `warning`). If an entity violates several rules of the same check (e.g. a warning and an error limit), only the most
+severe one is reported:
 ```toml
 [[commands.validate.securities.rules]]
 type = "price-staleness"
@@ -99,7 +100,8 @@ pp-terminal --file depot.xml --anonymize export anonymized.xml
 
 The flag works with every command, the terminal app and the MCP server as well. Per-attribute anonymization is configured
 under `[anonymize.attributes."<uuid>"]` — a `provider` from [Faker](https://faker.readthedocs.io/en/master/providers.html)
-plus optional `args`; the section's presence alone enables anonymization.
+plus optional `args`; the section's presence alone enables anonymization. The provider has to return a value of the
+attribute's type, e.g. `pyfloat` for a number, `date` for a date or `pybool` for a boolean.
 
 ## MCP Tools
 

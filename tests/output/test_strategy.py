@@ -92,3 +92,11 @@ def test_json_dates_are_iso_and_plain_dates_without_time() -> None:
         {'priceDate': '2024-12-31', 'validUntil': '2025-06-30', 'bookedAt': '2024-02-16T07:17:00'},
         {'priceDate': None, 'validUntil': None, 'bookedAt': '2024-02-17T00:00:00'},
     ]
+
+
+def test_csv_is_as_precise_as_json() -> None:
+    df = pd.DataFrame({'name': ['Alpha', 'Beta'], 'shares': [0.00180296, 0.00001234], 'marketValue': [0.1 + 0.2, 20.0]})
+
+    csv = str(CsvOutputStrategy().result_table(df, TableOptions(show_index=False))[0])
+
+    assert csv.splitlines() == ['name,shares,marketValue', 'Alpha,0.00180296,0.3', 'Beta,0.00001234,20.0']

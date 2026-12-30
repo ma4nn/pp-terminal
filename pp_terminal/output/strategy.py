@@ -23,6 +23,7 @@ from datetime import datetime, time
 from enum import Enum
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import rich
 from rich.console import NewLine
@@ -154,7 +155,8 @@ class CsvOutputStrategy(OutputStrategy):
             return self.empty_result()
 
         df = df.drop(columns=sequence_columns(df))
-        return (Text(df.to_csv(index=options.show_index, float_format='%.2f')), )  # as text, not markup: brackets in the values stay
+        # as precise as json; as text, not markup: brackets in the values stay
+        return (Text(df.to_csv(index=options.show_index, float_format=lambda value: np.format_float_positional(round(value, 10), trim='0'))), )
 
 
 class JsonOutputStrategy(OutputStrategy):

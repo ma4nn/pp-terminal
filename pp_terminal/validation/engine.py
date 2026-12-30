@@ -78,12 +78,12 @@ def _validate_entity(
     context: dict[str, Any]
 ) -> ValidationResult:
     """Validates single entity against applicable rules."""
-    violations = {}
+    violations: dict[tuple[str, str | None], tuple[ValidationRule, str]] = {}
 
-    for rule in get_applicable_rules(entity_id, entity, rules):
-        message = rule.check(entity, entity_id, context)
-        if message and str(rule) not in violations:  # record only first occurrence for each violation
-            violations[str(rule)] = (rule, message)
+    # only the most severe one of each check, e.g. the error of a limit and not its warning limit as well
+    for rule in sorted(get_applicable_rules(entity_id, entity, rules), key=ValidationRule.is_error, reverse=True):
+        if message := rule.check(entity, entity_id, context):
+            violations.setdefault((rule.rule_type, rule.column), (rule, message))
 
     return ValidationResult(violations=list(violations.values()))
 

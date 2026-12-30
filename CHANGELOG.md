@@ -9,25 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `simulate share-sell` also accepts the ISIN or WKN of a security
-- `view taxonomies`, `simulate pmt`, `simulate pmt-outlook` and `simulate share-sell` convert other currencies into the
-  base currency with the exchange rates of the European Central Bank (`--no-exchange-rates` or `exchange-rates = false`
-  to turn off); sales are taxed with their currency gain
-- `simulate pmt-outlook` reports the largest cut of the net withdrawal from one year to the next to expect in bad
-  markets (`worstNetChangeP10`)
+- `view taxonomies`, `simulate pmt`, `simulate pmt-outlook` and `simulate share-sell` convert other currencies with the
+  exchange rates of the European Central Bank (`--no-exchange-rates` or `exchange-rates = false` to turn off); sales
+  are taxed with their currency gain
+- `simulate share-sell` accepts the ISIN or WKN of a security
+- `simulate pmt-outlook` reports the largest yearly cut of the net withdrawal in bad markets (`worstNetChangeP10`)
 
 ### Changed
 
-- The Vorabpauschale per share in the paid tax CSV files is expected in the base currency of the file, also for funds in another currency
-- `simulate pmt-outlook` compares several returns and shows the course over the years for a single one: the option
-  `--per-year` and the question for the plan to show are gone
-- `simulate vap` does not apply the Sparerpauschbetrag anymore, the option `--allowance` is gone: banks grant it per
-  exemption order in the order of their bookings, not spread over the securities
+- `simulate vap` does not apply the Sparerpauschbetrag anymore; `--allowance` is removed
+- `simulate pmt-outlook` shows the course over the years for a single return; `--per-year` and the question for the plan
+  are removed
+- The Vorabpauschale per share in the paid tax CSV files is expected in the base currency
+- `view securities` shows a total only if all listed securities have the same currency
+- `validate` reports only the most severe of several violated rules of the same check
 
 ### Fixed
 
-- Foreign currency transactions mixing currencies: deposit account balances, cash flows and interest in the foreign
-  instead of the account currency, cost basis and purchase price without converted fees and taxes
+- Foreign currency transactions booked in the wrong currency or without converted fees and taxes
+- `simulate interest` accruing the balance over the wrong days and leaving out accounts without a booking in the year
+- `--output csv` rounding to two decimals instead of being as precise as JSON
+- `validate` ignoring a second rule of the same type
+- `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
+  attributes other than text
 
 ## [0.14.0] - 2026-12-29
 

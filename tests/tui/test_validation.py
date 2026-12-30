@@ -181,7 +181,7 @@ def test_only_the_checked_value_is_colored() -> None:
 
     def look(app: PortfolioTerminalApp) -> tuple[list[str], list[str], set[str]]:
         table = _table(app)
-        return _colored_cells(table), [str(table.get_row_at(i)[2]).strip() for i in range(table.row_count - 1)], _backgrounds(table)  # without the total row
+        return _colored_cells(table), [str(table.get_row_at(i)[2]).strip() for i in range(table.row_count)], _backgrounds(table)
 
     colored, cost_bases, backgrounds = _inspect(tui, look, 'SEC --in-stock --fields Name,CostBasis,Messages')
 

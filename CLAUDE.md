@@ -31,6 +31,7 @@ In this repo, after every code edit you make, run `make check` and at least any 
 - The output formats in focus are the TUI and the MCP
 - Push back on (MCP) features that the official Portfolio Performance release already contains - focus on additional value
 - If taxes cannot be calculated exactly, always prefer to overestimate than underestimate (conservative strategy)
+- Keep changelogs compact (ideally as one-liners)
 
 ### DataFrame Handling
 

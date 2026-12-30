@@ -264,13 +264,13 @@ def test_is_retired_column_dropped_when_requested_with_different_casing(retired_
     assert 'RETIRED' not in output
 
 
-def _print_prices(portfolio: Portfolio, output: RichOutputStrategy | JsonOutputStrategy, by: datetime, fields: str = 'Name,LatestPrice') -> None:
+def _print_prices(portfolio: Portfolio, output: RichOutputStrategy | JsonOutputStrategy, by: datetime, fields: str = 'Name,LatestPrice', in_stock: bool = False) -> None:
     ctx = Context(Mock())
     ctx.obj = Mock()
     ctx.obj.portfolio = portfolio
     ctx.obj.output = output
     ctx.obj.config = empty_config()
-    print_securities(ctx, by=by, fields=fields)
+    print_securities(ctx, by=by, fields=fields, in_stock=in_stock)
 
 
 def test_cost_basis_of_the_shares_held_is_shown_for_each_security(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
@@ -280,6 +280,21 @@ def test_cost_basis_of_the_shares_held_is_shown_for_each_security(securities_por
 
     # sec1: the sell consumes 10 of the first 50 @ 100, the 30 @ 233.33 stay; sec3 has no holdings
     assert cost_basis == pytest.approx({'sec1': 11000.0, 'sec2': 9000.0, 'sec3': 0.0})
+
+
+def test_values_in_several_currencies_are_not_added_up(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1), 'Name,MarketValue')
+
+    output = capsys.readouterr().out
+    assert 'TOTAL' not in output
+    assert 'have several currencies' in output
+
+
+def test_values_in_one_currency_are_added_up(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    """The security in USD is not bought yet and left out."""
+    _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2023, 1, 1), 'Name,MarketValue', in_stock=True)
+
+    assert 'TOTAL' in capsys.readouterr().out
 
 
 def test_cost_basis_only_counts_transactions_up_to_the_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:

@@ -33,7 +33,6 @@ def test_typed_command_shows_its_output(tui: PortfolioTerminalApp) -> None:
 
     assert 'ACTIVE SECURITIES' in output
     assert 'NVIDIA Corp. 918422 2.0000' in output
-    assert 'TOTAL' in output
 
 
 def test_mnemonic_runs_its_command_with_the_given_options(tui: PortfolioTerminalApp) -> None:

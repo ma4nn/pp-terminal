@@ -45,19 +45,22 @@ _DAYS_PER_YEAR = 360
 
 def calculate_interest(snapshot_begin: PortfolioSnapshot, snapshot_end: PortfolioSnapshot, interest_rate: Percent) -> DataFrame[InterestResultSchema]:
     transactions = snapshot_end.deposit_account_transactions
+    begin = pd.Timestamp(snapshot_begin.date).normalize()
+    end = pd.Timestamp(snapshot_end.date).normalize() + pd.Timedelta(days=1)  # the last day bears interest as well
 
-    df = transactions.reset_index(level='date').sort_values(by=['accountId', 'currency', 'date'])
-    df = df.groupby(['accountId', 'currency', 'date']).agg({'date': 'min', 'amount': 'sum'})
+    account = ['accountId', 'currency']
+    bookings = transactions.reset_index(level='date')
+    bookings['date'] = bookings['date'].dt.normalize()
+    df = bookings.groupby([*account, 'date'])['amount'].sum().groupby(account).cumsum().round(2).rename('balance').reset_index('date')  # an emptied account is at 0
 
-    df['days_diff'] = df.groupby(['accountId', 'currency'])['date'].diff().dt.days.fillna(0).astype(int)
-    df['balance'] = df.groupby(['accountId', 'currency'])['amount'].cumsum()
-    df['weighted_balance'] = df['balance'] * df['days_diff']
-    df['interest_rate'] = np.power(1 + interest_rate / 100 / _DAYS_PER_YEAR, df['days_diff']) - 1
-    df['simulatedInterest'] = df['balance'] * df['interest_rate']
+    # each balance bears interest from its booking until the next one, as far as within the period
+    until = df.groupby(account)['date'].shift(-1).fillna(end)
+    df['days'] = (until - df['date'].clip(lower=begin)).dt.days.clip(lower=0)
+    df['weightedBalance'] = df['balance'] * df['days']
+    df['simulatedInterest'] = df['balance'].clip(lower=0) * (np.power(1 + interest_rate / 100 / _DAYS_PER_YEAR, df['days']) - 1)
 
-    df = df.pipe(filter_later_than, target_date=snapshot_begin.date)
-    df = df.groupby(['accountId', 'currency']).agg({'simulatedInterest': 'sum', 'weighted_balance': 'sum', 'days_diff': 'sum'})
-    df['meanBalance'] = (df['weighted_balance'] / df['days_diff']).fillna(0)
+    df = df.groupby(account)[['simulatedInterest', 'weightedBalance']].sum()
+    df['meanBalance'] = df['weightedBalance'] / (end - begin).days
 
     df = df.reset_index(level='currency')
 

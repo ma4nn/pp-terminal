@@ -138,6 +138,7 @@ def print_securities(  # pylint: disable=too-many-locals
     if 'securityId' not in selected_columns:  # identifies the row for the drill-down, not part of the output
         df = df.set_index('securityId')
 
+    is_summable = df['currency'].nunique() <= 1  # values in several currencies cannot be added up
     retired_ids = retired_row_labels(df)
     freshness = price_freshness(df['latestPriceDate'], by)  # in the tables marks the latest price instead of its date
     df = df[selected_columns]
@@ -153,6 +154,7 @@ def print_securities(  # pylint: disable=too-many-locals
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
             show_index=False,
+            show_total=is_summable,
             table_hidden_columns=() if requested_by_user else ('securityId',),
             row_key=('securityId',),
             value_formatter=price_freshness_formatter(attribute_value_formatter(portfolio.security_attributes), {'latestPrice': freshness}),
@@ -160,4 +162,6 @@ def print_securities(  # pylint: disable=too-many-locals
             dimmed_rows=retired_ids
         )
     ))
+    if not is_summable:
+        console.print(output.hint('No total, as the listed securities have several currencies.'))
     console.print(output.text(footer()), style="dim")

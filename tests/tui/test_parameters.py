@@ -129,7 +129,6 @@ def test_parameters_show_the_defaults_in_use(tui: PortfolioTerminalApp) -> None:
 
     assert placeholders['Base rate'] == '2.55'  # the one of the given year
     assert placeholders['Tax rate'] == '26.375'
-    assert placeholders['Allowance'] == '1000.0'
 
 
 def test_parameters_show_the_defaults_of_the_config_file() -> None:

@@ -27,14 +27,14 @@ import typer
 
 from pp_terminal.utils.config import Config
 from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, format_exempt_rate, get_last_year, footer
-from pp_terminal.utils.options import tax_rate_callback, allowance_callback
+from pp_terminal.utils.options import tax_rate_callback
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Percent, Money, PriceFreshness
 from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.data.tax import fund_exempt_rates
-from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates, apply_allowance_to_vap
+from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates
 from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
 from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.validation.engine import ValidationResult, configured_rule_types, validate_securities
@@ -60,12 +60,11 @@ def _get_base_rate_percent_by_year() -> Percent | None:
 
 @app.command(name="vap")
 @command_metadata(mnemonic='VAP', title='Vorabpauschale', menu_position=4)
-def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
+def print_tax_table(
         ctx: typer.Context,
         year: Annotated[datetime, typer.Option(formats=["%Y"], help="The year to calculate the preliminary tax for", prompt=True, callback=set_begin, default_factory=get_last_year)],
         base_rate: Annotated[Percent, typer.Option(help="The base rate (Basiszinssatz)", min=-100, max=100, prompt="Base Rate (%)", prompt_required=True, default_factory=_get_base_rate_percent_by_year)],
-        tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
-        allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag still available this year", min=0, callback=allowance_callback)] = None  # type: ignore
+        tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None  # type: ignore
 ) -> None:
     """
     Show a detailed table with calculated German preliminary tax values ("Vorabpauschale"/VAP) for a specified year, per each security and account.
@@ -81,7 +80,6 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
 
     exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     result = calculate_vap(snapshot_begin, snapshot_end, base_rate, tax_rate, exempt_rates)
-    result = apply_allowance_to_vap(result, allowance, tax_rate)
     for snapshot in (snapshot_begin, snapshot_end):
         _warn_on_outdated_prices(result, snapshot)
 
@@ -115,8 +113,8 @@ def print_tax_table(  # pylint: disable=too-many-locals,too-many-arguments,too-m
         )
     ))
 
-    allowance_note = f'Applies your Sparerpauschbetrag of up to {allowance:.2f}. ' if allowance > 0 else ''
-    console.print(output.warning(f'{allowance_note}This simulation assumes that all amounts are in EUR. Banks use the redemption price of the fund company, results based on stock exchange prices may slightly deviate.'))
+    console.print(output.warning('The Sparerpauschbetrag is [bold]not[/bold] applied, so the tax is an upper bound. '
+                                 'This simulation assumes that all amounts are in EUR. Banks use the redemption price of the fund company, results based on stock exchange prices may slightly deviate.'))
     console.print(output.text(footer()), style="dim")
 
 

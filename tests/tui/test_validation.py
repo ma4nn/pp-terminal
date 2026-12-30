@@ -198,7 +198,7 @@ def test_vap_of_a_security_with_deviating_paid_tax_is_colored(tmp_path: Path) ->
         table = _table(app)
         return [cell.split()[-1] for cell in _colored_cells(table)], _rows(table)
 
-    colored, rows = _inspect(tui, look, 'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375 --allowance 0')
+    colored, rows = _inspect(tui, look, 'VAP --year 2024 --base-rate 2.29 --tax-rate 26.375')
 
     marked = [row for row in rows if row.startswith('▌')]
     assert len(marked) == len(rows) - 2  # not the total and the account balance

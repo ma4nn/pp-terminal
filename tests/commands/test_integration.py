@@ -17,9 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-import csv
 from datetime import datetime
-import io
 import json
 import re
 import logging
@@ -50,43 +48,13 @@ def test_vap_2024_csv_output(request: TopRequest) -> None:
         'simulate', 'vap',
         '--year', '2024',
         '--base-rate', '2.29',
-        '--tax-rate', '26.375',
-        '--allowance', '0'
+        '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
     assert result.stdout == expected_output
-
-
-def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
-    runner = CliRunner()
-    fixtures_dir = request.path.parent.parent / 'fixtures'
-
-    def _total_vap(*extra: str) -> float:
-        result = runner.invoke(app, [
-            '--file', str(fixtures_dir / 'kommer.ids.xml'),
-            '--config', str(fixtures_dir / 'kommer_funds.toml'),
-            '--output', 'csv',
-            '--no-cache',
-            'simulate', 'vap',
-            '--year', '2024',
-            '--base-rate', '2.29',
-            '--tax-rate', '26.375',
-            *extra,
-        ])
-        assert result.exit_code == 0, f"Command failed with: {result.output}"
-        rows = list(csv.DictReader(io.StringIO(result.output)))
-        cols = [c for c in (rows[0].keys() if rows else []) if c not in ('wkn', 'name', 'currency', 'exemptRate')]
-        return sum(float(r[c]) for r in rows if r.get('name') != 'Related Account Balance'
-                   for c in cols if r[c] not in (None, ''))
-
-    raw = _total_vap('--allowance', '0')
-    relieved = _total_vap('--allowance', '200')
-
-    assert raw > 0
-    assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
 
 
 @pytest.mark.parametrize('security', ['99b9419f-8c70-422e-8e8e-05eadb4507ec', 'IE00B4WXJJ64', 'A0RL83'])
@@ -934,7 +902,7 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
 
     result = CliRunner().invoke(app, [
         '--file', str(xml_file), '--config', str(xml_file.parent / 'kommer_funds.toml'), '--no-cache', '--output', 'excel',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0'
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

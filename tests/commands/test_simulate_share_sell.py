@@ -34,6 +34,7 @@ from pp_terminal.commands.simulate_share_sell import (
 )
 from pp_terminal.main import app
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.schemas import ExchangeRateSchema
 from pp_terminal.exceptions import InputError
 
 
@@ -428,6 +429,17 @@ def test_share_sell_shows_only_the_requested_fields(request: TopRequest) -> None
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert {tuple(row) for row in json.loads(result.output)} == {('currency', 'securityName', 'netProceeds')}
+
+
+@pytest.mark.parametrize('rates, warned', [([], True), ([[datetime(2000, 1, 3), 'USD', 1.25]], False)])
+def test_share_sell_warns_about_totals_of_unconverted_currencies_only(request: TopRequest, monkeypatch: pytest.MonkeyPatch, rates: list[list[Any]], warned: bool) -> None:
+    exchange_rates = pd.DataFrame(rates, columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+    monkeypatch.setattr('pp_terminal.main.exchange_rates_of', lambda portfolio: ExchangeRateSchema.validate(exchange_rates))
+
+    result = _sell_plan(request, 'table', 'SecurityName,NetProceeds')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('without conversion: USD' in result.output) is warned
 
 
 def test_share_sell_totals_the_tax_ratio_only_with_its_components(request: TopRequest) -> None:

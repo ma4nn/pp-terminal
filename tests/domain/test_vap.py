@@ -28,7 +28,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
-from pp_terminal.domain.vap import calculate_vap, calculate_vap_by_account, calculate_vap_by_security, apply_allowance_to_vap, get_base_rate_for_year, vap_period_snapshots
+from pp_terminal.domain.vap import calculate_vap, calculate_vap_by_account, calculate_vap_by_security, get_base_rate_for_year, vap_period_snapshots
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from tests.conftest import TAX_RATE
 
@@ -290,34 +290,6 @@ def test_full_exempt_rate(request: TopRequest) -> None:
     result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rates=_exempt_rates(portfolio, 100.0))
 
     assert result.empty
-
-
-def _vap_table() -> DataFrame[VapResultSchema]:
-    """Two securities in one account, VAP tax 100 and 300 (grand total 400)."""
-    frame = pd.DataFrame({
-        'wkn': ['W1', 'W2'], 'name': ['ETF A', 'ETF B'], 'currency': ['EUR', 'EUR'], 'Depot': [100.0, 300.0],
-    })
-    return VapResultSchema.validate(frame)
-
-
-def test_apply_allowance_to_vap_reduces_total_by_allowance_times_rate() -> None:
-    relieved = apply_allowance_to_vap(_vap_table(), allowance=1000.0, tax_rate=26.375)
-
-    # total VAP tax 400 - 1000*0.26375 (263.75) = 136.25, split proportionally 1:3
-    assert relieved['Depot'].sum() == pytest.approx(400.0 - 263.75)
-    assert relieved.loc[0, 'Depot'] == pytest.approx(relieved.loc[1, 'Depot'] / 3)
-
-
-def test_apply_allowance_to_vap_never_goes_negative() -> None:
-    relieved = apply_allowance_to_vap(_vap_table(), allowance=1_000_000.0, tax_rate=26.375)
-
-    assert relieved['Depot'].sum() == pytest.approx(0.0)  # allowance dwarfs the VAP -> no tax owed
-
-
-def test_apply_allowance_to_vap_zero_is_noop() -> None:
-    relieved = apply_allowance_to_vap(_vap_table(), allowance=0.0, tax_rate=26.375)
-
-    assert relieved['Depot'].sum() == pytest.approx(400.0)
 
 
 def _distribution_portfolio(  # pylint: disable=too-many-arguments,too-many-positional-arguments

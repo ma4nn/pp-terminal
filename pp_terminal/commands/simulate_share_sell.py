@@ -441,7 +441,9 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         console.print(output.hint(loss_offset_hint))
     if config.tax.fund_taxonomy is None:
         console.print(output.hint(FUND_TAXONOMY_HINT))
-    console.print(output.warning('Multi-currency totals are not meaningful.'))
+    if len(currencies := set(result['currency'])) > 1:
+        console.print(output.warning(f"Values in other currencies than {portfolio.base_currency} are added up without conversion: "
+                                     f"{', '.join(sorted(currencies - {portfolio.base_currency}))}"))
     console.print(output.text(footer()), style="dim")
 
 

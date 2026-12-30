@@ -256,7 +256,8 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
 
         Each row is one security showing: securityId, name, WKN, currency, exemptRate (Teilfreistellung in
         percent) and one column per securities account with the VAP amount. A 'Related Account Balance' row shows whether
-        the linked deposit account has sufficient funds to cover the tax.
+        the linked deposit account has sufficient funds to cover the tax. The Sparerpauschbetrag is not applied,
+        so the amounts are an upper bound.
 
         Args:
             year: Tax year (defaults to last year)

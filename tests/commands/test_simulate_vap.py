@@ -66,7 +66,7 @@ def test_vap_checks_the_valid_months_of_the_paid_tax_validation_against_today(tm
         '--config', str(config_file),
         '--output', 'json',
         '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -85,7 +85,7 @@ def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(tmp_path:
         '--config', str(config_file),
         '--output', 'json',
         '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -101,7 +101,7 @@ def test_vap_without_paid_tax_validation_has_no_messages() -> None:
         '--config', str(FIXTURES / 'kommer_funds.toml'),
         '--output', 'json',
         '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -117,18 +117,19 @@ def test_vap_hints_at_the_fund_taxonomy_only_without_one(monkeypatch: pytest.Mon
 
     result = CliRunner().invoke(app, [
         '--file', 'kommer.ids.xml', '--config', str(config), '--output', 'table', '--no-cache',
-        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0'
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert ('fund-taxonomy' in result.output) is hinted
     assert ('Amazon' in result.output) is hinted  # no fund, as it is not assigned to a category with an exempt rate
     assert 'iShares' in result.output
+    assert 'Sparerpauschbetrag' in result.output  # not applied, which the user is told
 
 
 def test_vap_shows_the_exempt_rate_of_each_fund_also_if_zero() -> None:
     arguments = ['--file', str(FIXTURES / 'kommer.ids.xml'), '--config', str(FIXTURES / 'kommer.toml'), '--no-cache']
-    command = ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0']
+    command = ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375']
 
     records = json.loads(CliRunner().invoke(app, [*arguments, '--output', 'json', *command]).stdout)
     table = CliRunner().invoke(app, [*arguments, '--output', 'table', *command]).output
@@ -145,7 +146,7 @@ def test_vap_warns_on_outdated_year_end_prices(caplog: pytest.LogCaptureFixture,
     with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
         result = CliRunner().invoke(app, [
             '--file', str(xml_file), '--config', str(FIXTURES / 'kommer_funds.toml'), '--output', 'csv', '--no-cache',
-            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375', '--allowance', '0'
+            'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375'
         ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"

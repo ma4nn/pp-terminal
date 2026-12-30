@@ -72,7 +72,7 @@ class Screenshot(NamedTuple):
 SCREENSHOTS: dict[str, Screenshot] = {
     'sample_share_sell.svg': Screenshot(144, ['simulate', 'share-sell', '--date', '2024-12-31', '--target-net', '12000', '--summary'], animated=True,
                                         fields='SecurityName,Shares,SalePrice,GrossProceeds,CapitalGain,TotalTax,TaxRatio,NetProceeds'),
-    'sample_vorabpauschale.svg': Screenshot(112, ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--allowance', '0']),
+    'sample_vorabpauschale.svg': Screenshot(112, ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29']),
 }
 
 # timings of the animation in seconds

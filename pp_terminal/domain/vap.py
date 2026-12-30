@@ -28,7 +28,7 @@ from pp_terminal.data.filters import filter_by_type, filter_later_than, drop_emp
 from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TransactionType, Percent, Money, VapResultSchema
+from pp_terminal.domain.schemas import TransactionType, Percent, VapResultSchema
 
 log = logging.getLogger(__name__)
 
@@ -177,27 +177,6 @@ def calculate_vap(
     securities_accounts = snapshot_period_end.portfolio.securities_accounts
     result = vap.rename(columns=securities_accounts['name'])
 
-    return VapResultSchema.validate(result)
-
-
-def apply_allowance_to_vap(vap_result: DataFrame[VapResultSchema], allowance: Money, tax_rate: Percent) -> DataFrame[VapResultSchema]:
-    """Offset the summed Vorabpauschale tax with the annual Sparerpauschbetrag.
-
-    The allowance is a portfolio-level deduction on the taxable income (after Teilfreistellung), so it lowers
-    the total VAP tax by allowance*rate and is distributed proportionally across the per-account cells.
-    """
-    if allowance <= 0 or vap_result.empty:
-        return vap_result
-
-    account_columns = [col for col in vap_result.columns if col not in ['wkn', 'name', 'currency']]
-    total_tax = float(vap_result[account_columns].sum().sum())
-    if total_tax <= 0:
-        return vap_result
-
-    reduction = min(allowance * tax_rate / 100.0, total_tax)
-    factor = (total_tax - reduction) / total_tax
-    result = vap_result.copy()
-    result[account_columns] = result[account_columns] * factor
     return VapResultSchema.validate(result)
 
 

@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Vorabpauschale per share in the paid tax CSV files is expected in the base currency of the file, also for funds in another currency
 - `simulate pmt-outlook` compares several returns and shows the course over the years for a single one: the option
   `--per-year` and the question for the plan to show are gone
+- `simulate vap` does not apply the Sparerpauschbetrag anymore, the option `--allowance` is gone: banks grant it per
+  exemption order in the order of their bookings, not spread over the securities
 
 ### Fixed
 

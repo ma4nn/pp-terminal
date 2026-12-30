@@ -31,12 +31,13 @@ from _pytest.fixtures import TopRequest
 from typer.testing import CliRunner, Result
 
 from pp_terminal.commands.validate import run_validations
-from pp_terminal.utils.config import load_config
+from pp_terminal.utils.config import Config, empty_config, load_config
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.main import app
 from pp_terminal.validation.engine import validate_accounts
+from pp_terminal.validation.paid_tax_validation_rule import PaidTaxValidationRule
 from tests.conftest import KOMMER_FUND_TOML
 
 _AMAZON_SECURITY_ID = '3cfa101b-0558-4ec4-a9e5-baab4eeddb2a'  # US0231351067 in kommer.ids.xml
@@ -419,3 +420,45 @@ def test_vap_liquidity_sufficient_balance() -> None:
     ]}}}})
 
     run_validations(ctx, rule=['vap-liquidity'])
+
+
+def _dollar_fund_portfolio() -> Portfolio:
+    """A fund in USD rising from 100 to 110 has a deemed income of 100 * 0.7 * 2.55% = 1.785 USD per share in 2023."""
+    accounts = pd.DataFrame([['Depot', AccountType.SECURITIES.value, 'EUR']], columns=['name', 'type', 'currency'], index=pd.Index(['depot'], name='accountId'))
+    securities = pd.DataFrame([['Dollar Fund', 'FUND01', 'IE0000000001', 'USD']], columns=['name', 'wkn', 'isin', 'currency'], index=pd.Index(['fund'], name='securityId'))
+    transactions = pd.DataFrame([
+        [datetime(2022, 6, 1), 'depot', 'fund', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'USD', 0.0, 0.0],
+    ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+    prices = pd.DataFrame([[datetime(2023, 1, 2), 'fund', 100.0], [datetime(2023, 12, 29), 'fund', 110.0]], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = Portfolio(accounts, transactions, securities, prices)
+    portfolio.base_currency = 'EUR'
+    return portfolio
+
+
+def _paid_tax_config(tmp_path: Path) -> Config:
+    csv_file = tmp_path / 'paid_taxes.csv'
+    csv_file.write_text('isin;year;deemed_income\nIE0000000001;2023;1.428\n', encoding='utf-8')
+    config = empty_config()
+    config.tax.files = [csv_file]
+    return config
+
+
+def test_paid_tax_validation_compares_in_the_base_currency(tmp_path: Path) -> None:
+    """The bank taxes the deemed income in EUR at the rate of the first working day of the following year."""
+    portfolio = _dollar_fund_portfolio()
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2023, 6, 1), 'USD', 2.0], [datetime(2024, 1, 2), 'USD', 1.25],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+
+    context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), _paid_tax_config(tmp_path))
+
+    assert context['deemed_income_by_year'][2023]['fund'] == pytest.approx(1.785 / 1.25)
+
+
+def _paid_tax_message(portfolio: Portfolio, tmp_path: Path) -> str | None:
+    context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), _paid_tax_config(tmp_path))
+    return PaidTaxValidationRule('paid-tax-validation', None, tolerance=0.001).validate(portfolio.securities.loc['fund'], 'fund', context)
+
+
+def test_paid_tax_mismatch_names_the_missing_exchange_rate(tmp_path: Path) -> None:
+    assert _paid_tax_message(_dollar_fund_portfolio(), tmp_path) == 'unexpected/missing paid tax values: 2023 (calc: 1.78, csv: 1.43, +25.0%, no exchange rate)'

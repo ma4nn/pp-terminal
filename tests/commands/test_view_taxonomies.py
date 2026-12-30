@@ -26,7 +26,8 @@ from typer import Context
 
 from pp_terminal.commands.simulate_pmt import PmtConfig
 from pp_terminal.data.tax import category_exempt_rates
-from pp_terminal.commands.view_taxonomies import print_taxonomies, prepare_taxonomies_df
+from pp_terminal.commands.view_taxonomies import foreign_currency_items, print_taxonomies, prepare_taxonomies_df
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.output.strategy import RichOutputStrategy
@@ -299,3 +300,12 @@ def test_print_taxonomies_shows_the_allocation_and_warns_of_unconverted_currenci
     assert '80.00%' in out
     assert '+10.00%' in out
     assert 'without conversion: US Stock' in out
+
+
+def test_values_in_other_currencies_are_converted_with_the_exchange_rates(valued_portfolio: Portfolio, dollar_exchange_rate: pd.DataFrame) -> None:
+    valued_portfolio.exchange_rates = dollar_exchange_rate
+
+    df = prepare_taxonomies_df(valued_portfolio, by=datetime(2025, 1, 1)).set_index('category')
+
+    assert df.loc['Equities', 'marketValue'] == pytest.approx(600.0 + 200.0 / 1.25)
+    assert not foreign_currency_items(PortfolioSnapshot(valued_portfolio, datetime(2025, 1, 1)))

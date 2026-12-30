@@ -40,6 +40,7 @@ from pp_terminal.utils.helper import set_precision
 from pp_terminal.output.log_handler import TaggedRichHandler
 from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
+from pp_terminal.data.ecb_exchange_rates import exchange_rates_of
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
@@ -137,6 +138,7 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
         precision: int = 4,
         cache: Annotated[bool, typer.Option('--cache/--no-cache', help='Create cache file for XML.')] = True,
         anonymize: Annotated[bool, typer.Option(help='Anonymize data before processing.')] = False,
+        exchange_rates: Annotated[bool, typer.Option('--exchange-rates/--no-exchange-rates', help='Convert other currencies with the exchange rates of the European Central Bank, loaded once a day.')] = True,
         version: Annotated[  # pylint: disable=unused-argument
             Optional[bool],
             typer.Option("--version", callback=version_callback, is_eager=True),  # declared the option name to avoid --no-version
@@ -172,7 +174,10 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
     def load() -> Portfolio:
         if should_anonymize:
             _anonymize(file, source_file)
-        return (CachedPpPortfolioBuilder() if cache else PpPortfolioBuilder()).construct(source_file)
+        portfolio = (CachedPpPortfolioBuilder() if cache else PpPortfolioBuilder()).construct(source_file)
+        if exchange_rates:
+            portfolio.defer_exchange_rates(lambda: exchange_rates_of(portfolio))
+        return portfolio
 
     watch = FileWatch(file)  # before loading, so a save meanwhile is loaded again
 

@@ -210,7 +210,7 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Snapshot date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag available per year", min=0, callback=allowance_callback)] = None,  # type: ignore
-        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None,
+        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with the Vorabpauschale already taxed per share, in the base currency")] = None,
         paths: Annotated[int, typer.Option(min=1, max=_MAX_PATHS, help="Number of simulated market paths")] = 5000,
         seed: Annotated[int, typer.Option(min=0, help="Seed of the random market paths, to make a run reproducible")] = 0,
         per_year: Annotated[bool, typer.Option("--per-year", help="Show only the course over the years for a single assumed return, e.g. for csv or json output")] = False,

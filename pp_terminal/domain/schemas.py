@@ -97,6 +97,8 @@ class TransactionSchema(_CoercingSchema):
     currency: Series[str] = pa.Field(nullable=True)
     forexGrossValue: Optional[Series[Money]] = pa.Field(nullable=True)  # gross value in the security currency, if it differs from the account currency
     forexCurrency: Optional[Series[str]] = pa.Field(nullable=True)
+    exchangeRate: Optional[Series[float]] = pa.Field(nullable=True)  # units of the account currency the bank booked per unit of the security currency
+    accountCurrency: Optional[Series[str]] = pa.Field(nullable=True)
     transferTargetAccount: Optional[Series[str]] = pa.Field(nullable=True)  # destination securities account of a TRANSFER_OUT (from PP's cross-entry link)
 
 
@@ -136,6 +138,12 @@ class TaxPaidSchema(_CoercingSchema):
     year: Index[int] = pa.Field(coerce=True)
     security_id: Index[str]
     deemed_income: Series[Money]
+
+
+class ExchangeRateSchema(_CoercingSchema):
+    date: Index[pa.DateTime]
+    currency: Index[str]
+    rate: Series[float] = pa.Field(gt=0, lt=1e9)  # units of the currency a euro buys
 
 
 class TaxLotSchema(_CoercingSchema):

@@ -53,3 +53,24 @@ def test_resolve_security_rejects_an_isin_or_wkn_of_several_securities(security:
 def test_resolve_security_rejects_an_unknown_security() -> None:
     with pytest.raises(InputError, match="Security 'unknown' not found by ID, ISIN or WKN"):
         resolve_security(_securities_listed_twice(), 'unknown')
+
+
+def test_deferred_exchange_rates_are_loaded_once_they_are_needed_and_again_after_a_failure() -> None:
+    rates = pd.DataFrame([[datetime(2024, 1, 5), 'USD', 1.25]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+    calls: list[int] = []
+
+    def load() -> pd.DataFrame:
+        calls.append(len(calls))
+        if len(calls) == 1:
+            raise OSError('not yet')
+        return rates
+
+    portfolio = Portfolio()
+    portfolio.defer_exchange_rates(load)
+    assert not calls
+
+    with pytest.raises(OSError):
+        _ = portfolio.exchange_rates
+    assert len(portfolio.exchange_rates) == 1
+    assert len(portfolio.exchange_rates) == 1
+    assert len(calls) == 2

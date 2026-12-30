@@ -27,7 +27,8 @@ from pandera.typing import DataFrame
 
 from pp_terminal.data.filters import filter_by_security, filter_by_type
 from pp_terminal.data.tax import calculate_prepaid_tax_per_lot
-from pp_terminal.domain.schemas import TransactionType, Money, TransactionSchema, TaxPaidSchema, TaxLotSchema, TaxLotSellSchema, Percent
+from pp_terminal.domain.exchange_rates import conversion_factors
+from pp_terminal.domain.schemas import ExchangeRateSchema, TransactionType, Money, TransactionSchema, TaxPaidSchema, TaxLotSchema, TaxLotSellSchema, Percent
 
 log = logging.getLogger(__name__)
 
@@ -219,6 +220,24 @@ def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContex
 
     df['feePerShare'] = df['fees'] / df['shares']
     df['deemedIncomePerShare'] = df['deemedIncome'] / df['shares']
+
+    return _compute_sell_metrics(df)
+
+
+def lots_to_currency(lots: DataFrame[TaxLotSellSchema], exchange_rates: DataFrame[ExchangeRateSchema], currency: str, sell_date: datetime) -> DataFrame[TaxLotSellSchema]:
+    """Converts the purchase of each lot with the exchange rate the bank booked or else the one of its day, and the sale
+    with the one of the sell date, so the capital gain includes the currency gain; a lot without an exchange rate keeps its currency."""
+    booked = lots.reindex(columns=['exchangeRate', 'accountCurrency'])
+    purchase = booked['exchangeRate'].where(booked['accountCurrency'] == currency).fillna(
+        conversion_factors(exchange_rates, currency, lots['currency'], lots.index.get_level_values('date')))
+    sale = conversion_factors(exchange_rates, currency, lots['currency'], sell_date)
+    is_convertible = purchase.notna() & sale.notna()
+    purchase, sale = purchase.where(is_convertible, 1.0), sale.where(is_convertible, 1.0)
+
+    df = lots.copy()
+    df[['purchasePrice', 'fees', 'feePerShare']] = df[['purchasePrice', 'fees', 'feePerShare']].mul(purchase, axis=0)
+    df['salePrice'] = df['salePrice'] * sale  # the deemed income is taken as given, the bank states it in the base currency
+    df['currency'] = df['currency'].where(~is_convertible, currency)
 
     return _compute_sell_metrics(df)
 

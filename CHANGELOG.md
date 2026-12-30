@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `simulate share-sell` also accepts the ISIN or WKN of a security
+- `view taxonomies`, `simulate pmt`, `simulate pmt-outlook` and `simulate share-sell` convert other currencies into the
+  base currency with the exchange rates of the European Central Bank (`--no-exchange-rates` or `exchange-rates = false`
+  to turn off); sales are taxed with their currency gain
+
+### Changed
+
+- The Vorabpauschale per share in the paid tax CSV files is expected in the base currency of the file, also for funds in another currency
 
 ### Fixed
 

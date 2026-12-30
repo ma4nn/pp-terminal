@@ -17,13 +17,14 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from collections.abc import Callable
 from typing import cast
 
 import pandas as pd
 from pandera.errors import SchemaError
 from pandera.typing import DataFrame
 
-from .schemas import AccountType, TransactionSchema, AccountSchema, SecuritySchema, SecurityPriceSchema, \
+from .schemas import AccountType, TransactionSchema, AccountSchema, SecuritySchema, SecurityPriceSchema, ExchangeRateSchema, \
     Security, Attribute, Taxonomy
 from ..exceptions import InputError
 
@@ -37,6 +38,8 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
     _taxonomies: dict[str, Taxonomy] = {}
     _taxonomy_categories: pd.DataFrame = pd.DataFrame()  # indexed by categoryId: taxonomyName, parent, name, weight, rank
     _taxonomy_assignments: pd.DataFrame = pd.DataFrame()
+    _exchange_rates: DataFrame[ExchangeRateSchema] = ExchangeRateSchema.empty()
+    _load_exchange_rates: Callable[[], pd.DataFrame] | None = None
     base_currency: str = ''
 
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -95,6 +98,21 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
 
     def _transactions_of(self, account_type: AccountType) -> DataFrame[TransactionSchema]:
         return cast(DataFrame[TransactionSchema], self._transactions[self._transactions['accountType'] == account_type.value].sort_values(by=['date']))
+
+    @property
+    def exchange_rates(self) -> DataFrame[ExchangeRateSchema]:
+        if self._load_exchange_rates is not None:
+            self.exchange_rates = self._load_exchange_rates()
+            self._load_exchange_rates = None
+        return self._exchange_rates
+
+    @exchange_rates.setter
+    def exchange_rates(self, exchange_rates: pd.DataFrame) -> None:
+        self._exchange_rates = ExchangeRateSchema.validate(exchange_rates)
+
+    def defer_exchange_rates(self, load: Callable[[], pd.DataFrame]) -> None:
+        """Loads the exchange rates only once they are needed."""
+        self._load_exchange_rates = load
 
     @property
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:

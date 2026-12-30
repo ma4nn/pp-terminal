@@ -29,7 +29,7 @@ from pandera.typing import DataFrame
 from pp_terminal.data.filters import filter_by_account, filter_by_security
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots, finalize_sell_lots
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema, TaxLotSellSchema
+from pp_terminal.domain.schemas import AccountType, ExchangeRateSchema, TransactionType, TaxPaidSchema, TaxLotSellSchema
 from pp_terminal.domain.sell_strategy import FixedSharesStrategy
 from pp_terminal.utils import config as config_module
 
@@ -63,6 +63,20 @@ def _reset_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # point XDG at an empty dir so a developer's real ~/.config/pp-terminal/config.toml
     # can never leak into tests that don't pass --config
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
+def _no_exchange_rates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """No test may load the exchange rates of the European Central Bank or use the cache of the developer."""
+    monkeypatch.setattr('pp_terminal.main.exchange_rates_of', lambda portfolio: ExchangeRateSchema.empty())
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setattr('pp_terminal.data.ecb_exchange_rates._failed_update_at', None)
+
+
+@pytest.fixture(name='dollar_exchange_rate')
+def provide_dollar_exchange_rate() -> pd.DataFrame:
+    """A euro buys 1.25 USD."""
+    return pd.DataFrame([[datetime(2024, 12, 30), 'USD', 1.25]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
 
 
 @pytest.fixture(autouse=True)

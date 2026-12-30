@@ -143,6 +143,7 @@ select datetime(x.date) as date,
     iif(x.acctype = 'portfolio', ifnull(x.forex_currency, x.currency), x.currency) as currency,
     (x.amount - iif(x.acctype = 'portfolio', x.fees, 0)) * ifnull(x.forex_rate, 1) as amount,
     x.forex_amount as forexGrossValue, x.forex_currency as forexCurrency,
+    1 / x.forex_rate as exchangeRate, x.currency as accountCurrency,
     x.fees * ifnull(x.forex_rate, 1) as fees, x.taxes * ifnull(x.forex_rate, 1) as taxes,
     x.uuid, x.account, x.type, x.security, x.shares, x.acctype as accountType, ce.to_acc as transferTargetAccount
 from x

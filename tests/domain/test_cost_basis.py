@@ -26,7 +26,7 @@ import pytest
 from _pytest.logging import LogCaptureFixture
 
 from pp_terminal.data.filters import filter_by_security
-from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots, get_remaining_lots_after_fifo_matching
+from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots, get_remaining_lots_after_fifo_matching, lots_to_currency
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema
 from tests.conftest import fifo_sell
@@ -349,3 +349,45 @@ def test_lots_are_taxed_on_their_gain_less_deemed_income_and_exemption() -> None
     assert lots['taxableGain'].tolist() == pytest.approx([(5000.0 - 200.0) * 0.7, 0.0])
     assert lots['totalTax'].tolist() == pytest.approx([840.0, 0.0])
     assert lots['netProceeds'].tolist() == pytest.approx([15000.0 - 840.0, 15000.0])
+
+
+def _dollar_lots() -> pd.DataFrame:
+    """10 shares bought for 100 USD each plus 10 USD fees, worth 150 USD each."""
+    transactions = _transactions((datetime(2020, 1, 15), TransactionType.BUY, -1000.0, 10.0, 10.0)).assign(currency='USD')
+    return enrich_fifo_lots(Portfolio(transactions=transactions).securities_account_transactions, SellContext(datetime(2025, 1, 1), 150.0, 25.0, 0.0))
+
+
+def _dollar_rates() -> pd.DataFrame:
+    """A euro bought 2 USD at the purchase and buys 1.25 USD at the sale."""
+    return pd.DataFrame([[datetime(2020, 1, 15), 'USD', 2.0], [datetime(2025, 1, 1), 'USD', 1.25]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+
+
+def test_lots_are_converted_with_the_exchange_rates_of_purchase_and_sale() -> None:
+    lot = lots_to_currency(_dollar_lots(), _dollar_rates(), 'EUR', datetime(2025, 1, 1)).iloc[0]
+
+    assert lot['currency'] == 'EUR'
+    assert lot['purchasePrice'] == pytest.approx(50.0)
+    assert lot['costBasis'] == pytest.approx(505.0)
+    assert lot['grossProceeds'] == pytest.approx(1200.0)
+    assert lot['capitalGain'] == pytest.approx(695.0)  # 490 USD at the rate of the sale would only be 392
+    assert lot['totalTax'] == pytest.approx(695.0 * 0.25)
+    assert lot['netProceeds'] == pytest.approx(1200.0 - 695.0 * 0.25)
+
+
+@pytest.mark.parametrize('currency', ['USD', 'CHF'])
+def test_lots_in_the_currency_or_without_an_exchange_rate_stay_as_they_are(currency: str) -> None:
+    lots = _dollar_lots()
+
+    pd.testing.assert_frame_equal(lots_to_currency(lots, _dollar_rates(), currency, datetime(2025, 1, 1)), lots)
+
+
+def test_lots_keep_the_amount_paid_in_the_currency_of_the_account() -> None:
+    """The bank booked the purchase at 0.55 EUR per USD, not at the reference rate of 0.50 of that day."""
+    lots = _dollar_lots().assign(exchangeRate=0.55, accountCurrency='EUR')
+
+    in_euro = lots_to_currency(lots, _dollar_rates(), 'EUR', datetime(2025, 1, 1)).iloc[0]
+    in_pounds = lots_to_currency(lots, pd.concat([_dollar_rates(), _dollar_rates().rename(index={'USD': 'GBP'})]), 'GBP', datetime(2025, 1, 1)).iloc[0]
+
+    assert in_euro['costBasis'] == pytest.approx(1010.0 * 0.55)
+    assert in_euro['grossProceeds'] == pytest.approx(1200.0)
+    assert in_pounds['costBasis'] == pytest.approx(1010.0)  # the rate of the bank only tells the euro

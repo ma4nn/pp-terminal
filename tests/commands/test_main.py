@@ -17,13 +17,17 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
 import logging
 from importlib.metadata import version
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from _pytest.fixtures import TopRequest
 from typer.testing import CliRunner
 
+from pp_terminal.data.ecb_exchange_rates import exchange_rates_of
 from pp_terminal.main import app
 from pp_terminal.tui import PortfolioTerminalApp
 
@@ -74,3 +78,60 @@ def test_should_start_the_tui_without_command(request: TopRequest, monkeypatch: 
 
     assert result.exit_code == 0
     assert len(started) == 1
+
+
+_ECB_FEED = (
+    b'<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">'
+    b'<Cube><Cube time="2020-01-02"><Cube currency="USD" rate="1.25"/><Cube currency="GBP" rate="0.8"/></Cube></Cube></gesmes:Envelope>'
+)
+
+
+def _pmt_start_capital(request: TopRequest, *options: str) -> tuple[float, str]:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--output', 'json', '--no-cache', *options,
+        'simulate', 'pmt', '--return', '5', '--end-date', '2056-01-01', '--tax-rate', '26.375',
+    ])
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    return json.loads(result.stdout)[0]['startCapital'], result.output
+
+
+def test_values_in_other_currencies_are_converted_with_the_ecb_exchange_rates(request: TopRequest) -> None:
+    """The sample holds 16471.99 EUR, 2000 GBP and 4892 USD."""
+    with patch('pp_terminal.main.exchange_rates_of', exchange_rates_of), patch('pp_terminal.data.ecb_exchange_rates.fetch', return_value=_ECB_FEED):
+        start_capital, output = _pmt_start_capital(request)
+
+    assert start_capital == pytest.approx(16471.99 + 2000 / 0.8 + 4892 / 1.25)
+    assert 'without conversion' not in output
+
+
+@pytest.mark.parametrize('use_config', [False, True])
+def test_exchange_rates_are_not_loaded_if_switched_off(request: TopRequest, tmp_path: Path, use_config: bool) -> None:
+    config_file = tmp_path / 'config.toml'
+    config_file.write_text('exchange-rates = false', encoding='utf-8')
+
+    with patch('pp_terminal.main.exchange_rates_of') as load:
+        start_capital, _ = _pmt_start_capital(request, *(('--config', str(config_file)) if use_config else ('--no-exchange-rates',)))
+
+    load.assert_not_called()
+    assert start_capital == pytest.approx(16471.99 + 2000 + 4892)
+
+
+def test_the_option_overrides_the_config_for_exchange_rates(request: TopRequest, tmp_path: Path) -> None:
+    config_file = tmp_path / 'config.toml'
+    config_file.write_text('exchange-rates = false', encoding='utf-8')
+
+    with patch('pp_terminal.main.exchange_rates_of', exchange_rates_of), patch('pp_terminal.data.ecb_exchange_rates.fetch', return_value=_ECB_FEED):
+        start_capital, _ = _pmt_start_capital(request, '--config', str(config_file), '--exchange-rates')
+
+    assert start_capital == pytest.approx(16471.99 + 2000 / 0.8 + 4892 / 1.25)
+
+
+def test_exchange_rates_are_not_loaded_by_a_command_converting_nothing(request: TopRequest) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    with patch('pp_terminal.main.exchange_rates_of') as load:
+        result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--output', 'json', '--no-cache', 'view', 'accounts'])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    load.assert_not_called()

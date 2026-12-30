@@ -45,6 +45,10 @@ CONFIG_TEMPLATE = """\
 # Number of decimal places for numeric output.
 #precision = 4
 
+# Convert other currencies into the base currency with the euro reference rates of the European Central Bank.
+# They are loaded once a day from www.ecb.europa.eu, and only if the file contains another currency (similar to what Portfolio Performance does internally).
+#exchange-rates = true
+
 # Taxonomy used for asset-class grouping, by its name in Portfolio Performance.
 #taxonomy = "Asset Allocation"
 
@@ -54,7 +58,7 @@ CONFIG_TEMPLATE = """\
 # Capital gains tax rate in percent (Abgeltungsteuer incl. Soli).
 # With church tax: 27.8186 (8 %) or 27.9951 (9 %).
 #rate = 26.375
-# CSV file(s) with prepaid tax already paid (Vorabpauschale).
+# CSV file(s) with the Vorabpauschale already taxed per share (isin;year;deemed_income), in the base currency of the file.
 #files = ["taxes_paid.csv"]
 # Taxonomy that tells the funds: only securities in a category of [tax.exemption-rates] are funds.
 # Without it every security is a fund without partial exemption.

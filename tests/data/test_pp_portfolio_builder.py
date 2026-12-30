@@ -31,7 +31,7 @@ from _pytest.fixtures import TopRequest
 from pp_terminal.exceptions import InputError
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.data.ppxml2db_wrapper import Ppxml2dbWrapper, DB_NAME_IN_MEMORY
-from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
+from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots, lots_to_currency
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType
 from pp_terminal.utils.cache import get_cache_path
@@ -183,7 +183,20 @@ def test_foreign_currency_purchase_is_booked_in_the_security_currency(request: T
     assert purchase['amount'] == pytest.approx(505.0)
     assert purchase['fees'] == pytest.approx(10.0)
     assert purchase['taxes'] == pytest.approx(5.0)
+    assert (purchase['exchangeRate'], purchase['accountCurrency']) == (pytest.approx(0.8), 'EUR')
     assert calculate_cost_basis_by_security(portfolio.securities_account_transactions.iloc[[0]]).sum() == pytest.approx(515.0)
+
+
+def test_foreign_currency_position_costs_the_amount_paid_in_the_account_currency(request: TopRequest) -> None:
+    """6 of the 10 shares delivered for 412.00 EUR are left."""
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'forex.ids.xml')
+    lots = enrich_fifo_lots(portfolio.securities_account_transactions, SellContext(datetime(2024, 12, 31), 60.0, 25.0, 0.0))
+
+    rates = pd.DataFrame({'rate': [1.25]}, index=pd.MultiIndex.from_tuples([(datetime(2024, 1, 2), 'USD')], names=['date', 'currency']))
+
+    lots = lots_to_currency(lots, rates, 'EUR', datetime(2024, 12, 31))
+
+    assert lots['costBasis'].sum() == pytest.approx(412.0 * 0.6)
 
 
 def test_worthless_outbound_delivery_reduces_the_foreign_currency_position(request: TopRequest) -> None:

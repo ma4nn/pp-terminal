@@ -150,6 +150,11 @@ mkdir -p ~/.config/pp-terminal && pp-terminal init > ~/.config/pp-terminal/confi
 
 - **Cache:** to start faster next time, a file `.<name>.<checksum>.pp-terminal.db` is written next to the XML file,
   `--no-cache` turns this off
+- **Exchange rates:** if the file contains other currencies than its base currency, the euro reference rates of the
+  [European Central Bank](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+  are loaded once a day (cached in `$XDG_CACHE_HOME/pp-terminal`, default `~/.cache/pp-terminal`) to convert the values that
+  `view taxonomies`, `simulate pmt` and `simulate pmt-outlook` add up, and the sales of `simulate share-sell` with their
+  currency gain; `--no-exchange-rates` or `exchange-rates = false` turns this off
 - **Number formats** follow the language settings of your terminal, e.g. `LANG=de_DE.UTF-8` for Germany
 - **Colors** are disabled with the [environment variable](https://no-color.org/) `NO_COLOR=1`
 

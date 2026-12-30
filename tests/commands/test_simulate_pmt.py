@@ -202,7 +202,8 @@ def test_prepare_pmt_result_labels_amounts_with_the_base_currency(cash_only_port
     assert list(result['currency']) == [cash_only_portfolio.base_currency] * 2
 
 
-def test_withdrawal_base_warns_about_unconverted_currencies(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+def _portfolio_with_dollars(portfolio_with_prices: Portfolio) -> Portfolio:
+    """Securities worth 9000 USD with a capital gain of 4500 USD, 1000 EUR and 500 USD in cash."""
     accounts, transactions = _deposit_account(1000.0)
     accounts.loc['dep-2'] = ['Dollar Account', AccountType.DEPOSIT.value, None, False, 'USD']
     transactions.loc[(datetime(2020, 1, 1), 'dep-2', None), :] = [TransactionType.DEPOSIT.value, 500.0, 0.0, AccountType.DEPOSIT.value, 'USD', 0.0, 0.0]
@@ -213,12 +214,36 @@ def test_withdrawal_base_warns_about_unconverted_currencies(portfolio_with_price
         prices=portfolio_with_prices.prices,
     )
     portfolio.base_currency = 'EUR'
+    return portfolio
+
+
+def test_withdrawal_base_warns_about_unconverted_currencies(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _portfolio_with_dollars(portfolio_with_prices)
 
     with caplog.at_level(logging.WARNING):
         base = withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
 
     assert base.start_capital == pytest.approx(9000.0 + 1000.0 + 500.0)
     assert f"Values in other currencies than EUR are added up without conversion: Dollar Account, {portfolio.securities.loc['sec-1', 'name']}" in caplog.text
+
+
+def test_withdrawal_base_converts_other_currencies_with_the_exchange_rates(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _portfolio_with_dollars(portfolio_with_prices)
+    # the dollar was cheaper when the securities were bought than it is at the withdrawal
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2019, 1, 1), 'USD', 2.0], [datetime(2024, 12, 30), 'USD', 1.25],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+
+    with caplog.at_level(logging.WARNING):
+        base = withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
+
+    assert base.start_capital == pytest.approx(7200.0 + 1000.0 + 400.0)
+    assert base.lots['grossProceeds'].sum() == pytest.approx(7200.0)
+    assert base.lots['costBasis'].sum() == pytest.approx(4500.0 / 2.0)
+    assert base.lots['capitalGain'].sum() == pytest.approx(7200.0 - 2250.0)  # with the currency gain
+    assert base.lots['taxableGain'].sum() == pytest.approx(7200.0 - 2250.0)
+    assert set(base.lots['currency']) == {'EUR'}
+    assert 'without conversion' not in caplog.text
 
 
 def test_withdrawal_base_does_not_warn_in_the_base_currency_only(caplog: pytest.LogCaptureFixture) -> None:

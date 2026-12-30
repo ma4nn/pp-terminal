@@ -22,21 +22,19 @@ from http.client import HTTPException
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
 
 import lxml.etree as ET  # pylint: disable=c-extension-no-member
 import lxml.html
 import pandas as pd
 from pandera.typing import DataFrame
 
-from pp_terminal import __version__
+from pp_terminal.data.http import fetch
 from pp_terminal.domain.schemas import NewsSchema
 from pp_terminal.exceptions import InputError
 
 log = logging.getLogger(__name__)
 
 _ATOM = '{http://www.w3.org/2005/Atom}'
-_TIMEOUT_SECONDS = 10
 _MAX_FEED_BYTES = 5 * 1024 * 1024
 
 
@@ -44,9 +42,7 @@ def fetch_feed(url: str) -> bytes:
     if urlparse(url).scheme not in ('http', 'https'):
         raise InputError(f'news feed "{url}" is not an http(s) url')
 
-    request = Request(url, headers={'User-Agent': f'pp-terminal/{__version__}'})
-    with urlopen(request, timeout=_TIMEOUT_SECONDS) as response:  # nosec B310  # the scheme is checked above
-        return bytes(response.read(_MAX_FEED_BYTES))
+    return fetch(url, _MAX_FEED_BYTES)
 
 
 def _local_time(value: datetime) -> datetime:

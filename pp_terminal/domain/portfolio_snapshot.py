@@ -24,6 +24,7 @@ from pandera.typing import DataFrame
 
 from pp_terminal.data.filters import filter_earlier_than, filter_by_type
 from pp_terminal.utils.helper import enum_list_to_values
+from .exchange_rates import to_currency
 from .portfolio import Portfolio
 from .schemas import TransactionType, TransactionSchema
 
@@ -125,3 +126,6 @@ class PortfolioSnapshot:
         balances.name = 'balance'
 
         return balances
+
+    def in_base_currency(self, values: pd.Series) -> pd.Series:
+        return to_currency(values, self._portfolio.exchange_rates, self._portfolio.base_currency, self._per_date)

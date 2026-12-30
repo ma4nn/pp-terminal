@@ -149,7 +149,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
     @_report_input_errors(ResourceError)
     def taxonomies_resource() -> str:
-        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value, unconverted currencies) against the target
+        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value in the base currency, unconverted without an exchange rate) against the target
         allocation, and the exempt rate (Teilfreistellung) in percent of the categories of funds."""
         portfolio = _ensure_fresh_portfolio()
         fund_taxonomy = config.tax.fund_taxonomy

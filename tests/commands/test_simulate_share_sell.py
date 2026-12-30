@@ -299,6 +299,36 @@ def test_sale_at_the_latest_price_carries_its_date(portfolio_with_purchases: Por
     assert set(result['salePriceDate']) == {pd.Timestamp(2024, 12, 31)}
 
 
+def _dollar_portfolio(portfolio_with_purchases: Portfolio) -> Portfolio:
+    """The 45 shares bought for 4500 USD are worth 200 USD each."""
+    priced = _priced_portfolio(portfolio_with_purchases)
+    portfolio = Portfolio(priced.securities_accounts, priced.securities_account_transactions.assign(currency='USD'),
+                          priced.securities.assign(currency='USD'), priced.prices)
+    portfolio.base_currency = 'EUR'
+    # a euro bought 2 USD at the purchases and buys 1.25 USD at the sale
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2019, 1, 1), 'USD', 2.0], [datetime(2024, 12, 30), 'USD', 1.25],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+    return portfolio
+
+
+def test_sale_in_another_currency_is_taxed_in_the_base_currency_with_the_currency_gain(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_dollar_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 25.0)
+
+    assert set(result['currency']) == {'EUR'}
+    assert result['grossProceeds'].sum() == pytest.approx(45 * 200.0 / 1.25)
+    assert result['costBasis'].sum() == pytest.approx(4500.0 / 2.0)
+    assert result['capitalGain'].sum() == pytest.approx(7200.0 - 2250.0)
+    assert result['totalTax'].sum() == pytest.approx((7200.0 - 2250.0) * 0.25)
+
+
+def test_target_net_of_a_sale_in_another_currency_is_in_the_base_currency(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_dollar_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 25.0, target_net=1000.0)
+
+    assert set(result['currency']) == {'EUR'}
+    assert result['netProceeds'].sum() == pytest.approx(1000.0)
+
+
 def test_tax_ratio_is_tax_share_of_gross_proceeds(portfolio_with_purchases: Portfolio) -> None:
     result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375)
 

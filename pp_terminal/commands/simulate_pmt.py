@@ -28,11 +28,11 @@ import typer
 from pandera.typing import DataFrame
 from pydantic import Field
 
-from pp_terminal.data.filters import retired_row_labels
+from pp_terminal.data.filters import filter_other_currencies, retired_row_labels
 from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.domain.amortization import amortization_factor, taxable_gains
-from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security
+from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, lots_to_currency
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import Money, Percent, TaxLotSellSchema, TaxPaidSchema
@@ -145,7 +145,7 @@ def _exclude_retired_accounts[AccountIndexed: (pd.Series, pd.DataFrame)](data: A
 
 
 def _active_account_balances(snapshot: PortfolioSnapshot) -> pd.Series:
-    return _exclude_retired_accounts(snapshot.balances, snapshot.portfolio.deposit_accounts)
+    return _exclude_retired_accounts(snapshot.in_base_currency(snapshot.balances), snapshot.portfolio.deposit_accounts)
 
 
 def _active_holdings(snapshot: PortfolioSnapshot) -> pd.Series:
@@ -153,7 +153,7 @@ def _active_holdings(snapshot: PortfolioSnapshot) -> pd.Series:
 
 
 def _active_security_values(snapshot: PortfolioSnapshot) -> pd.Series:
-    return _exclude_retired_accounts(snapshot.values, snapshot.portfolio.securities_accounts)
+    return _exclude_retired_accounts(snapshot.in_base_currency(snapshot.values), snapshot.portfolio.securities_accounts)
 
 
 def blended_return_from_allocation(portfolio: Portfolio, date: datetime, taxonomy: str, returns_by_category: dict[str, float]) -> Percent:
@@ -217,12 +217,13 @@ def _held_lots(
         security_id: SellContext(snapshot.date, latest_prices.loc[security_id], tax_rate, Percent(exempt_rates.get(security_id, 0.0)), tax_csv_data)
         for security_id in holdings.index.get_level_values('securityId').unique()
     })
+    lots = lots_to_currency(lots, snapshot.portfolio.exchange_rates, snapshot.portfolio.base_currency, snapshot.date)
     return cast(DataFrame[TaxLotSellSchema], _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts))
 
 
 def _warn_about_foreign_currencies(portfolio: Portfolio, security_values: pd.Series, balances: pd.Series) -> None:
     values = pd.concat([security_values.droplevel('accountId'), balances])
-    foreign = values[(values.round(2) != 0) & (values.index.get_level_values('currency') != portfolio.base_currency)].index.get_level_values(0).unique()
+    foreign = filter_other_currencies(values, portfolio.base_currency).index.get_level_values(0).unique()
     if not foreign.empty:
         names = pd.concat([portfolio.securities['name'], portfolio.deposit_accounts['name']])
         log.warning("Values in other currencies than %s are added up without conversion: %s", portfolio.base_currency, ', '.join(sorted(names[foreign].astype(str))))
@@ -372,7 +373,7 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Snapshot date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag still available this year", min=0, callback=allowance_callback)] = None,  # type: ignore
-        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
+        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with the Vorabpauschale already taxed per share, in the base currency")] = None
 ) -> None:
     """
     Simulate an amortization withdrawal (annuity, "ARVA"): the net amount to spend this year so that

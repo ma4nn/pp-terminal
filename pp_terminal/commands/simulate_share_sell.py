@@ -28,7 +28,7 @@ from pandera.typing import DataFrame
 from pydantic import Field
 
 from pp_terminal.data.filters import filter_by_security, filter_by_account
-from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, signed_taxable_gain
+from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, lots_to_currency, signed_taxable_gain
 from pp_terminal.data.tax import load_prepaid_tax_data, fund_exempt_rates
 from pp_terminal.domain.sell_strategy import (
     SellStrategy, FixedSharesStrategy, MinTaxStrategy, TargetGrossStrategy, AllocationPreservingStrategy
@@ -207,6 +207,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     })
     if result.empty:
         return pd.DataFrame()
+    result = lots_to_currency(result, portfolio.exchange_rates, portfolio.base_currency, snapshot.date)
 
     # enrichment spans all accounts to resolve transfers; keep only lots residing in the requested account
     if account_id:
@@ -371,7 +372,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         min_amount: Annotated[Money | None, typer.Option("--min-amount", help="Minimum gross size per sell order; small holdings consolidate within their class or stay unsold (preserve-allocation only); defaults to config", min=0.01)] = None,
         summary: Annotated[bool, typer.Option("--summary/--lots", help="Aggregate the FIFO lots into one order per account and security (an actionable sell plan) or list every lot")] = True,
         fields: Annotated[str | None, typer.Option(help="Comma-separated columns to show, an unknown one lists all available")] = None,
-        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
+        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with the Vorabpauschale already taxed per share, in the base currency")] = None
 ) -> None:
     """
     Simulate selling shares: calculate fees, taxes and net proceeds.

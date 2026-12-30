@@ -25,7 +25,7 @@ from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Mapping, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, ValidationError, create_model, field_validator, model_validator
 from typer_config import conf_callback_factory
 from typer_config.loaders import toml_loader
 
@@ -78,6 +78,7 @@ class TaxConfig(ConfigModel):
 class Config(ConfigModel):
     file: str | None = None
     precision: int | None = Field(None, ge=0)
+    exchange_rates: StrictBool = True
     taxonomy: str | None = None
     anonymize: AnonymizeConfig | None = None
     tax: TaxConfig = Field(default_factory=TaxConfig)
@@ -233,6 +234,9 @@ def validated_toml_loader(config_path: str) -> dict[str, Any]:
 
     # logging is configured later, so the main callback reports this path
     _loaded_config_path = config_path
+
+    # typer-config maps the keys onto the parameter names of the CLI options
+    raw = {**raw, 'exchange_rates': _loaded_config.exchange_rates}
 
     # Presence-based anonymization: an existing [anonymize] section maps to the boolean CLI option
     if _loaded_config.anonymize is not None:

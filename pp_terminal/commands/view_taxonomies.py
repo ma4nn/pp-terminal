@@ -25,6 +25,7 @@ import pandas as pd
 import typer
 
 from pp_terminal.commands.simulate_pmt import PmtConfig, split_return_scenario
+from pp_terminal.data.filters import filter_other_currencies
 from pp_terminal.data.tax import category_exempt_rates
 from pp_terminal.domain.allocation import allocation_by_category
 from pp_terminal.domain.portfolio import Portfolio
@@ -64,19 +65,27 @@ def prepare_taxonomies_df(
     return _add_return_columns(result, taxonomy, return_scenarios or [])  # indexed by the category ID, unlike its name unique
 
 
+def _item_values_by_currency(snapshot: PortfolioSnapshot) -> pd.Series:
+    """Market value of each security and balance of each deposit account in the base currency, or their own one without an exchange rate."""
+    return pd.concat([
+        snapshot.in_base_currency(values).groupby([level, 'currency']).sum().rename_axis(['itemId', 'currency'])
+        for values, level in ((snapshot.values, 'securityId'), (snapshot.balances, 'accountId'))
+    ])
+
+
 def item_values(snapshot: PortfolioSnapshot) -> pd.Series:
-    """Market value of each security and balance of each deposit account, unconverted in their own currencies."""
-    return pd.concat([snapshot.values.groupby('securityId').sum(), snapshot.balances.groupby('accountId').sum()])
+    return _item_values_by_currency(snapshot).groupby('itemId').sum()
 
 
-def foreign_currency_items(portfolio: Portfolio, values: pd.Series) -> list[str]:
-    """Names of the classified securities and accounts with a value in another currency than the base currency."""
+def foreign_currency_items(snapshot: PortfolioSnapshot) -> list[str]:
+    """Names of the classified securities and accounts with a value that is not converted into the base currency."""
+    portfolio = snapshot.portfolio
     if portfolio.taxonomy_assignments.empty:
         return []
 
-    items = pd.concat([portfolio.securities[['name', 'currency']], portfolio.deposit_accounts[['name', 'currency']]])
-    classified = items[items.index.isin(portfolio.taxonomy_assignments['itemId']) & items.index.isin(values.index[values != 0])]
-    return sorted(classified.loc[classified['currency'] != portfolio.base_currency, 'name'].astype(str))
+    foreign = filter_other_currencies(_item_values_by_currency(snapshot), portfolio.base_currency).index.get_level_values('itemId')
+    names = pd.concat([portfolio.securities['name'], portfolio.deposit_accounts['name']])
+    return sorted(names[foreign.unique().intersection(portfolio.taxonomy_assignments['itemId'])].astype(str))
 
 
 def _add_return_columns(df: pd.DataFrame, taxonomy: str | None, scenarios: list[dict[str, float]]) -> pd.DataFrame:
@@ -144,7 +153,7 @@ def print_taxonomies(ctx: typer.Context, by: Annotated[datetime | None, typer.Op
                          value_formatter=format_cell, keep_columns=('exemptRate',), table_hidden_columns=('taxonomy', 'depth'), bars=('allocation',), tree=Tree('category', 'depth'))
     ))
 
-    if foreign := foreign_currency_items(portfolio, item_values(PortfolioSnapshot(portfolio, by))):
+    if foreign := foreign_currency_items(PortfolioSnapshot(portfolio, by)):
         console.print(output.warning(f"Values in other currencies than {portfolio.base_currency} are added up without conversion: {', '.join(foreign)}"))
 
     if any(col.startswith('expectedReturn') and df[col].notna().any() for col in df.columns):

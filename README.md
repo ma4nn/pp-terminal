@@ -42,6 +42,8 @@ query it, set up the [MCP server](#mcp-server).
 Started without a command, _pp-terminal_ opens its keyboard-driven terminal app. Set `file` in your
 [configuration file](#configuration) and a plain `pp-terminal` is enough.
 
+![The terminal app of pp-terminal with four panels](docs/sample_tui.svg)
+
 Keep it open next to Portfolio Performance: whenever you save there, the file is loaded again and the changed values flash,
 so you see right away how a booking affects your taxes or withdrawal plan. Compare scenarios in side-by-side panels, tweak
 the parameters of a simulation and drill down from a security to its share sale plan and on to its FIFO lots.

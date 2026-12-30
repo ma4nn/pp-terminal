@@ -20,8 +20,9 @@
 import base64
 import hashlib
 import io
-import random
+import itertools
 import os
+import re
 import subprocess  # nosec B404
 import sys
 import tarfile
@@ -33,7 +34,9 @@ import resvg_py
 from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
 from rich.color import Color
-from rich.console import Console
+from rich.columns import Columns
+from rich.console import Console, RenderableType
+from rich.panel import Panel
 from rich.terminal_theme import TerminalTheme
 from rich.text import Text
 
@@ -75,6 +78,18 @@ SCREENSHOTS: dict[str, Screenshot] = {
     'sample_vorabpauschale.svg': Screenshot(112, ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29']),
 }
 
+# the terminal app drawn in the style of the other images instead of shot live: its panels hold the output of their commands
+TUI_MENU = 'ACCT  SEC  CASH  TXO  VAP  INT  SELL  PMT  OUTL  NEWS'
+TUI_ACTIVE = 'VAP'  # runs in the first panel
+TUI_KEYS = {'F1': 'Keys', 'F2': 'Go', 'F3': 'Parameters', 'F4': 'Fields', 'F5': 'Rerun', 'F6': 'Split', 'F7': 'Zoom', 'F8': 'Close', 'F9': 'Next', 'F10': 'Quit'}
+TUI_ROW = 2  # panels, the rows are equally wide
+TUI_PANELS = {
+    'VORABPAUSCHALE': Screenshot(92, ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29']),
+    'ACCOUNTS': Screenshot(58, ['view', 'accounts', '--by', '2024-12-31'], fields='Name,Balance'),
+    'SECURITIES': Screenshot(76, ['view', 'securities', '--in-stock', '--by', '2024-12-31'], fields='Name,Shares,MarketValue'),
+    'INTEREST TAX': Screenshot(74, ['simulate', 'interest', '--year', '2024', '--interest-rate', '2']),
+}
+
 # timings of the animation in seconds
 TYPING_START = 0.8
 KEYSTROKE = 0.03
@@ -107,7 +122,7 @@ TERMINAL_THEME = TerminalTheme(
 
 def render(screenshot: Screenshot) -> tuple[Text, Text]:
     command = ['--config', 'kommer.toml', *screenshot.command]
-    env = os.environ | {'FORCE_COLOR': '1', 'TTY_COMPATIBLE': '1', 'COLUMNS': str(screenshot.width)} | dict.fromkeys(('LANGUAGE', 'LC_ALL', 'LC_NUMERIC', 'LANG'), 'C')  # the system locale would format the amounts
+    env = os.environ | {'FORCE_COLOR': '1', 'TTY_COMPATIBLE': '1', 'TERM': 'xterm-256color', 'COLUMNS': str(screenshot.width)} | dict.fromkeys(('LANGUAGE', 'LC_ALL', 'LC_NUMERIC', 'LANG'), 'C')  # the system locale would format the amounts
     env.pop('NO_COLOR', None)
     result = subprocess.run(  # nosec B603
         [sys.executable, '-m', 'pp_terminal.main', '--no-cache', *command, *(['--fields', screenshot.fields] if screenshot.fields else [])],
@@ -225,33 +240,25 @@ def animate_terminal(prompt_lengths: list[int], line_count: int, terminal: dict[
     return clip, _cursor(keystrokes, cell, output_start, duration)
 
 
-def record(screenshot: Screenshot) -> tuple[str, list[int], dict[str, str]]:
-    prompt, output = render(screenshot)
+def record(width: int, *renderables: RenderableType) -> tuple[Console, str, dict[str, str]]:
     with open(os.devnull, 'w', encoding='utf-8') as devnull:
-        console = Console(record=True, width=screenshot.width, file=devnull)
-        console.print(prompt, soft_wrap=False)
-        console.print(output)
+        console = Console(record=True, width=width, file=devnull)
+        for renderable in renderables:
+            console.print(renderable)
     text = console.export_text(clear=False)
-    prompt_lengths = [len(line.plain.rstrip()) for line in prompt.wrap(console, screenshot.width)]
     parts = console.export_svg(theme=TERMINAL_THEME, code_format='\0'.join(f'{{{part}}}' for part in SVG_PARTS))
-    return text, prompt_lengths, dict(zip(SVG_PARTS, parts.split('\0'), strict=True))
+    return console, text, dict(zip(SVG_PARTS, parts.split('\0'), strict=True))
 
 
 # GitHub shows the svg as an image which must not load external fonts, so the subset glyphs are embedded
-def render_screenshot(screenshot: Screenshot) -> str:
-    fetch_fonts()
-    text, prompt_lengths, terminal = record(screenshot)
+def _window(text: str, terminal: dict[str, str], bars: tuple[str, str], clip: str = '', cursor: str = '') -> str:
     uid = terminal['unique_id']
-    clip, cursor = animate_terminal(prompt_lengths, len(text.splitlines()), terminal) if screenshot.animated else (f'<rect width="{terminal["terminal_width"]}" height="{terminal["terminal_height"]}"/>', '')
-    title = 'PP-TERMINAL \u2502 ' + ' '.join(argument.upper() for argument in screenshot.command[:2])
-    formats = '  '.join(f'<tspan fill="{AMBER if output_format is OutputFormat.TABLE else GRAY}" font-weight="bold">{output_format.name}</tspan>'
-                        for output_format in OutputFormat)
     window_width = float(terminal['terminal_width']) + 2 * PADDING
     window_height = float(terminal['terminal_height']) + 2 * PADDING + 2 * BAR_HEIGHT
-    footer_y = window_height - BAR_HEIGHT
+    title, footer, footer_y = *bars, window_height - BAR_HEIGHT
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {window_width + 2 * MARGIN:g} {window_height + 2 * MARGIN:g}">
   <style>
-    {embed_fonts(text + title + ''.join(output_format.name for output_format in OutputFormat) + 'OUTPUT')}
+    {embed_fonts(text + title + re.sub('<[^>]+>', '', footer))}
     .frame {{ font-family: "PP Fira Code", "Fira Code", monospace; font-size: 18px; }}
     .{uid}-matrix {{ font-family: "PP Fira Code", "Fira Code", monospace; font-size: {terminal['char_height']}px; line-height: {terminal['line_height']}px; font-variant-ligatures: none; }}
     {terminal['styles']}
@@ -259,7 +266,7 @@ def render_screenshot(screenshot: Screenshot) -> str:
   <defs>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.35"/></filter>
     <clipPath id="{uid}-window"><rect width="{window_width:g}" height="{window_height:g}" rx="12"/></clipPath>
-    <clipPath id="{uid}-clip-terminal">{clip}</clipPath>
+    <clipPath id="{uid}-clip-terminal">{clip or f'<rect width="{terminal["terminal_width"]}" height="{terminal["terminal_height"]}"/>'}</clipPath>
     {terminal['lines']}
   </defs>
   <g transform="translate({MARGIN}, {MARGIN})" class="frame">
@@ -268,7 +275,7 @@ def render_screenshot(screenshot: Screenshot) -> str:
       <rect width="{window_width:g}" height="{BAR_HEIGHT}" fill="{AMBER}"/>
       <text x="{PADDING}" y="27" font-weight="bold" fill="#000000" xml:space="preserve">{title}</text>
       <rect y="{footer_y:g}" width="{window_width:g}" height="{BAR_HEIGHT}" fill="{PANEL}"/>
-      <text x="{PADDING}" y="{footer_y + 26:g}" fill="#e5e5e5" xml:space="preserve">OUTPUT  {formats}</text>
+      <text x="{PADDING}" y="{footer_y + 26:g}" fill="#e5e5e5" xml:space="preserve">{footer}</text>
     </g>
     <rect x="0.5" y="0.5" width="{window_width - 1:g}" height="{window_height - 1:g}" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
     <g transform="translate({PADDING}, {BAR_HEIGHT + PADDING})" clip-path="url(#{uid}-clip-terminal)">
@@ -283,38 +290,45 @@ def render_screenshot(screenshot: Screenshot) -> str:
 '''
 
 
-# a faint price chart rising to the all-time high named in the title bar, deterministic for reproducible images
-def _price_chart() -> str:
-    walk = random.Random(1841)  # nosec B311
-    prices, volatility = [0.0], 1.0
-    for _ in range(600):
-        volatility = 0.9 * volatility + 0.1 * abs(walk.gauss(0, 2.0))  # calm and turbulent phases like in real markets
-        prices.append(prices[-1] + walk.gauss(0.05, volatility))
-    # a linear drift just strong enough that the last price is the all-time high
-    drift = max((price - prices[-1]) / (len(prices) - 1 - index) for index, price in enumerate(prices[:-1])) + 0.01
-    prices = [price + drift * index for index, price in enumerate(prices)]
-    low, high = min(prices), max(prices)
-    points = [(index * 2, 575 - (price - low) / (high - low) * 140) for index, price in enumerate(prices)]
-    line = ' '.join(f'{x},{y:.1f}' for x, y in points)
-    end_x, end_y = points[-1]
-    grid = ''.join(f'<line x1="0" y1="{y}" x2="1280" y2="{y}"/>' for y in range(108, 596, 64)) + \
-        ''.join(f'<line x1="{x}" y1="44" x2="{x}" y2="596"/>' for x in range(16, 1280, 64))
-    return f'''<defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="{AMBER}" stop-opacity="0.16"/><stop offset="1" stop-color="{AMBER}" stop-opacity="0"/></linearGradient></defs>
-  <g stroke="#ffffff" stroke-opacity="0.05">{grid}</g>
-  <polygon points="0,596 {line} {end_x},596" fill="url(#area)"/>
-  <polyline points="{line}" fill="none" stroke="{AMBER}" stroke-opacity="0.45" stroke-width="2.5" stroke-linejoin="round"/>
-  <circle cx="{end_x}" cy="{end_y:.1f}" r="6" fill="{AMBER}"/>'''
+def render_screenshot(screenshot: Screenshot) -> str:
+    fetch_fonts()
+    prompt, output = render(screenshot)
+    console, text, terminal = record(screenshot.width, prompt, output)
+    prompt_lengths = [len(line.plain.rstrip()) for line in prompt.wrap(console, screenshot.width)]
+    clip, cursor = animate_terminal(prompt_lengths, len(text.splitlines()), terminal) if screenshot.animated else ('', '')
+    title = 'PP-TERMINAL \u2502 ' + ' '.join(argument.upper() for argument in screenshot.command[:2])
+    formats = '  '.join(f'<tspan fill="{AMBER if output_format is OutputFormat.TABLE else GRAY}" font-weight="bold">{output_format.name}</tspan>'
+                        for output_format in OutputFormat)
+    return _window(text, terminal, (title, f'OUTPUT  {formats}'), clip, cursor)
+
+
+def _function_keys(keys: dict[str, str]) -> str:
+    return '   '.join(f'<tspan fill="{AMBER}" font-weight="bold">{key}</tspan> {label}' for key, label in keys.items())
+
+
+def render_tui_screenshot() -> str:
+    fetch_fonts()
+    rows = []
+    for row in itertools.batched(enumerate(TUI_PANELS.items(), 1), TUI_ROW):
+        # only the tables, the terminal app shows the messages below them in its notes
+        tables = [(output := render(screenshot)[1])[1:output.plain.index('\n\n')] for _, (_, screenshot) in row]
+        height = max(len(table.split()) for table in tables) + 2
+        rows.append(Columns((Panel(table, title=f'{number} \u2502 {title}', title_align='left', width=screenshot.width + 4, height=height,
+                                   border_style=strategy.AMBER if number == 1 else GRAY)
+                             for (number, (title, screenshot)), table in zip(row, tables)), padding=0))
+    menu = Text(TUI_MENU, style=GRAY)
+    menu.highlight_words([TUI_ACTIVE], f'bold {strategy.AMBER}')
+    _, text, terminal = record(sum(screenshot.width + 4 for screenshot in list(TUI_PANELS.values())[:TUI_ROW]), menu, '', *rows)
+    return _window(text, terminal, ('PP-TERMINAL \u2502 kommer.ids.xml \u2502 EUR', _function_keys(TUI_KEYS)))
 
 
 # 1280x640 as required by GitHub, framed like the amber themed tui with the relevant content within the recommended 80px safe border
 def render_social_preview() -> bytes:
     fetch_fonts()
-    keys = '   '.join(f'<tspan fill="{AMBER}" font-weight="bold">{key}</tspan><tspan fill="#ffffff"> {label}</tspan>' for key, label in (('F1', 'Buy High'), ('F2', 'Sell Low'), ('F3', "Don't Panic")))
+    keys = _function_keys({'F1': 'Buy High', 'F2': 'Sell Low', 'F3': "Don't Panic"})
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640"
      font-family="{FONT_FAMILY}">
   <rect width="1280" height="640" fill="{BACKGROUND}"/>
-  {_price_chart()}
   <rect width="1280" height="44" fill="{AMBER}"/>
   <text x="80" y="30" font-size="22" font-weight="bold" fill="#000000">PP-TERMINAL \u2502 ATH</text>
   <g transform="translate(49, 0)">{_share_sale()}
@@ -322,14 +336,15 @@ def render_social_preview() -> bytes:
   <text x="509" y="368" font-size="32" fill="#e5e5e5">Your Analytics for</text>
   <text x="509" y="412" font-size="32" fill="#e5e5e5">Portfolio Performance<tspan fill="{AMBER}">\u2588</tspan></text></g>
   <rect y="596" width="1280" height="44" fill="{PANEL}"/>
-  <text x="80" y="625" font-size="20" xml:space="preserve">{keys}</text>
+  <text x="80" y="625" font-size="20" fill="#ffffff" xml:space="preserve">{keys}</text>
 </svg>'''
     return bytes(resvg_py.svg_to_bytes(svg_string=svg, font_dirs=[str(FONTS_DIR)], skip_system_fonts=True))
 
 
 def main() -> None:
-    for filename, screenshot in SCREENSHOTS.items():
-        (DOCS_DIR / filename).write_text(render_screenshot(screenshot), encoding='utf-8')
+    images = {filename: render_screenshot(screenshot) for filename, screenshot in SCREENSHOTS.items()} | {'sample_tui.svg': render_tui_screenshot()}
+    for filename, svg in images.items():
+        (DOCS_DIR / filename).write_text(svg, encoding='utf-8')
         print(f'written {DOCS_DIR / filename}')
 
     SOCIAL_PREVIEW.write_bytes(render_social_preview())

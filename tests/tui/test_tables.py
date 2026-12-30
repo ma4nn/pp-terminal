@@ -202,7 +202,7 @@ def test_enter_on_an_outlook_row_shows_the_course_of_its_return(tui: PortfolioTe
 
     line, output = asyncio.run(drive())
 
-    assert line == 'simulate pmt-outlook --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10 --return 5 --per-year'
+    assert line == 'simulate pmt-outlook --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10 --return 5'
     assert 'PER YEAR AT 5.00% ASSUMED RETURN' in output
 
 
@@ -210,7 +210,7 @@ def test_outlook_course_is_charted_above_its_table_with_the_amounts_formatted(tu
     async def drive() -> tuple[list[str], str]:
         async with tui.run_test(size=(150, 44)) as pilot:
             await _settle(tui, pilot)
-            await _enter(tui, pilot, 'OUTL --return 5 --per-year --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10')
+            await _enter(tui, pilot, 'OUTL --return 5 --expected-return 5 --volatility 15 --end-date 2060-01-01 --tax-rate 25 --paths 10')
             charts = _output(tui).query(ResultChart)
             return [str(widget.border_title) for widget in _output(tui).query('ResultChart, ResultTable')], Text.from_ansi(str(charts.first().render())).plain
 

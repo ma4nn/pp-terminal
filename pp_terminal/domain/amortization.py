@@ -123,6 +123,12 @@ def shortfall_rate(net: np.ndarray, minimum_net: Money) -> Percent:
     return Percent(float((net < minimum_net).mean() * 100))
 
 
+def worst_net_change(net: np.ndarray) -> np.ndarray:
+    """Largest cut of the net withdrawal from one year to the next on each market path, in percent."""
+    changes: np.ndarray = (net[1:] / net[:-1] - 1).min(axis=0, initial=0) * 100
+    return changes
+
+
 def summarize_paths_per_year(simulation: AmortizationPaths, minimum_net: Money | None = None) -> pd.DataFrame:
     net = np.quantile(simulation.net, [LOW_QUANTILE, 0.5, HIGH_QUANTILE], axis=1)
     capital = np.quantile(simulation.capital, [LOW_QUANTILE, 0.5, HIGH_QUANTILE], axis=1)

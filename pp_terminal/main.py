@@ -19,6 +19,7 @@
 
 import atexit
 import locale
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import logging
@@ -44,7 +45,6 @@ from pp_terminal.data.ecb_exchange_rates import exchange_rates_of
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
-from pp_terminal.commands.simulate_pmt_outlook import is_interactive
 from pp_terminal.mcp_server import start_mcp
 from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.tui.live import FileWatch
@@ -123,6 +123,10 @@ def _anonymized_temp_path(original_file: Path) -> Path:
     atexit.register(cleanup)
 
     return temp_path
+
+
+def is_interactive() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 @app.callback(

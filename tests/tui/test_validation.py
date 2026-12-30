@@ -116,7 +116,6 @@ def test_hints_and_warnings_are_shown_apart_from_the_output(tui: PortfolioTermin
     output, messages = _inspect(tui, lambda app: (_output_text(app), _messages(app)), command)
 
     assert 'AMORTIZATION WITHDRAWAL OUTLOOK ON' in output
-    assert 'PER YEAR' not in output  # the question for it is skipped by default
     assert 'HINT' not in output
     assert 'Run again with a single --return' in messages
 

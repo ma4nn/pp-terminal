@@ -13,10 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `view taxonomies`, `simulate pmt`, `simulate pmt-outlook` and `simulate share-sell` convert other currencies into the
   base currency with the exchange rates of the European Central Bank (`--no-exchange-rates` or `exchange-rates = false`
   to turn off); sales are taxed with their currency gain
+- `simulate pmt-outlook` reports the largest cut of the net withdrawal from one year to the next to expect in bad
+  markets (`worstNetChangeP10`)
 
 ### Changed
 
 - The Vorabpauschale per share in the paid tax CSV files is expected in the base currency of the file, also for funds in another currency
+- `simulate pmt-outlook` compares several returns and shows the course over the years for a single one: the option
+  `--per-year` and the question for the plan to show are gone
 
 ### Fixed
 

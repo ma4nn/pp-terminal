@@ -26,6 +26,7 @@ from pandera.typing import DataFrame
 
 from pp_terminal.domain.amortization import (
     MarketAssumption, TaxAssumption, amortization_factor, shortfall_rate, simulate_amortization, summarize_paths_per_year,
+    worst_net_change,
 )
 from pp_terminal.domain.schemas import TaxLotSellSchema
 
@@ -192,6 +193,13 @@ def test_shortfall_rate_counts_withdrawals_below_the_minimum() -> None:
 
     assert shortfall_rate(net, 40.0) == pytest.approx(50.0)
     assert shortfall_rate(net, 10.0) == pytest.approx(0.0)
+
+
+def test_worst_net_change_is_the_largest_cut_between_two_years_per_path() -> None:
+    net = np.array([[100.0, 100.0], [80.0, 110.0], [60.0, 120.0]])
+
+    assert worst_net_change(net) == pytest.approx([-25.0, 0.0])
+    assert worst_net_change(net[:1]) == pytest.approx([0.0, 0.0])
 
 
 def test_summarize_paths_per_year_reports_quantiles_and_shortfall() -> None:

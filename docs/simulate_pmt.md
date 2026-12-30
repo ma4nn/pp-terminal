@@ -23,12 +23,12 @@ returns = [2, 4, 6, { "*" = 4.0, "Eigenkapital" = 5.0, "Fremdkapital" = 1.9 }]
 
 ## Market Outlook
 
-`simulate pmt-outlook` replays the plan over random markets: one row per assumed real `--return`, all tested against the same
-market paths defined by `--expected-return` and `--volatility`, then the course over the years for the one you choose
-(right away for a single `--return`, or only the course with `--per-year`):
+`simulate pmt-outlook` replays the plan over random markets, all assumed real returns tested against the same market paths
+defined by `--expected-return` and `--volatility`: several `--return` are compared with one row each, a single one is shown
+over the years instead:
 ```bash
 pp-terminal --file depot.xml simulate pmt-outlook --return 3 --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31
-pp-terminal --output json --file depot.xml simulate pmt-outlook --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31 --per-year
+pp-terminal --file depot.xml simulate pmt-outlook --return 4 --expected-return 4.5 --volatility 17 --minimum-net 25000 --end-date 2081-12-31
 ```
 The model is simplified: one lognormal return distribution for the whole
 capital with independent years, a constant tax rate and allowance, and no separate cash buffer.

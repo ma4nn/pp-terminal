@@ -18,9 +18,8 @@
 """
 
 from datetime import datetime
-import sys
 from pathlib import Path
-from typing import Any, Callable, cast, Annotated
+from typing import Any, cast, Annotated
 
 import numpy as np
 import pandas as pd
@@ -32,12 +31,11 @@ from pp_terminal.commands.simulate_pmt import (
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.amortization import (
     HIGH_QUANTILE, LOW_QUANTILE, AmortizationPaths, MarketAssumption, TaxAssumption,
-    shortfall_rate, simulate_amortization, summarize_paths_per_year,
+    shortfall_rate, simulate_amortization, summarize_paths_per_year, worst_net_change,
 )
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Money, Percent
-from pp_terminal.exceptions import InputError
-from pp_terminal.output.strategy import OutputStrategy, RichOutputStrategy, Console
+from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.output.table_decorator import Chart, TableOptions, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_money
@@ -47,11 +45,10 @@ from pp_terminal.commands.metadata import DrillDown, command_metadata
 app = typer.Typer()
 console = Console()
 
-_PERCENT_COLUMNS = frozenset({'assumedReturn', 'grossRate', 'shortfallRate'})
+_PERCENT_COLUMNS = frozenset({'assumedReturn', 'grossRate', 'shortfallRate', 'worstNetChangeP10'})
 _PLAIN_COLUMNS = frozenset({'year'})
-_ZERO_IS_A_RESULT = ('assumedReturn', 'shortfallRate')
+_ZERO_IS_A_RESULT = ('assumedReturn', 'shortfallRate', 'worstNetChangeP10')
 _MAX_PATHS = 1_000_000
-_DISPLAY_TOLERANCE = 0.005  # the returns are shown with two decimals
 _COURSE_CHARTS = (
     Chart('Net Withdrawal', 'year', ('netP10', 'netMedian', 'netP90')),
     Chart('Capital', 'year', ('capitalP10', 'capitalMedian', 'capitalP90')),
@@ -67,6 +64,7 @@ def summarize_scenario(assumed_return: Percent, simulation: AmortizationPaths, m
         'netMedian': Money(median),
         'netP90': Money(high),
         'netFinalYearP10': Money(np.quantile(simulation.net[-1], LOW_QUANTILE)),
+        'worstNetChangeP10': Percent(np.quantile(worst_net_change(simulation.net), LOW_QUANTILE)),
     }
     if minimum_net is not None:
         row['shortfallRate'] = shortfall_rate(simulation.net, minimum_net)
@@ -126,40 +124,6 @@ def _table_options(title: str, charts: tuple[Chart, ...] = ()) -> TableOptions:
     return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT, charts=charts)
 
 
-def is_interactive() -> bool:
-    return sys.stdin.isatty() and sys.stdout.isatty()
-
-
-def _match_scenario(answer: str, assumed_returns: list[Percent]) -> Percent | None:
-    try:
-        wanted = float(answer.replace(',', '.'))
-    except ValueError:
-        return None
-
-    nearest = min(assumed_returns, key=lambda assumed_return: abs(assumed_return - wanted))
-    return nearest if abs(nearest - wanted) <= _DISPLAY_TOLERANCE else None
-
-
-def _select_scenario(assumed_returns: list[Percent]) -> Percent | None:
-    if len(assumed_returns) == 1:
-        return assumed_returns[0]
-    if not is_interactive():
-        return None
-
-    choices = ', '.join(f'{assumed_return:.2f}' for assumed_return in assumed_returns)
-    while True:
-        answer = typer.prompt(
-            f"Show the course over the years for which assumed return ({choices}; Enter to skip)?",
-            default='', show_default=False
-        ).strip().rstrip('%').strip()
-        if not answer:
-            return None
-        selected = _match_scenario(answer, assumed_returns)
-        if selected is not None:
-            return selected
-        typer.echo(f"Error: {answer} is none of {choices}")
-
-
 def _pmt_config_callback(ctx: typer.Context, param: typer.CallbackParam, value: Any) -> Any:
     return value if value is not None else getattr(command_config(ctx.obj.config, PmtConfig), str(param.name))
 
@@ -173,18 +137,6 @@ def _resolve_market(expected_return: Percent | None, volatility: Percent | None)
     return MarketAssumption(expected_return, volatility)
 
 
-def _print_comparison(output: OutputStrategy, comparison: pd.DataFrame, title: str, assumed_returns: list[Percent], course: Callable[[Percent], Any]) -> None:
-    console.print(*output.result_table(comparison, _table_options(title)))
-
-    selected = _select_scenario(assumed_returns) if isinstance(output, RichOutputStrategy) else None
-    if selected is not None:
-        console.print(*course(selected))
-    else:
-        console.print(output.hint(
-            'Run again with a single [command]--return[/command] to see how that plan develops over the years.'
-        ))
-
-
 def _drill_down(drill_down: DrillDown) -> list[str] | None:
     assumed_return = drill_down.row.get('assumedReturn')
     if pd.isna(assumed_return):
@@ -194,7 +146,7 @@ def _drill_down(drill_down: DrillDown) -> list[str] | None:
         # the plan's allowance is this year's rest, the outlook's one per year
         return [*drill_down.source_args_without('--return', '--allowance'), '--return', f'{assumed_return:g}']
     if drill_down.source_path == 'simulate pmt-outlook':
-        return [*drill_down.source_args_without('--return', '--per-year'), '--return', f'{assumed_return:g}', '--per-year']
+        return [*drill_down.source_args_without('--return'), '--return', f'{assumed_return:g}']
     return None
 
 
@@ -202,7 +154,7 @@ def _drill_down(drill_down: DrillDown) -> list[str] | None:
 @command_metadata(mnemonic='OUTL', title='Withdrawal outlook', menu_position=8, drill_down=_drill_down)
 def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
-        assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Annual real return in percent the withdrawal plan assumes; repeat the option to compare several plans (defaults to config)")] = None,
+        assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Annual real return in percent the plan assumes; repeat to compare plans, a single one is shown over the years (defaults to config)")] = None,
         expected_return: Annotated[Percent | None, typer.Option(min=-99, max=100, help="Expected annual real return of the market in percent (defaults to config)", callback=_pmt_config_callback)] = None,
         volatility: Annotated[Percent | None, typer.Option(min=0, max=100, help="Annual volatility of the real return in percent (defaults to config)", callback=_pmt_config_callback)] = None,
         minimum_net: Annotated[Money | None, typer.Option(min=0, help="Net amount needed per year, to report how often a withdrawal falls short of it (defaults to config)", callback=_pmt_config_callback)] = None,
@@ -213,7 +165,6 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         tax_csv: Annotated[Path | None, typer.Option(help="CSV file with the Vorabpauschale already taxed per share, in the base currency")] = None,
         paths: Annotated[int, typer.Option(min=1, max=_MAX_PATHS, help="Number of simulated market paths")] = 5000,
         seed: Annotated[int, typer.Option(min=0, help="Seed of the random market paths, to make a run reproducible")] = 0,
-        per_year: Annotated[bool, typer.Option("--per-year", help="Show only the course over the years for a single assumed return, e.g. for csv or json output")] = False,
 ) -> None:
     """
     Simulate how the yearly recomputed amortization withdrawal ("simulate pmt") holds up over random market paths:
@@ -222,10 +173,6 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
     config = cast(Config, ctx.obj.config)
-    pmt = command_config(config, PmtConfig)
-
-    if per_year and len(assumed_returns or pmt.returns or []) > 1:
-        raise InputError("--per-year shows a single withdrawal plan, select it with exactly one --return")
     date, assumed_returns, end_date = resolve_plan(portfolio, config, date, assumed_returns, end_date)
     market = _resolve_market(expected_return, volatility)
 
@@ -238,11 +185,6 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         console.print(output.empty_result())
         return
 
-    def course(assumed_return: Percent) -> Any:
-        result = prepare_pmt_outlook_per_year(base, date, years, assumed_return, market, tax, paths, seed, minimum_net)
-        result.insert(1, 'currency', portfolio.base_currency)
-        return output.result_table(result, _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_return:.2f}% Assumed Return", _COURSE_CHARTS))
-
     console.print(output.introduction(
         f'[bold]Assumptions:[/bold] {paths} random market paths with a real return of {market.expected_return:.2f}% ± {market.volatility:.2f}% p.a., '
         f'starting from {format_money(base.start_capital, portfolio.base_currency, whole=True)} '
@@ -253,12 +195,18 @@ def simulate_pmt_outlook(  # pylint: disable=too-many-arguments,too-many-positio
         'years), every withdrawal sells the same share of every holding (oldest lots first) and of the cash, which is not kept apart as a buffer, the allowance and tax rate stay constant, future Vorabpauschale and the '
         'nominal taxation of real gains are not modeled.[/dim]'
     ))
-    if per_year:
-        console.print(*course(assumed_returns[0]))
+    if len(assumed_returns) == 1:
+        result = prepare_pmt_outlook_per_year(base, date, years, assumed_returns[0], market, tax, paths, seed, minimum_net)
+        options = _table_options(f"Amortization Withdrawal Outlook per Year at {assumed_returns[0]:.2f}% Assumed Return", _COURSE_CHARTS)
     else:
-        comparison = prepare_pmt_outlook_result(base, years, assumed_returns, market, tax, paths, seed, minimum_net)
-        comparison.insert(1, 'currency', portfolio.base_currency)
-        _print_comparison(output, comparison, f"Amortization Withdrawal Outlook on {date.strftime('%Y-%m-%d')}", assumed_returns, course)
+        result = prepare_pmt_outlook_result(base, years, assumed_returns, market, tax, paths, seed, minimum_net)
+        options = _table_options(f"Amortization Withdrawal Outlook on {date.strftime('%Y-%m-%d')}")
+    result.insert(1, 'currency', portfolio.base_currency)
+    console.print(*output.result_table(result, options))
+    if len(assumed_returns) > 1:
+        console.print(output.hint(
+            'Run again with a single [command]--return[/command] to see how that plan develops over the years.'
+        ))
     if minimum_net is None:
         console.print(output.hint(
             'Pass [command]--minimum-net[/command] with the net amount you need per year to see how often the withdrawals fall short of it.'

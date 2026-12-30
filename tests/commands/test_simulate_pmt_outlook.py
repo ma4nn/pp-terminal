@@ -50,6 +50,7 @@ def test_outlook_compares_one_row_per_assumed_return() -> None:
     assert high['shortfallRate'] > low['shortfallRate']
     assert (result['netP10'] < result['netMedian']).all()
     assert (result['netMedian'] < result['netP90']).all()
+    assert (result['worstNetChangeP10'] < 0).all()
 
 
 def test_outlook_omits_the_shortfall_rate_without_a_minimum() -> None:

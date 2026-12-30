@@ -480,7 +480,7 @@ def test_pmt_outlook_json_output(request: TopRequest) -> None:
     assert runner.invoke(app, arguments).output == result.output  # the default seed makes a run reproducible
 
 
-def test_pmt_outlook_per_year(request: TopRequest) -> None:
+def test_pmt_outlook_of_a_single_plan_shows_its_course_over_the_years(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     arguments = [
@@ -494,7 +494,6 @@ def test_pmt_outlook_per_year(request: TopRequest) -> None:
         '--end-date', '2036-01-01',
         '--tax-rate', '26.375',
         '--paths', '200',
-        '--per-year',
     ]
 
     result = runner.invoke(app, arguments + ['--return', '4'])
@@ -503,8 +502,6 @@ def test_pmt_outlook_per_year(request: TopRequest) -> None:
     rows = json.loads(result.stdout)
     assert [row['year'] for row in rows] == list(range(2026, 2036))
     assert rows[-1]['grossRate'] == pytest.approx(100.0)
-
-    assert runner.invoke(app, arguments + ['--return', '2', '--return', '4']).exit_code != 0
 
 
 def _pmt_outlook_arguments(request: TopRequest, *returns: str) -> list[str]:
@@ -522,30 +519,13 @@ def _pmt_outlook_arguments(request: TopRequest, *returns: str) -> list[str]:
     return arguments
 
 
-def test_pmt_outlook_shows_the_course_of_a_single_plan_right_away(request: TopRequest) -> None:
-    result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '4') + ['--expected-return', '4', '--volatility', '17'])
+def test_pmt_outlook_compares_several_plans_without_their_course(request: TopRequest) -> None:
+    result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '2', '4') + ['--expected-return', '4', '--volatility', '17'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'Outlook on 2026-01-01' in result.output
-    assert 'Outlook per Year at 4.00%' in result.output
-
-
-def test_pmt_outlook_asks_which_plan_to_show_in_detail(request: TopRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    arguments = _pmt_outlook_arguments(request, '2', '4') + ['--expected-return', '4', '--volatility', '17']
-
-    unattended = CliRunner().invoke(app, arguments)
-    assert unattended.exit_code == 0, f"Command failed with: {unattended.output}"
-    assert 'Outlook per Year' not in unattended.output
-
-    monkeypatch.setattr('pp_terminal.commands.simulate_pmt_outlook.is_interactive', lambda: True)
-    selected = CliRunner().invoke(app, arguments, input='3\n4,0 %\n')
-    assert selected.exit_code == 0, f"Command failed with: {selected.output}"
-    assert '3 is none of 2.00, 4.00' in selected.output
-    assert 'Outlook per Year at 4.00%' in selected.output
-
-    skipped = CliRunner().invoke(app, arguments, input='\n')
-    assert skipped.exit_code == 0, f"Command failed with: {skipped.output}"
-    assert 'Outlook per Year' not in skipped.output
+    assert 'Outlook per Year' not in result.output
+    assert 'Run again with a single --return' in result.output
 
 
 def test_pmt_outlook_prompts_for_missing_assumptions(request: TopRequest) -> None:
@@ -556,6 +536,7 @@ def test_pmt_outlook_prompts_for_missing_assumptions(request: TopRequest) -> Non
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert '2036-01-01T18:00 is not a date in the format YYYY-MM-DD' in result.output
     assert 'Outlook per Year at 4.00%' in result.output
+    assert 'Outlook on' not in result.output
 
 
 def test_pmt_outlook_labels_a_plan_without_return(request: TopRequest) -> None:

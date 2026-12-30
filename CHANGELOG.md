@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Vorabpauschale per share in the paid tax CSV files is expected in the base currency
 - `view securities` shows a total only if all listed securities have the same currency
 - `validate` reports only the most severe of several violated rules of the same check
+- Commands start about a third faster: the MCP server, the terminal app, the Excel output and the anonymizer are only
+  loaded when used
 
 ### Fixed
 

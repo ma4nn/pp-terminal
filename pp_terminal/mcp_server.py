@@ -27,11 +27,9 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import pandas as pd
-import typer
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
-from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
@@ -486,11 +484,3 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         return _clean_records(result)
 
     return mcp
-
-
-@command_metadata(is_in_tui=False)  # takes over the terminal itself
-def start_mcp(ctx: typer.Context) -> None:
-    """Start MCP server for AI client access to portfolio data."""
-    # the file as saved by Portfolio Performance, not its anonymized copy that only load() refreshes
-    mcp = create_mcp_server(cast(Path, ctx.obj.file), cast(Config, ctx.obj.config), ctx.obj.load)
-    mcp.run(transport='stdio')

@@ -19,7 +19,6 @@
 
 from pp_terminal.output.strategy import OutputFormat, OutputStrategy, RichOutputStrategy, CsvOutputStrategy, \
     JsonOutputStrategy
-from pp_terminal.output.strategy_excel import ExcelOutputStrategy
 
 
 def create_strategy(output_format: OutputFormat) -> OutputStrategy:
@@ -31,6 +30,8 @@ def create_strategy(output_format: OutputFormat) -> OutputStrategy:
         case OutputFormat.JSON:
             return JsonOutputStrategy()
         case OutputFormat.EXCEL:
+            from pp_terminal.output.strategy_excel import ExcelOutputStrategy  # pylint: disable=import-outside-toplevel
+
             return ExcelOutputStrategy()
 
     raise NotImplementedError('output format "' + output_format + '" not supported yet')

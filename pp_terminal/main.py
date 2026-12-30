@@ -34,6 +34,7 @@ from typer import rich_utils
 from typer.core import TyperGroup
 from typer_config import use_config
 
+from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.output.strategy_factory import create_strategy
 from pp_terminal.utils.config import validated_config_callback, get_config, get_config_path
 from pp_terminal.exceptions import InputError
@@ -44,10 +45,6 @@ from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.ecb_exchange_rates import exchange_rates_of
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.data.xml_anonymizer import XmlAnonymizer
-from pp_terminal.mcp_server import start_mcp
-from pp_terminal.tui import PortfolioTerminalApp
-from pp_terminal.tui.live import FileWatch
 from . import __version__
 
 VERBOSE_HINT = '%s (run with --verbose for details)'
@@ -89,7 +86,15 @@ locale.setlocale(category=locale.LC_ALL, locale='')
 # Load external plugins dynamically
 load_command_plugins(app)
 
-app.command(name="mcp")(start_mcp)
+
+@app.command(name="mcp")
+@command_metadata(is_in_tui=False)  # takes over the terminal itself
+def start_mcp(ctx: typer.Context) -> None:
+    """Start MCP server for AI client access to portfolio data."""
+    from pp_terminal.mcp_server import create_mcp_server  # pylint: disable=import-outside-toplevel
+
+    # the file as saved by Portfolio Performance, not its anonymized copy that only load() refreshes
+    create_mcp_server(ctx.obj.file, ctx.obj.config, ctx.obj.load).run(transport='stdio')
 
 
 def version_callback(value: bool) -> None:
@@ -99,6 +104,8 @@ def version_callback(value: bool) -> None:
 
 
 def _anonymize(original_file: Path, temp_path: Path) -> None:
+    from pp_terminal.data.xml_anonymizer import XmlAnonymizer  # pylint: disable=import-outside-toplevel
+
     # Use deterministic seed based on file path (crc32, as str hashes are randomized per process)
     seed = zlib.crc32(str(original_file.resolve()).encode()) % (2**31)
     log.debug("Anonymizing data with seed %d", seed)
@@ -183,7 +190,11 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
             portfolio.defer_exchange_rates(lambda: exchange_rates_of(portfolio))
         return portfolio
 
-    watch = FileWatch(file)  # before loading, so a save meanwhile is loaded again
+    watch = None
+    if ctx.invoked_subcommand is None:
+        from pp_terminal.tui.live import FileWatch  # pylint: disable=import-outside-toplevel
+
+        watch = FileWatch(file)  # before loading, so a save meanwhile is loaded again
 
     try:
         ctx.obj = SimpleNamespace(
@@ -205,7 +216,9 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
         log.critical(VERBOSE_HINT, e)
         raise typer.Abort()
 
-    if ctx.invoked_subcommand is None:
+    if watch:
+        from pp_terminal.tui import PortfolioTerminalApp  # pylint: disable=import-outside-toplevel
+
         PortfolioTerminalApp(ctx, watch).run()
 
 

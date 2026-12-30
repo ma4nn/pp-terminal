@@ -19,6 +19,8 @@
 
 import json
 import logging
+import subprocess  # nosec B404
+import sys
 from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
@@ -78,6 +80,25 @@ def test_should_start_the_tui_without_command(request: TopRequest, monkeypatch: 
 
     assert result.exit_code == 0
     assert len(started) == 1
+
+
+def test_should_serve_the_file_with_the_mcp_command(request: TopRequest) -> None:
+    xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
+
+    with patch('mcp.server.mcpserver.MCPServer.run') as run:
+        result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', 'mcp'])
+
+    assert result.exit_code == 0
+    run.assert_called_once_with(transport='stdio')
+
+
+def test_commands_start_without_loading_what_only_single_ones_need() -> None:
+    """The MCP server, the terminal app, the Excel output and the anonymizer took about a third of the start time."""
+    code = 'import sys, pp_terminal.main; print(*sorted({"mcp", "textual", "openpyxl", "faker"} & set(sys.modules)))'
+
+    result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)  # nosec B603
+
+    assert result.stdout.strip() == ''
 
 
 _ECB_FEED = (

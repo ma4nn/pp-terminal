@@ -89,7 +89,9 @@ def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
     assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
 
 
-def test_share_sell_csv_output(request: TopRequest) -> None:
+@pytest.mark.parametrize('security', ['99b9419f-8c70-422e-8e8e-05eadb4507ec', 'IE00B4WXJJ64', 'A0RL83'])
+def test_share_sell_csv_output(request: TopRequest, security: str) -> None:
+    """A security is given as its ID, ISIN or WKN."""
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     golden_file = fixtures_dir / 'expected_share_sell_kommer.csv'
@@ -101,7 +103,7 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
         '--no-cache',
         'simulate', 'share-sell',
         '--lots',
-        '99b9419f-8c70-422e-8e8e-05eadb4507ec',
+        security,
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
         '--tax-rate', '26.375'
     ])
@@ -110,6 +112,19 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
     assert result.stdout == expected_output
+
+
+def test_share_sell_with_an_empty_security_covers_all_securities(request: TopRequest) -> None:
+    """Several securities of the sample have an empty ISIN, which an empty argument must not match."""
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'csv', '--no-cache',
+        'simulate', 'share-sell', '', '--tax-rate', '26.375'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert len(result.stdout.splitlines()) > 2
 
 
 @pytest.mark.parametrize('extra, markers', [((), 1), (('--price', '100'), 0)])

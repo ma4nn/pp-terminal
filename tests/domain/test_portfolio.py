@@ -22,7 +22,7 @@ from datetime import datetime
 import pandas as pd
 import pytest
 
-from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.domain.schemas import TransactionType, AccountType
 from pp_terminal.exceptions import InputError
 
@@ -34,3 +34,22 @@ def test_invalid_transactions_raise_instead_of_being_dropped() -> None:
 
     with pytest.raises(InputError, match='transactions schema invalid'):
         Portfolio(transactions=transactions)
+
+
+def _securities_listed_twice() -> Portfolio:
+    securities = pd.DataFrame([
+        ['Test Fund (Xetra)', 'TEST01', 'DE0000000001', 'EUR'],
+        ['Test Fund (Tradegate)', 'TEST01', 'DE0000000001', 'EUR'],
+    ], columns=['name', 'wkn', 'isin', 'currency'], index=pd.Index(['sec-1', 'sec-2'], name='securityId'))
+    return Portfolio(securities=securities)
+
+
+@pytest.mark.parametrize('security, label', [('DE0000000001', 'ISIN'), ('TEST01', 'WKN')])
+def test_resolve_security_rejects_an_isin_or_wkn_of_several_securities(security: str, label: str) -> None:
+    with pytest.raises(InputError, match=rf"{label} '{security}' matches multiple securities: \['sec-1', 'sec-2'\]"):
+        resolve_security(_securities_listed_twice(), security)
+
+
+def test_resolve_security_rejects_an_unknown_security() -> None:
+    with pytest.raises(InputError, match="Security 'unknown' not found by ID, ISIN or WKN"):
+        resolve_security(_securities_listed_twice(), 'unknown')

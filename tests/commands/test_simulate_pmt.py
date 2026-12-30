@@ -202,6 +202,42 @@ def test_prepare_pmt_result_labels_amounts_with_the_base_currency(cash_only_port
     assert list(result['currency']) == [cash_only_portfolio.base_currency] * 2
 
 
+def test_withdrawal_base_warns_about_unconverted_currencies(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    accounts, transactions = _deposit_account(1000.0)
+    accounts.loc['dep-2'] = ['Dollar Account', AccountType.DEPOSIT.value, None, False, 'USD']
+    transactions.loc[(datetime(2020, 1, 1), 'dep-2', None), :] = [TransactionType.DEPOSIT.value, 500.0, 0.0, AccountType.DEPOSIT.value, 'USD', 0.0, 0.0]
+    portfolio = Portfolio(
+        accounts=pd.concat([portfolio_with_prices.securities_accounts, accounts]),
+        transactions=pd.concat([portfolio_with_prices.securities_account_transactions.assign(currency='USD'), transactions]),
+        securities=portfolio_with_prices.securities,
+        prices=portfolio_with_prices.prices,
+    )
+    portfolio.base_currency = 'EUR'
+
+    with caplog.at_level(logging.WARNING):
+        base = withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
+
+    assert base.start_capital == pytest.approx(9000.0 + 1000.0 + 500.0)
+    assert f"Values in other currencies than EUR are added up without conversion: Dollar Account, {portfolio.securities.loc['sec-1', 'name']}" in caplog.text
+
+
+def test_withdrawal_base_does_not_warn_in_the_base_currency_only(caplog: pytest.LogCaptureFixture) -> None:
+    """The emptied dollar account keeps a float residue of its bookings."""
+    accounts, transactions = _deposit_account(1000.0)
+    accounts.loc['dep-2'] = ['Dollar Account', AccountType.DEPOSIT.value, None, False, 'USD']
+    dollar_transactions = pd.DataFrame([
+        [datetime(2020, 1, day), 'dep-2', None, TransactionType.DEPOSIT.value if amount > 0 else TransactionType.REMOVAL.value, amount, 0.0, AccountType.DEPOSIT.value, 'USD', 0.0, 0.0]
+        for day, amount in enumerate([0.1, 0.2, -0.3], start=1)
+    ], columns=['date', 'accountId', 'securityId', *transactions.columns]).set_index(['date', 'accountId', 'securityId'])
+    portfolio = Portfolio(accounts=accounts, transactions=pd.concat([transactions, dollar_transactions]))
+    portfolio.base_currency = 'EUR'
+
+    with caplog.at_level(logging.WARNING):
+        withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
+
+    assert 'without conversion' not in caplog.text
+
+
 def test_percent_columns_are_not_formatted_as_money() -> None:
     """Money and Percent are both plain floats, so only the column name keeps the currency off the rates."""
     row = pd.Series({'currency': 'EUR', 'grossRate': Percent(5.73), 'grossPerYear': Money(1338.44)})

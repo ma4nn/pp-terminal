@@ -39,7 +39,7 @@ from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.data.filters import clean_for_display
 from pp_terminal.data.tax import category_exempt_rates, fund_exempt_rates, load_prepaid_tax_data
-from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.domain.schemas import AccountType
 from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
 from pp_terminal.exceptions import InputError
@@ -107,25 +107,6 @@ def _report_input_errors[**P, R](reported_as: type[ToolError | ResourceError]) -
                 raise reported_as(str(error)) from error
         return wrapper
     return decorator
-
-
-def _resolve_security(portfolio: Portfolio, security: str) -> str:
-    if security in portfolio.securities.index:
-        return security
-
-    isin_matches = portfolio.securities.index[portfolio.securities['isin'] == security]
-    if len(isin_matches) == 1:
-        return str(isin_matches[0])
-    if len(isin_matches) > 1:
-        raise InputError(f"ISIN '{security}' matches multiple securities: {list(isin_matches)}")
-
-    wkn_matches = portfolio.securities.index[portfolio.securities['wkn'] == security]
-    if len(wkn_matches) == 1:
-        return str(wkn_matches[0])
-    if len(wkn_matches) > 1:
-        raise InputError(f"WKN '{security}' matches multiple securities: {list(wkn_matches)}")
-
-    raise InputError(f"Security '{security}' not found by ID or ISIN OR WKN")
 
 
 def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfolio] | None = None) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
@@ -329,7 +310,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security) if security else None
+        security_id = resolve_security(portfolio, security) if security else None
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,
@@ -397,7 +378,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security)
+        security_id = resolve_security(portfolio, security)
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,
@@ -446,7 +427,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security) if security else None
+        security_id = resolve_security(portfolio, security) if security else None
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,
@@ -494,7 +475,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
         tax_csv_data = load_prepaid_tax_data(config.tax.files, portfolio)
-        security_id = _resolve_security(portfolio, security) if security else None
+        security_id = resolve_security(portfolio, security) if security else None
 
         result = prepare_share_sell_df(
             portfolio, config, sell_date, effective_tax_rate,

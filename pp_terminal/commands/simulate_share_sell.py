@@ -41,7 +41,7 @@ from pp_terminal.utils.options import tax_rate_callback
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
+from pp_terminal.domain.portfolio import Portfolio, get_security_by_id, resolve_security
 from pp_terminal.domain.schemas import Percent, Money, TaxPaidSchema
 from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.output.table_decorator import TableOptions, format_value, price_freshness_formatter
@@ -359,7 +359,7 @@ def _lots_drill_down(drill_down: DrillDown) -> list[str] | None:
 @command_metadata(mnemonic='SELL', title='Share sale', menu_position=6, drill_down=_drill_down)
 def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
-        security_id: Annotated[str | None, typer.Argument(help="Security ID (defaults to all securities)")] = None,
+        security_id: Annotated[str | None, typer.Argument(help="Security ID, ISIN or WKN (defaults to all securities)")] = None,
         account_id: Annotated[str | None, typer.Option("--account-id", "-a", help="Securities account ID (defaults to all accounts)")] = None,
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Sale date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
@@ -388,6 +388,9 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     # the order floor only makes sense while preserving an allocation, so pull it from config only then
     if min_amount is None and taxonomy is not None:
         min_amount = command_config(config, ShareSellConfig).min_amount
+
+    if security_id:
+        security_id = resolve_security(portfolio, security_id)
 
     if date is None:
         date = get_today()

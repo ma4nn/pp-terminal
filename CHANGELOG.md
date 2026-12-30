@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `simulate share-sell` also accepts the ISIN or WKN of a security
+
 ### Fixed
 
 - Foreign currency transactions mixing currencies: deposit account balances, cash flows and interest in the foreign

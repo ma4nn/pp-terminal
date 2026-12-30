@@ -220,6 +220,14 @@ def _held_lots(
     return cast(DataFrame[TaxLotSellSchema], _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts))
 
 
+def _warn_about_foreign_currencies(portfolio: Portfolio, security_values: pd.Series, balances: pd.Series) -> None:
+    values = pd.concat([security_values.droplevel('accountId'), balances])
+    foreign = values[(values.round(2) != 0) & (values.index.get_level_values('currency') != portfolio.base_currency)].index.get_level_values(0).unique()
+    if not foreign.empty:
+        names = pd.concat([portfolio.securities['name'], portfolio.deposit_accounts['name']])
+        log.warning("Values in other currencies than %s are added up without conversion: %s", portfolio.base_currency, ', '.join(sorted(names[foreign].astype(str))))
+
+
 def withdrawal_base(
         portfolio: Portfolio,
         config: Config,
@@ -231,7 +239,9 @@ def withdrawal_base(
     exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     lots = _held_lots(snapshot, tax_rate, exempt_rates, tax_csv_data)
     market_value = lots['grossProceeds'].sum()
-    cash = Money(_active_account_balances(snapshot).sum())
+    balances = _active_account_balances(snapshot)
+    cash = Money(balances.sum())
+    _warn_about_foreign_currencies(portfolio, _active_security_values(snapshot), balances)
 
     start_capital = market_value + cash
     if start_capital < 0 or (start_capital == 0 and market_value != 0):

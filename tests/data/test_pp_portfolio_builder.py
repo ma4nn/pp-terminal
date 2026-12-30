@@ -110,6 +110,15 @@ def test_import_boolean_attribute(request: TopRequest) -> None:
     assert pd.isna(values['Unrated ETF'])
 
 
+def test_import_scaled_attributes(request: TopRequest) -> None:
+    """Portfolio Performance writes an amount as <long> in cents and a quote multiplied by 10^8."""
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'boolean_attribute.ids.xml')
+
+    security = portfolio.securities.set_index('name').loc['Sustainable ETF']
+    assert security['aum'] == pytest.approx(500_000_000)
+    assert security['price-limit'] == pytest.approx(12.5)
+
+
 def test_import_pp_empty_xml(request: TopRequest) -> None:
     CachedPpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'empty.ids.xml')
 

@@ -101,7 +101,8 @@ pp-terminal --file depot.xml --anonymize export anonymized.xml
 The flag works with every command, the terminal app and the MCP server as well. Per-attribute anonymization is configured
 under `[anonymize.attributes."<uuid>"]` — a `provider` from [Faker](https://faker.readthedocs.io/en/master/providers.html)
 plus optional `args`; the section's presence alone enables anonymization. The provider has to return a value of the
-attribute's type, e.g. `pyfloat` for a number, `date` for a date or `pybool` for a boolean.
+attribute's type as stored in the file, e.g. `pyfloat` for a percentage, `pyint` for an amount (in cents), a quote or
+shares (both multiplied by 10^8), `date` for a date or `pybool` for a boolean.
 
 ## MCP Tools
 

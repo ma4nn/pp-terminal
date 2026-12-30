@@ -27,6 +27,9 @@ from pp_terminal.domain.schemas import Attribute
 
 log = logging.getLogger(__name__)
 
+_AMOUNT_SCALE = 100
+_QUOTE_SCALE = 100000000  # shares as well
+
 def _percent_plain_converter(value: Any) -> float:
     """Convert percent value stored as plain number (divide by 100)."""
     return float(value) / 100
@@ -41,14 +44,20 @@ def _boolean_converter(value: Any) -> bool:
         raise ValueError(f'"{value}" is neither "true" nor "false"') from e
 
 
+def _scaled_converter(scale: int) -> Callable[[Any], float]:
+    """Portfolio Performance stores amounts, quotes and shares as integers multiplied by the scale of their kind."""
+    return lambda value: int(value) / scale
+
+
 CONVERTER_DISPATCH: Dict[str, Callable[[Any], Any]] = {
     'DateConverter': pd.to_datetime,
     'PercentPlainConverter': _percent_plain_converter,
     'PercentConverter': float,
-    'LongConverter': float,
-    'AmountConverter': float,
+    'AmountConverter': _scaled_converter(_AMOUNT_SCALE),
+    'AmountPlainConverter': _scaled_converter(_AMOUNT_SCALE),
+    'QuoteConverter': _scaled_converter(_QUOTE_SCALE),
+    'ShareConverter': _scaled_converter(_QUOTE_SCALE),
     'StringConverter': str,
-    'AmountPlainConverter': int,
     'BooleanConverter': _boolean_converter,
 }
 

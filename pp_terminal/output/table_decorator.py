@@ -102,15 +102,14 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
     if isinstance(value, tuple):
         return sparkline(value) if value else ''
 
-    if column_name.lower() == 'shares' and isinstance(value, float):
+    converter = (attribute_types or {}).get(column_name, '')
+    if (column_name.lower() == 'shares' or 'ShareConverter' in converter) and isinstance(value, float):
         return format_shares(value)
 
-    if attribute_types and column_name in attribute_types:
-        converter = attribute_types[column_name]
-        if 'Percent' in converter and isinstance(value, float):
-            return format_percent(value)
-        if 'DateConverter' in converter and isinstance(value, pd.Timestamp):
-            return str(value.strftime('%Y-%m-%d'))
+    if 'Percent' in converter and isinstance(value, float):
+        return format_percent(value)
+    if 'DateConverter' in converter and isinstance(value, pd.Timestamp):
+        return str(value.strftime('%Y-%m-%d'))
 
     if isinstance(value, Money):
         formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
@@ -120,9 +119,9 @@ def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: 
     return text if column_name == 'messages' else escape(text)  # only the messages of the output strategy are markup, not e.g. a security name with brackets
 
 
-def percent_attribute_columns(attributes: dict[str, Attribute]) -> tuple[str, ...]:
-    """Percentages of different entities cannot be added up, so their columns must stay out of the total."""
-    return tuple(attr.column for attr in attributes.values() if 'Percent' in attr.converter)
+def non_summable_attribute_columns(attributes: dict[str, Attribute]) -> tuple[str, ...]:
+    """Percentages and quotes of different entities cannot be added up, so their columns must stay out of the total."""
+    return tuple(attr.column for attr in attributes.values() if 'Percent' in attr.converter or 'QuoteConverter' in attr.converter)
 
 
 def attribute_value_formatter(attributes: dict[str, Attribute]) -> Callable[[Any, str, pd.Series], str]:

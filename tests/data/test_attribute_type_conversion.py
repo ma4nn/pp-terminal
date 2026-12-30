@@ -94,23 +94,25 @@ def test_convert_date_converter() -> None:
     assert f'{get_converter_column_name(attr_uuid)}' not in result.columns
 
 
-def test_convert_long_converter() -> None:
-    """Test LongConverter conversion."""
+@pytest.mark.parametrize('converter, stored', [
+    ('AmountConverter', '123456'),
+    ('AmountPlainConverter', '123456'),
+    ('QuoteConverter', '123456000000'),
+    ('ShareConverter', '123456000000'),
+])
+def test_convert_scaled_converters(converter: str, stored: str) -> None:
+    """Portfolio Performance stores amounts in cents, quotes and shares multiplied by 10^8."""
     attr_uuid = 'test-attr-uuid-004'
     df = pd.DataFrame({
-        'name': ['Item A', 'Item B'],
-        attr_uuid: ['100000', '250000'],
-        f'{get_converter_column_name(attr_uuid)}': [
-            'name.abuchen.portfolio.model.AttributeType$LongConverter',
-            'name.abuchen.portfolio.model.AttributeType$LongConverter',
-        ]
+        'name': ['Item A'],
+        attr_uuid: [stored],
+        f'{get_converter_column_name(attr_uuid)}': [f'name.abuchen.portfolio.model.AttributeType${converter}'],
     })
 
-    attributes = {attr_uuid: Attribute(uuid=attr_uuid, name='test-long-attr', converter='TestConverter')}
+    attributes = {attr_uuid: Attribute(uuid=attr_uuid, name='test-scaled-attr', converter='TestConverter')}
     result = convert_attribute_types(df, attributes)
 
-    assert result.loc[0, attr_uuid] == pytest.approx(100000.0)
-    assert result.loc[1, attr_uuid] == pytest.approx(250000.0)
+    assert result.loc[0, attr_uuid] == pytest.approx(1234.56)
     assert f'{get_converter_column_name(attr_uuid)}' not in result.columns
 
 

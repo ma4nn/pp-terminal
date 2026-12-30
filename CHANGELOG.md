@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `simulate interest` accruing the balance over the wrong days and leaving out accounts without a booking in the year
 - `--output csv` rounding to two decimals instead of being as precise as JSON
 - `validate` ignoring a second rule of the same type
+- Amount attributes read 100 times too large, quote and share attributes as text (e.g. for `price-limit-from-attribute`)
 - `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
   attributes other than text
 

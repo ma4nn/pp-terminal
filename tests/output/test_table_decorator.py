@@ -25,7 +25,7 @@ from rich.console import Console
 
 from pp_terminal.output.strategy import THEME, RichOutputStrategy
 from pp_terminal.domain.schemas import Attribute, PriceFreshness
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, total_row, attribute_value_formatter, format_value, price_freshness_formatter, sort_tree, tree_labels
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, total_row, attribute_value_formatter, format_value, non_summable_attribute_columns, price_freshness_formatter, sort_tree, tree_labels
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -497,6 +497,22 @@ def test_rows_without_a_value_are_sorted_last_in_both_directions() -> None:
 
     for ascending in (True, False):
         assert list(sort_tree(df, Tree('name', 'depth'), 'value', ascending)['name'])[1:3] == ['Europe', 'Germany']
+
+
+def test_share_attributes_are_shown_as_shares_and_quote_attributes_stay_out_of_the_total() -> None:
+    converter = 'name.abuchen.portfolio.model.AttributeType$'
+    attributes = {'s': Attribute(uuid='s', name='Target Shares', converter=converter + 'ShareConverter'),
+                  'q': Attribute(uuid='q', name='Price Limit', converter=converter + 'QuoteConverter')}
+    df = pd.DataFrame({'name': ['ETF A', 'ETF B'], 'Target Shares': [1.5, 2.25], 'Price Limit': [12.5, 20.0]}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, value_formatter=attribute_value_formatter(attributes),
+                                        non_summable_columns=non_summable_attribute_columns(attributes)))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '1.5000' in _line_with(out, 'ETF A')
+    assert '3.7500' in _line_with(out, 'TOTAL')
+    assert '32.50' not in out
 
 
 def test_date_attributes_are_shown_without_time() -> None:

@@ -1,0 +1,153 @@
+<client id="1">
+  <version>66</version>
+  <baseCurrency>EUR</baseCurrency>
+  <securities>
+    <security id="2">
+      <uuid>forex-security-usd-001</uuid>
+      <name>Forex Test Share USD</name>
+      <currencyCode>USD</currencyCode>
+      <feed>MANUAL</feed>
+      <prices/>
+      <isin>US0000000001</isin>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+    <security id="3">
+      <uuid>forex-security-eur-001</uuid>
+      <name>Forex Test Share EUR</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices/>
+      <isin>DE0000000001</isin>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+  </securities>
+  <watchlists/>
+  <accounts>
+    <account id="4">
+      <uuid>forex-account-001</uuid>
+      <name>Forex Cash Account EUR</name>
+      <currencyCode>EUR</currencyCode>
+      <isRetired>false</isRetired>
+      <transactions>
+        <account-transaction id="5">
+          <uuid>forex-txn-deposit-001</uuid>
+          <date>2024-01-01T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>100000</amount>
+          <shares>0</shares>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>DEPOSIT</type>
+        </account-transaction>
+        <account-transaction id="6">
+          <uuid>forex-txn-usd-001</uuid>
+          <date>2024-01-02T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>1650</amount>
+          <security reference="2"/>
+          <shares>10000000000</shares>
+          <units>
+            <unit type="GROSS_VALUE">
+              <amount currency="EUR" amount="2000"/>
+              <forex currency="USD" amount="2500"/>
+              <exchangeRate>0.8</exchangeRate>
+            </unit>
+            <unit type="TAX">
+              <amount currency="EUR" amount="300"/>
+            </unit>
+            <unit type="FEE">
+              <amount currency="EUR" amount="50"/>
+            </unit>
+          </units>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>DIVIDENDS</type>
+        </account-transaction>
+        <account-transaction id="7">
+          <uuid>forex-txn-eur-001</uuid>
+          <date>2024-01-03T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>725</amount>
+          <security reference="3"/>
+          <shares>10000000000</shares>
+          <units>
+            <unit type="TAX">
+              <amount currency="EUR" amount="250"/>
+            </unit>
+            <unit type="FEE">
+              <amount currency="EUR" amount="25"/>
+            </unit>
+          </units>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>DIVIDENDS</type>
+        </account-transaction>
+        <account-transaction id="8">
+          <uuid>forex-txn-transfer-out-001</uuid>
+          <date>2024-01-04T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>10000</amount>
+          <shares>0</shares>
+          <crossEntry class="account-transfer" id="9">
+            <accountFrom reference="4"/>
+            <transactionFrom reference="8"/>
+            <accountTo id="10">
+              <uuid>forex-account-002</uuid>
+              <name>Forex Cash Account USD</name>
+              <currencyCode>USD</currencyCode>
+              <isRetired>false</isRetired>
+              <transactions>
+                <account-transaction id="11">
+                  <uuid>forex-txn-transfer-in-001</uuid>
+                  <date>2024-01-04T00:00</date>
+                  <currencyCode>USD</currencyCode>
+                  <amount>11000</amount>
+                  <shares>0</shares>
+                  <crossEntry class="account-transfer" reference="9"/>
+                  <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+                  <type>TRANSFER_IN</type>
+                </account-transaction>
+              </transactions>
+              <attributes>
+                <map/>
+              </attributes>
+              <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+            </accountTo>
+            <transactionTo reference="11"/>
+          </crossEntry>
+          <units>
+            <unit type="GROSS_VALUE">
+              <amount currency="EUR" amount="10000"/>
+              <forex currency="USD" amount="11000"/>
+              <exchangeRate>0.9090909091</exchangeRate>
+            </unit>
+          </units>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>TRANSFER_OUT</type>
+        </account-transaction>
+      </transactions>
+      <attributes>
+        <map/>
+      </attributes>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </account>
+    <account reference="10"/>
+  </accounts>
+  <portfolios/>
+  <plans/>
+  <taxonomies/>
+  <dashboards/>
+  <properties/>
+  <settings>
+    <bookmarks/>
+    <attributeTypes/>
+    <configurationSets/>
+  </settings>
+</client>

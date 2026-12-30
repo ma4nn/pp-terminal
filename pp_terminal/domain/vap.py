@@ -68,9 +68,14 @@ def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Se
     def names_of(security_ids: pd.Series) -> str:
         return ', '.join(securities['name'].reindex(security_ids.unique()).dropna())
 
+    dividends = dividends.reindex(columns=dividends.columns.union(['forexGrossValue', 'forexCurrency'], sort=False))
+    # the amount is the credited value after taxes and fees in the account currency
+    dividends['gross'] = dividends['forexGrossValue'].fillna(dividends['amount'] + dividends['taxes'] + dividends['fees'])
+
     without_shares = dividends['shares'] <= 0
-    # the amount is then in the account currency and cannot be deducted from a base yield in the security currency
-    without_exchange_rate = dividends['currency'] != dividends['securityId'].map(securities['currency'])
+    # the gross value is then in the account currency and cannot be deducted from a base yield in the security currency
+    gross_currency = dividends['currency'].where(dividends['forexCurrency'].isna(), dividends['forexCurrency'])
+    without_exchange_rate = gross_currency != dividends['securityId'].map(securities['currency'])
     for missing, without in (('a share count', without_shares), ('an exchange rate', without_exchange_rate)):
         if without.any():
             log.warning(
@@ -78,12 +83,6 @@ def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Se
                 missing, snapshot_end.date.year, names_of(dividends.loc[without, 'securityId'])
             )
     dividends = dividends[~(without_shares | without_exchange_rate)]
-
-    # Portfolio Performance cannot create a deposit account without a currency
-    is_forex = dividends['currency'] != dividends['accountId'].map(snapshot_end.portfolio.deposit_accounts['currency'])
-    # PpPortfolioBuilder deducts the fees from every amount; a foreign currency payout's amount is then already
-    # the gross value in the security currency, any other is the credited value after taxes and fees
-    dividends['gross'] = dividends['amount'] + dividends['fees'] + (dividends['taxes'] + dividends['fees']).where(~is_forex, 0.0)
     # every depot gets its own booking of a payout
     per_payout = dividends.groupby(['securityId', dividends['date'].dt.normalize()])[['gross', 'shares']].sum().reset_index()
 

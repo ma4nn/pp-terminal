@@ -95,6 +95,8 @@ class TransactionSchema(_CoercingSchema):
     taxes: Series[Money] = pa.Field(default=0.0)
     fees: Optional[Series[Money]] = pa.Field(default=0.0, coerce=True)
     currency: Series[str] = pa.Field(nullable=True)
+    forexGrossValue: Optional[Series[Money]] = pa.Field(nullable=True)  # gross value in the security currency, if it differs from the account currency
+    forexCurrency: Optional[Series[str]] = pa.Field(nullable=True)
     transferTargetAccount: Optional[Series[str]] = pa.Field(nullable=True)  # destination securities account of a TRANSFER_OUT (from PP's cross-entry link)
 
 

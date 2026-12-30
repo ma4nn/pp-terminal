@@ -19,6 +19,7 @@
 
 import shutil
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -30,6 +31,7 @@ from _pytest.fixtures import TopRequest
 from pp_terminal.exceptions import InputError
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
 from pp_terminal.data.ppxml2db_wrapper import Ppxml2dbWrapper, DB_NAME_IN_MEMORY
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType
 from pp_terminal.utils.cache import get_cache_path
 
@@ -148,6 +150,26 @@ def test_transaction_amount_sign_and_scaling_per_type(request: TopRequest) -> No
         assert amounts.tolist() == [EXPECTED_AMOUNT_SIGNS[transaction_type] * 1234.56], transaction_type.value
 
     assert portfolio.securities_account_transactions['shares'].tolist() == [2.5] * 6
+
+
+def test_deposit_account_transactions_are_booked_in_the_account_currency(request: TopRequest) -> None:
+    """A 25.00 USD and a 10.00 EUR gross dividend, credited to a EUR account as 16.50 and 7.25 after taxes and fees,
+    and a transfer of 100.00 EUR to a USD account as 110.00 USD."""
+    portfolio = PpPortfolioBuilder().construct(request.path.parent.parent / 'fixtures' / 'deposit_forex.ids.xml')
+
+    transactions = portfolio.deposit_account_transactions.sort_values('amount', ascending=False)
+
+    assert transactions['currency'].tolist() == ['EUR', 'USD', 'EUR', 'EUR', 'EUR']
+    assert transactions['amount'].tolist() == [1000.0, 110.0, 16.5, 7.25, -100.0]
+    assert transactions['taxes'].tolist() == [0.0, 0.0, 3.0, 2.5, 0.0]
+    assert transactions['fees'].tolist() == [0.0, 0.0, 0.5, 0.25, 0.0]
+    dividends = transactions[transactions['type'] == TransactionType.DIVIDENDS.value]
+    assert dividends['forexGrossValue'].dropna().tolist() == [25.0]
+    assert dividends['forexCurrency'].dropna().tolist() == ['USD']
+    assert PortfolioSnapshot(portfolio, datetime(2024, 12, 31)).balances.to_dict() == {
+        ('forex-account-001', 'EUR'): 923.75,
+        ('forex-account-002', 'USD'): 110.0,
+    }
 
 
 def test_xml_file_opened_readonly(request: TopRequest) -> None:

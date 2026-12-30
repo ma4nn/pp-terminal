@@ -337,15 +337,17 @@ def _distribution_portfolio(  # pylint: disable=too-many-arguments,too-many-posi
         [datetime(2023, 12, 5), '1234567890', 50.0],
         [datetime(2024, 12, 31), '1234567890', end_price],
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
-    # Portfolio Performance books a 0.25 per share gross distribution on the deposit account with the entitled shares;
-    # in a foreign currency the amount is the gross value, otherwise the net value next to the taxes
+    # Portfolio Performance books a 0.25 per share gross distribution on the deposit account with the entitled shares:
+    # the amount is the net value next to the taxes and fees, a foreign currency payout also carries its gross value (here at 0.8 EUR)
     transactions = pd.DataFrame([
-        [(buy_dates or {}).get(depot, datetime(2023, 12, 6)), TransactionType.BUY.value, shares * 50.0, shares, '1234567890', depot, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]
+        [(buy_dates or {}).get(depot, datetime(2023, 12, 6)), TransactionType.BUY.value, shares * 50.0, shares, '1234567890', depot, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None, None]
         for depot, shares in depot_shares.items()
     ] + [
-        [date, TransactionType.DIVIDENDS.value, shares * (0.25 if currency != 'EUR' else 0.1875), shares, '1234567890', deposit, AccountType.DEPOSIT.value, currency, shares * 0.0625, 0.0]
+        [date, TransactionType.DIVIDENDS.value, shares * (0.125 if currency != 'EUR' else 0.175), shares, '1234567890', deposit, AccountType.DEPOSIT.value, 'EUR',
+         shares * 0.0625, shares * 0.0125, shares * 0.25 if currency != 'EUR' else None, currency if currency != 'EUR' else None]
         for date, deposit, currency, shares in payouts
-    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees', 'forexGrossValue', 'forexCurrency']
+    ).set_index(['date', 'accountId', 'securityId'])
 
     return Portfolio(accounts, transactions, sample_securities, prices)
 
@@ -436,9 +438,9 @@ def test_distribution_without_share_count_is_ignored(sample_accounts: pd.DataFra
 
 
 def test_distribution_fees_are_part_of_the_gross_distribution(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
-    # 500 gross = 365 credited + 125 taxes + 10 fees, PpPortfolioBuilder deducts the fees from the credited amount once more
+    # 500 gross = 365 credited + 125 taxes + 10 fees
     result = _vap_2024(_single_buy_portfolio(sample_accounts, sample_securities, datetime(2023, 12, 6), [
-        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, 355.0, 2000.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 125.0, 10.0],
+        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, 365.0, 2000.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 125.0, 10.0],
     ]))
 
     assert result.loc['1234567890', 'Testdepot'] == pytest.approx(203.64, abs=0.01)

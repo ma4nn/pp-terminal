@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Deposit account balances, cash flows and interest counting a foreign currency dividend or transfer in the foreign
+  currency instead of the account currency, and deducting the fees of a booking twice
+
+## [0.14.0] - 2026-12-29
+
 ### Added
 
 - Interactive terminal user interface (TUI) when started without a command, reloading the file once Portfolio Performance saved it

@@ -132,21 +132,23 @@ select datetime(day) as date, security, value from latest
         return prices
 
     def _parse_transactions(self) -> pd.DataFrame:
-        transactions = (pd.read_sql_query("""
-select datetime(x.date) as date, ifnull(xu.forex_currency, x.currency) as currency, ifnull(xu.forex_amount, x.amount)-x.fees as amount_wo_fees, x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype, ce.to_acc as transferTargetAccount
+        transactions = pd.read_sql_query("""
+select datetime(x.date) as date,
+    case when x.acctype = 'account' then x.currency else ifnull(xu.forex_currency, x.currency) end as currency,
+    case when x.acctype = 'account' then x.amount else ifnull(xu.forex_amount, x.amount)-x.fees end as amount,
+    xu.forex_amount as forexGrossValue, xu.forex_currency as forexCurrency,
+    x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype as accountType, ce.to_acc as transferTargetAccount
 from xact as x
 left join xact_unit as xu on xu.xact = x.uuid and xu.type = 'GROSS_VALUE'
 left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfolio-transfer'
-        """, self._db.connection, index_col=['date', 'account', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'amount_wo_fees': np.float64, 'shares': np.float64, 'taxes': np.float64})
-                          .rename(columns={'amount_wo_fees': 'amount', 'acctype': 'accountType'}))
+        """, self._db.connection, index_col=['date', 'account', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'amount': np.float64, 'forexGrossValue': np.float64, 'shares': np.float64, 'taxes': np.float64})
         transactions['shares'] = transactions['shares'] / _SCALE
         transactions['type'] = pd.Categorical(transactions['type'])
         transactions['amount'] = transactions.apply(
             lambda row: -1 if row['type'] in enum_list_to_values(_NEGATIVE_DEPOSIT_ACCOUNT_TRANSACTION_TYPES) else 1,
             axis=1
         ) * transactions['amount'] / _CENTS_PER_EURO
-        transactions['taxes'] = transactions['taxes'] / _CENTS_PER_EURO
-        transactions['fees'] = transactions['fees'] / _CENTS_PER_EURO
+        transactions[['forexGrossValue', 'taxes', 'fees']] /= _CENTS_PER_EURO
         transactions.index = transactions.index.set_names(['date', 'accountId', 'securityId'])
 
         return transactions

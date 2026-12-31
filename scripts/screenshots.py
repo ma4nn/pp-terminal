@@ -125,7 +125,7 @@ def render(screenshot: Screenshot) -> tuple[Text, Text]:
     env = os.environ | {'FORCE_COLOR': '1', 'TTY_COMPATIBLE': '1', 'TERM': 'xterm-256color', 'COLUMNS': str(screenshot.width)} | dict.fromkeys(('LANGUAGE', 'LC_ALL', 'LC_NUMERIC', 'LANG'), 'C')  # the system locale would format the amounts
     env.pop('NO_COLOR', None)
     result = subprocess.run(  # nosec B603
-        [sys.executable, '-m', 'pp_terminal.main', '--no-cache', *command, *(['--fields', screenshot.fields] if screenshot.fields else [])],
+        [sys.executable, '-m', 'pp_terminal.main', *command, *(['--fields', screenshot.fields] if screenshot.fields else [])],
         cwd=FIXTURES_DIR, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True,
     )
 

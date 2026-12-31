@@ -855,7 +855,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     def _poll(self) -> None:
         self._is_reload_due |= self._watch.has_changed()
-        # not alongside the background workers either, e.g. the validation reads files relative to the working directory that ppxml2db changes
+        # not alongside the background workers either, as they capture the process-wide streams and the log as well
         if self._is_reload_due and not any(worker.group == _BACKGROUND and not worker.is_finished for worker in self.workers):
             self._is_reload_due = False
             self._enqueue(_RELOAD)

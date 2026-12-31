@@ -1,0 +1,108 @@
+<client id="1">
+  <version>66</version>
+  <baseCurrency>EUR</baseCurrency>
+  <securities>
+    <security id="2">
+      <uuid>transfer-security-001</uuid>
+      <name>Transfer Test ETF</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices>
+        <price t="2024-01-02" v="10000000000"/>
+      </prices>
+      <isin>DE0000000001</isin>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+  </securities>
+  <watchlists/>
+  <accounts>
+    <account id="3">
+      <uuid>transfer-account-001</uuid>
+      <name>Transfer Cash Account</name>
+      <currencyCode>EUR</currencyCode>
+      <isRetired>false</isRetired>
+      <transactions/>
+      <attributes>
+        <map/>
+      </attributes>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </account>
+  </accounts>
+  <portfolios>
+    <portfolio id="4">
+      <uuid>transfer-depot-a</uuid>
+      <name>Depot A</name>
+      <isRetired>false</isRetired>
+      <referenceAccount reference="3"/>
+      <transactions>
+        <portfolio-transaction id="5">
+          <uuid>transfer-txn-delivery-001</uuid>
+          <date>2024-01-02T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>100000</amount>
+          <security reference="2"/>
+          <shares>1000000000</shares>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>DELIVERY_INBOUND</type>
+        </portfolio-transaction>
+        <portfolio-transaction id="6">
+          <uuid>transfer-txn-out-001</uuid>
+          <date>2024-01-03T00:00</date>
+          <currencyCode>EUR</currencyCode>
+          <amount>100000</amount>
+          <security reference="2"/>
+          <crossEntry class="portfolio-transfer" id="7">
+            <portfolioFrom reference="4"/>
+            <transactionFrom reference="6"/>
+            <portfolioTo id="8">
+              <uuid>transfer-depot-b</uuid>
+              <name>Depot B</name>
+              <isRetired>false</isRetired>
+              <referenceAccount reference="3"/>
+              <transactions>
+                <portfolio-transaction id="9">
+                  <uuid>transfer-txn-in-001</uuid>
+                  <date>2024-01-03T00:00</date>
+                  <currencyCode>EUR</currencyCode>
+                  <amount>100000</amount>
+                  <security reference="2"/>
+                  <crossEntry class="portfolio-transfer" reference="7"/>
+                  <shares>1000000000</shares>
+                  <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+                  <type>TRANSFER_IN</type>
+                </portfolio-transaction>
+              </transactions>
+              <attributes>
+                <map/>
+              </attributes>
+              <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+            </portfolioTo>
+            <transactionTo reference="9"/>
+          </crossEntry>
+          <shares>1000000000</shares>
+          <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+          <type>TRANSFER_OUT</type>
+        </portfolio-transaction>
+      </transactions>
+      <attributes>
+        <map/>
+      </attributes>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </portfolio>
+    <portfolio reference="8"/>
+  </portfolios>
+  <plans/>
+  <taxonomies/>
+  <dashboards/>
+  <properties/>
+  <settings>
+    <bookmarks/>
+    <attributeTypes/>
+    <configurationSets/>
+  </settings>
+</client>

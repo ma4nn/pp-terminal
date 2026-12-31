@@ -18,6 +18,7 @@
 """
 
 import functools
+import hashlib
 import json
 import logging
 import math
@@ -39,10 +40,9 @@ from pp_terminal.data.filters import clean_for_display
 from pp_terminal.data.tax import category_exempt_rates, fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.domain.schemas import AccountType
-from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
+from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
-from pp_terminal.utils.cache import checksum
 from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates
 from pp_terminal.utils.config import Config
 
@@ -107,18 +107,23 @@ def _report_input_errors[**P, R](reported_as: type[ToolError | ResourceError]) -
     return decorator
 
 
+def _checksum(file_path: Path) -> str:
+    with file_path.open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()
+
+
 def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfolio] | None = None) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
-    load = load or functools.partial(CachedPpPortfolioBuilder().construct, file_path)
+    load = load or functools.partial(PpPortfolioBuilder().construct, file_path)
     output = JsonOutputStrategy()  # plain (icon-free) validation messages for MCP records
     state: dict[str, Any] = {
-        'checksum': checksum(file_path),  # before loading, so a save meanwhile is loaded again
+        'checksum': _checksum(file_path),  # before loading, so a save meanwhile is loaded again
         'portfolio': load(),
     }
 
     mcp = MCPServer(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
 
     def _ensure_fresh_portfolio() -> Portfolio:
-        current_checksum = checksum(file_path)
+        current_checksum = _checksum(file_path)
         if current_checksum != state['checksum']:
             log.info("XML file changed, rebuilding portfolio")
             state['portfolio'] = load()

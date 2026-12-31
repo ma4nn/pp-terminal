@@ -150,8 +150,6 @@ always take precedence. `pp-terminal init` prints the complete annotated referen
 mkdir -p ~/.config/pp-terminal && pp-terminal init > ~/.config/pp-terminal/config.toml
 ```
 
-- **Cache:** to start faster next time, a file `.<name>.<checksum>.pp-terminal.db` is written next to the XML file,
-  `--no-cache` turns this off
 - **Exchange rates:** if the file contains other currencies than its base currency, the euro reference rates of the
   [European Central Bank](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
   are loaded once a day (cached in `$XDG_CACHE_HOME/pp-terminal`, default `~/.cache/pp-terminal`) to convert the values that

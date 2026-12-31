@@ -7,11 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 pp-terminal is a command-line analytics tool for Portfolio Performance (https://www.portfolio-performance.info/) (or short: "PP").  
 It reads Portfolio Performance XML files and provides analytical commands for portfolio insights, particularly German tax calculations like Vorabpauschale.
 
-The tool uses [ppxml2db](https://github.com/pfalcon/ppxml2db) (included as git submodule in ppxml2db/) to convert Portfolio Performance XML to SQLite, then loads the data into pandas DataFrames for analysis.
+The tool parses the Portfolio Performance XML with lxml straight into pandas DataFrames for analysis.
 
 The name and look'n'feel is inspired by the legendary [Bloomberg Terminal](https://professional.bloomberg.com/products/bloomberg-terminal/).
 
-In this repo, after every code edit you make, run `make check` and at least any command like `pp-terminal --no-cache --output json --config config_kommer.toml view accounts` before proposing final changes.
+In this repo, after every code edit you make, run `make check` and at least any command like `pp-terminal --output json --config config_kommer.toml view accounts` before proposing final changes.
 
 ## Important Implementation Rules
 
@@ -72,22 +72,11 @@ Additional top-level modules (e.g. an MCP server) may live alongside `main.py`; 
 ### Setup and Build
 ```bash
 make                    # Full build: install, check, test, build
-make install            # Install dependencies via uv and apply ppxml2db patch
+make install            # Install dependencies via uv
 make build              # Install dependencies, then build the distribution (no checks/tests)
 make clean              # Remove build artifacts
 make screenshots        # Regenerate the README screenshots (docs/*.svg) from the test fixtures and the GitHub social preview (docs/social_preview.png)
 ```
-
-The install step applies a patch (`patch_ppxml2db.diff`) to the ppxml2db submodule (the module itself is still under heavy development).  
-To update the ppxml2db submodule run:
-```bash
-git submodule update --remote
-```
-
-After updating, re-check which tags ppxml2db reads an `id` attribute from and keep `ID_TAGS`
-(`data/xml_id_reference_converter.py`) in sync — a tag missing there makes those entities vanish from the
-database without any error. Most of them are not covered by the fixtures, so only `PPXML2DB_ID_TAGS` in
-`tests/data/test_xml_id_reference_converter.py` guards this.
 
 ### Testing
 ```bash
@@ -114,16 +103,14 @@ uv run pp-terminal --file=depot.xml --verbose view accounts  # or --debug, a syn
 ```
 
 `--verbose`/`--debug` enable debug logging and let the original exception surface instead of a plain abort.
-`--cache` (the default) writes a `.<xml-stem>.<checksum>.pp-terminal.db` sqlite file next to the xml.
 
 ## Architecture
 
 ### Data Flow
-1. **XML → SQLite**: `Ppxml2dbWrapper` uses ppxml2db to parse Portfolio Performance XML into SQLite (in-memory or cached)
-2. **SQLite → DataFrames**: `PpPortfolioBuilder` reads from SQLite into pandas DataFrames with Pandera schemas
-3. **DataFrames → Portfolio**: Creates validated `Portfolio` object containing accounts, transactions, securities, prices
-4. **Portfolio → Snapshot**: `PortfolioSnapshot` filters portfolio data by date, calculates shares/balances
-5. **Snapshot → Output**: Commands generate results, `OutputStrategy` formats as TABLE/JSON/CSV
+1. **XML → DataFrames**: `PpPortfolioBuilder` parses the Portfolio Performance XML with lxml into pandas DataFrames
+2. **DataFrames → Portfolio**: Creates validated `Portfolio` object containing accounts, transactions, securities, prices
+3. **Portfolio → Snapshot**: `PortfolioSnapshot` filters portfolio data by date, calculates shares/balances
+4. **Snapshot → Output**: Commands generate results, `OutputStrategy` formats as TABLE/JSON/CSV
 
 ### Core Abstractions
 
@@ -138,8 +125,8 @@ uv run pp-terminal --file=depot.xml --verbose view accounts  # or --debug, a syn
 - Used by commands to generate point-in-time reports
 
 **PpPortfolioBuilder** (`data/pp_portfolio_builder.py`): Constructs Portfolio from XML
-- Uses Ppxml2dbWrapper to load XML into SQLite
-- Executes SQL queries to extract accounts/transactions/securities/prices
+- Takes the accounts, securities accounts and securities from the lists of the client and the transactions from the list of their account, wherever XStream wrote them out in full
+- Resolves the references of both XStream flavors (by id or by relative path)
 - Applies scaling factors (amounts in cents, shares scaled by 100000000)
 - Negates amounts for outbound transaction types
 
@@ -182,13 +169,13 @@ To keep it that way:
 - Commands stay output-agnostic: they only talk through `OutputStrategy` and never check whether they run inside the TUI. TUI-specific rendering is done by overriding hooks of the strategy (e.g. `result_table`, `render_violations`)
 - Commands should not prompt for input; prefer parameters, as the TUI can answer prompts only by faking stdin
 - The fragile part is the capturing of the commands in the TUI (process-wide `redirect_stdout`/`redirect_stderr` around worker threads, faked stdin, Typer/Click internals like `resilient_parsing` and `standalone_mode=False`): re-check it with the TUI tests when upgrading Textual, Typer or Click
-- The live view (`tui/live.py`) loads the file again once it is saved: this reload must stay an item of the command queue and never run alongside a command, as ppxml2db keeps its connection in a global, calls `os.chdir`, and the commands redirect the process-wide streams and swap the root logger handlers
+- The live view (`tui/live.py`) loads the file again once it is saved: this reload must stay an item of the command queue and never run alongside a command, as the commands redirect the process-wide streams and swap the root logger handlers
 
 ### Portfolio Performance XML Input
 
 The XML format used by Portfolio Performance is nothing but internal serialization format of 3rd-party library [XStream](https://x-stream.github.io/). 
 
-Both XStream reference flavors are accepted: files saved as "XML with id attributes" go straight to ppxml2db, while the default "XML" flavor (relative path references) is normalized in memory by `data/xml_id_reference_converter.py` first.
+XStream writes an object in full where it first occurs and refers to it afterwards, so accounts and transactions are often defined deep inside the cross entry of another transaction. Both reference flavors are accepted: "XML with id attributes" and the default "XML" (relative paths).
 
 ### Output System
 
@@ -211,7 +198,7 @@ The Portfolio Performance XML stores amounts as cents and shares/prices scaled b
 - **vap** (`calculate_vap`, `VapResultSchema`, `simulate vap`, the `vap` column): the tax due on the Vorabpauschale, i.e. the amount the bank charges
 
 ### Testing
-`tests/conftest.py` patches the ppxml2db database to in-memory SQLite and exposes shared fixture DataFrames. Test against behavior, not implementation details, and reuse fixtures.
+`tests/conftest.py` exposes shared fixture DataFrames. Test against behavior, not implementation details, and reuse fixtures.
 
 ## Configuration
 
@@ -226,5 +213,5 @@ GPL-3.0-or-later. All source files include copyright header.
 ## Resources
 
 - https://www.portfolio-performance.info/
-- https://github.com/pfalcon/ppxml2db
+- https://github.com/portfolio-performance/portfolio (source code, the reference for changes of the XML format)
 - https://www.gesetze-im-internet.de/invstg_2018/__18.html

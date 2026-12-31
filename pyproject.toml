@@ -46,14 +46,13 @@ replacement = '](https://raw.githubusercontent.com/ma4nn/pp-terminal/master/docs
 [tool.hatch.build.targets.wheel]
 # hatchling >=1.32 defaults to metadata 2.5, which twine in gh-action-pypi-publish rejects (packaging <26.1)
 core-metadata-version = "2.4"
-include = ["/pp_terminal", "/ppxml2db"]
-exclude = ["ppxml2db/.git", "ppxml2db/Makefile", "ppxml2db/README.md", "**/__pycache__"]
+include = ["/pp_terminal"]
+exclude = ["**/__pycache__"]
 dev-mode-dirs = ["."]
 
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
-include = ["/pp_terminal", "/ppxml2db"]
-exclude = ["ppxml2db/.git", "ppxml2db/__pycache__"]
+include = ["/pp_terminal"]
 
 [dependency-groups]
 dev = [
@@ -74,7 +73,6 @@ do_not_mutate = ["pp_terminal/tui/*"]  # only reached by the slow tui tests
 pytest_add_cli_args_test_selection = ["tests/", "--ignore=tests/tui"]
 pytest_add_cli_args_stats_run = ["-n", "auto"]
 pytest_add_cli_args_clean_run = ["-n", "auto"]
-also_copy = ["ppxml2db/"]
 
 [tool.coverage.run]
 source = ["pp_terminal/"]

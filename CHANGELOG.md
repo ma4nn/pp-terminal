@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `validate` reports only the most severe of several violated rules of the same check
 - Commands start about a third faster: the MCP server, the terminal app, the Excel output and the anonymizer are only
   loaded when used
+- The file is read directly instead of via ppxml2db and SQLite and loads several times faster; `--cache`/`--no-cache`
+  are removed, the `.*.pp-terminal.db` files next to the XML can be deleted
 
 ### Fixed
 
@@ -33,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--output csv` rounding to two decimals instead of being as precise as JSON
 - `validate` ignoring a second rule of the same type
 - Amount attributes read 100 times too large, quote and share attributes as text (e.g. for `price-limit-from-attribute`)
+- Classifications assigned to the wrong account or security in files without a securities account
 - `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
   attributes other than text
 

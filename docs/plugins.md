@@ -72,6 +72,6 @@ or `<group>.<command>`).
 
 The app uses [Typer](https://typer.tiangolo.com/) for composing the commands, [Textual](https://textual.textualize.io/) for the
 terminal app and [Rich](https://github.com/Textualize/rich) for nice console outputs. The Portfolio Performance XML file is read
-with [ppxml2db](https://github.com/pfalcon/ppxml2db) and efficiently held in [pandas dataframes](https://pandas.pydata.org/).
+with [lxml](https://lxml.de/) and efficiently held in [pandas dataframes](https://pandas.pydata.org/).
 
 If your command makes sense for a broader audience, I'm happy to accept a [pull request](../CONTRIBUTING.md).

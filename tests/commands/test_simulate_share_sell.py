@@ -419,7 +419,7 @@ def test_unoffset_losses_keep_the_orders_of_different_accounts_apart() -> None:
 def _sell_plan(request: TopRequest, output_format: str, fields: str) -> Result:
     fixtures_dir = request.path.parent.parent / 'fixtures'
     return CliRunner().invoke(app, [
-        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', output_format, '--no-cache',
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', output_format,
         'simulate', 'share-sell', '--date', '2024-12-31', '--target-net', '12000', '--summary', '--fields', fields,
     ])
 

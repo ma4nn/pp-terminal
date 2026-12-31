@@ -78,7 +78,7 @@ class AccountType(Enum):
 
 
 class _CoercingSchema(pa.DataFrameModel):
-    """Base schema that coerces dtypes on validation; our DataFrames come from SQL/computation as object dtype."""
+    """Base schema that coerces dtypes on validation; our DataFrames come from the XML/computation as object dtype."""
 
     class Config:  # pylint: disable=too-few-public-methods
         coerce = True

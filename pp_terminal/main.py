@@ -43,7 +43,7 @@ from pp_terminal.output.log_handler import TaggedRichHandler
 from pp_terminal.output.strategy import AMBER, BOLD_AMBER, THEME, OutputFormat
 from pp_terminal.utils.plugins import load_command_plugins
 from pp_terminal.data.ecb_exchange_rates import exchange_rates_of
-from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder, CachedPpPortfolioBuilder
+from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.domain.portfolio import Portfolio
 from . import __version__
 
@@ -147,7 +147,6 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
         file: Annotated[Optional[Path], typer.Option(help="Portfolio Performance XML file.", show_default=False, exists=True, file_okay=True, dir_okay=False, readable=True)] = None,
         output: OutputFormat = OutputFormat.TABLE,
         precision: int = 4,
-        cache: Annotated[bool, typer.Option('--cache/--no-cache', help='Create cache file for XML.')] = True,
         anonymize: Annotated[bool, typer.Option(help='Anonymize data before processing.')] = False,
         exchange_rates: Annotated[bool, typer.Option('--exchange-rates/--no-exchange-rates', help='Convert other currencies with the exchange rates of the European Central Bank, loaded once a day.')] = True,
         version: Annotated[  # pylint: disable=unused-argument
@@ -175,7 +174,6 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
     if file is None:
         raise typer.BadParameter("no Portfolio Performance file given, pass --file or set 'file' in your config", param_hint="'--file'")
 
-    file = file.resolve()  # the reload of the tui changes the working directory meanwhile (in ppxml2db)
     log.debug('Using Portfolio Performance file "%s"', file)
 
     set_precision(precision)
@@ -185,7 +183,7 @@ def main(  # pylint: disable=too-many-arguments,too-many-positional-arguments,to
     def load() -> Portfolio:
         if should_anonymize:
             _anonymize(file, source_file)
-        portfolio = (CachedPpPortfolioBuilder() if cache else PpPortfolioBuilder()).construct(source_file)
+        portfolio = PpPortfolioBuilder().construct(source_file)
         if exchange_rates:
             portfolio.defer_exchange_rates(lambda: exchange_rates_of(portfolio))
         return portfolio

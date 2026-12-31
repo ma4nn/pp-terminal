@@ -65,7 +65,6 @@ def test_vap_checks_the_valid_months_of_the_paid_tax_validation_against_today(tm
         '--file', str(FIXTURES / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375',
     ])
 
@@ -84,7 +83,6 @@ def test_vap_marks_the_securities_whose_paid_tax_deviates_in_that_year(tmp_path:
         '--file', str(FIXTURES / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375',
     ])
 
@@ -100,7 +98,6 @@ def test_vap_without_paid_tax_validation_has_no_messages() -> None:
         '--file', str(FIXTURES / 'kommer.ids.xml'),
         '--config', str(FIXTURES / 'kommer_funds.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375',
     ])
 
@@ -116,7 +113,7 @@ def test_vap_hints_at_the_fund_taxonomy_only_without_one(monkeypatch: pytest.Mon
     config.write_text(f'[tax]\n{tax_config}', encoding='utf-8')
 
     result = CliRunner().invoke(app, [
-        '--file', 'kommer.ids.xml', '--config', str(config), '--output', 'table', '--no-cache',
+        '--file', 'kommer.ids.xml', '--config', str(config), '--output', 'table',
         'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375'
     ])
 
@@ -128,7 +125,7 @@ def test_vap_hints_at_the_fund_taxonomy_only_without_one(monkeypatch: pytest.Mon
 
 
 def test_vap_shows_the_exempt_rate_of_each_fund_also_if_zero() -> None:
-    arguments = ['--file', str(FIXTURES / 'kommer.ids.xml'), '--config', str(FIXTURES / 'kommer.toml'), '--no-cache']
+    arguments = ['--file', str(FIXTURES / 'kommer.ids.xml'), '--config', str(FIXTURES / 'kommer.toml')]
     command = ['simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375']
 
     records = json.loads(CliRunner().invoke(app, [*arguments, '--output', 'json', *command]).stdout)
@@ -145,7 +142,7 @@ def test_vap_warns_on_outdated_year_end_prices(caplog: pytest.LogCaptureFixture,
 
     with caplog.at_level(logging.WARNING, logger='pp_terminal.commands.simulate_vap'):
         result = CliRunner().invoke(app, [
-            '--file', str(xml_file), '--config', str(FIXTURES / 'kommer_funds.toml'), '--output', 'csv', '--no-cache',
+            '--file', str(xml_file), '--config', str(FIXTURES / 'kommer_funds.toml'), '--output', 'csv',
             'simulate', 'vap', '--year', year, '--base-rate', '2.29', '--tax-rate', '26.375'
         ])
 

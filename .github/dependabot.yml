@@ -7,11 +7,6 @@ updates:
     allow:
       - dependency-type: "production"
 
-  - package-ecosystem: "gitsubmodule"
-    schedule:
-        interval: "daily"
-    directory: "/"
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

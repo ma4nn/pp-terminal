@@ -138,7 +138,7 @@ def _invoke_paid_tax_validation(request: TopRequest, config_file: Path) -> Resul
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
-    return runner.invoke(app, ['--file', str(xml_file), '--config', str(config_file), '--no-cache', 'validate', '--rule', 'paid-tax-validation'])
+    return runner.invoke(app, ['--file', str(xml_file), '--config', str(config_file), 'validate', '--rule', 'paid-tax-validation'])
 
 
 def test_no_validation_config(sample_portfolio_with_limits: Portfolio) -> None:
@@ -211,7 +211,7 @@ def test_cli_rejects_unknown_rule(request: TopRequest) -> None:
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'empty.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'validate', '--rule', 'no-such-rule'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'validate', '--rule', 'no-such-rule'])
 
     assert result.exit_code == 2
     assert 'no-such-rule' in result.output
@@ -222,7 +222,7 @@ def test_cli_rule_option_accepted(request: TopRequest) -> None:
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'empty.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'validate', '--rule', 'balance-limit'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'validate', '--rule', 'balance-limit'])
 
     assert result.exit_code == 0
 

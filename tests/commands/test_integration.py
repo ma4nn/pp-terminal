@@ -44,7 +44,6 @@ def test_vap_2024_csv_output(request: TopRequest) -> None:
         '--file', str(xml_file),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
-        '--no-cache',
         'simulate', 'vap',
         '--year', '2024',
         '--base-rate', '2.29',
@@ -68,7 +67,6 @@ def test_share_sell_csv_output(request: TopRequest, security: str) -> None:
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
-        '--no-cache',
         'simulate', 'share-sell',
         '--lots',
         security,
@@ -87,7 +85,7 @@ def test_share_sell_with_an_empty_security_covers_all_securities(request: TopReq
     fixtures_dir = request.path.parent.parent / 'fixtures'
 
     result = CliRunner().invoke(app, [
-        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'csv', '--no-cache',
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'csv',
         'simulate', 'share-sell', '', '--tax-rate', '26.375'
     ])
 
@@ -103,7 +101,6 @@ def test_share_sell_marks_only_the_freshness_of_the_latest_price(request: TopReq
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'table',
-        '--no-cache',
         'simulate', 'share-sell',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
@@ -123,7 +120,6 @@ def test_share_sell_summary_aggregates_per_security(request: TopRequest) -> None
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
             '--tax-rate', '26.375',
             *extra,
@@ -153,7 +149,6 @@ def test_share_sell_preserve_allocation(request: TopRequest) -> None:
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--lots',
         '--target-net', '1000',
@@ -178,7 +173,6 @@ def test_share_sell_preserve_allocation_reports_class_share(request: TopRequest)
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--lots',
         '--target-net', '1000',
@@ -214,7 +208,6 @@ def test_share_sell_uses_configured_taxonomy_for_preserve_allocation(request: To
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--lots',
         '--target-net', '1000',
@@ -239,7 +232,6 @@ def test_share_sell_configured_taxonomy_ignored_without_target_net(request: TopR
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--lots',
         '--tax-rate', '26.375',
@@ -268,7 +260,6 @@ def test_share_sell_reads_min_amount_from_config(request: TopRequest, tmp_path: 
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(config_file),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
             '--lots',
             '--target-net', '1000',
@@ -293,7 +284,6 @@ def test_share_sell_configured_min_amount_ignored_without_preserve_allocation(re
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--lots',
         '--tax-rate', '26.375',
@@ -311,7 +301,6 @@ def test_share_sell_preserve_allocation_summary_keeps_asset_class(request: TopRe
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
@@ -334,7 +323,6 @@ def test_share_sell_preserve_allocation_min_amount(request: TopRequest, caplog: 
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
             '--lots',
             '--target-net', '1000',
@@ -360,7 +348,6 @@ def test_share_sell_target_net_is_hit(request: TopRequest) -> None:
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
             '--lots',
             '--target-net', target,
@@ -381,7 +368,6 @@ def test_share_sell_preserve_allocation_requires_target_net(request: TopRequest,
         result = runner.invoke(app, [
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
-            '--no-cache',
             'simulate', 'share-sell',
             '--lots',
             '--preserve-allocation', 'Anlagekategorien',
@@ -400,7 +386,6 @@ def test_pmt_json_output(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--return', '5',
         '--end-date', '2056-01-01',
@@ -424,7 +409,6 @@ def test_pmt_outlook_json_output(request: TopRequest) -> None:
     arguments = [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt-outlook',
         '--return', '2',
         '--return', '5',
@@ -454,7 +438,6 @@ def test_pmt_outlook_of_a_single_plan_shows_its_course_over_the_years(request: T
     arguments = [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt-outlook',
         '--expected-return', '4',
         '--volatility', '17',
@@ -475,7 +458,6 @@ def test_pmt_outlook_of_a_single_plan_shows_its_course_over_the_years(request: T
 def _pmt_outlook_arguments(request: TopRequest, *returns: str) -> list[str]:
     arguments = [
         '--file', str(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'),
-        '--no-cache',
         'simulate', 'pmt-outlook',
         '--date', '2026-01-01',
         '--end-date', '2036-01-01',
@@ -536,7 +518,6 @@ def test_pmt_prompts_for_missing_return_and_end_date(request: TopRequest) -> Non
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ], input='300\n3\n2056\n2056-01-01\n')  # the out-of-range return and the malformed date are asked for again
@@ -552,7 +533,6 @@ def test_pmt_multiple_return_rates(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--return', '2',
         '--return', '5',
@@ -577,7 +557,6 @@ def test_pmt_reads_defaults_from_config(request: TopRequest, tmp_path: Path) -> 
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ])
@@ -602,7 +581,6 @@ def test_pmt_derives_return_from_allocation(request: TopRequest, tmp_path: Path)
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ])
@@ -629,7 +607,6 @@ def test_pmt_mixes_fixed_returns_and_allocation_blend(request: TopRequest, tmp_p
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ])
@@ -647,7 +624,6 @@ def test_anonymize_warns_and_keeps_output_clean(request: TopRequest, caplog: pyt
     with caplog.at_level(logging.WARNING, logger='pp_terminal.main'):
         result = runner.invoke(app, [
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
-            '--no-cache',
             '--anonymize',
             '--output', 'json',
             'view', 'accounts'
@@ -680,7 +656,7 @@ def test_input_files_are_reported_in_verbose_output(
     (config_dir / 'config.toml').write_text(f'file = "{xml_file}"\n', encoding='utf-8')
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
 
-    result = CliRunner().invoke(app, ['--no-cache', '--debug', 'view', 'accounts'])
+    result = CliRunner().invoke(app, ['--debug', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     logged = ''.join(result.output.split())  # rich wraps long paths at terminal width
@@ -692,7 +668,7 @@ def test_input_files_are_reported_in_verbose_output(
 def test_mistyped_field_aborts_without_a_traceback(request: TopRequest) -> None:
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
-    args = ['--file', str(xml_file), '--no-cache', 'view', 'securities', '--fields', 'name,nope']
+    args = ['--file', str(xml_file), 'view', 'securities', '--fields', 'name,nope']
 
     assert isinstance(runner.invoke(app, args).exception, SystemExit)
     assert isinstance(runner.invoke(app, ['--debug', *args]).exception, InputError)
@@ -704,7 +680,7 @@ def test_verbose_logging_flags_are_synonyms(request: TopRequest, flag: str) -> N
     """Both let the underlying error surface instead of the bare abort a normal run produces."""
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'invalid.xml'
-    args = ['--file', str(xml_file), '--no-cache', 'view', 'accounts']
+    args = ['--file', str(xml_file), 'view', 'accounts']
 
     assert isinstance(runner.invoke(app, args).exception, SystemExit)
     assert isinstance(runner.invoke(app, [flag, *args]).exception, InputError)
@@ -720,7 +696,7 @@ def test_view_accounts_selects_an_account_attribute_by_uuid_or_name(request: Top
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
     result = runner.invoke(app, [
-        '--file', str(xml_file), '--output', 'csv', '--no-cache', 'view', 'accounts', '--fields', f'name,{field}'
+        '--file', str(xml_file), '--output', 'csv', 'view', 'accounts', '--fields', f'name,{field}'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -732,7 +708,7 @@ def test_view_accounts_formats_a_percent_attribute_as_percentage(request: TopReq
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts', '--fields', 'name,Zinssatz'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts', '--fields', 'name,Zinssatz'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert '3.25%' in result.output
@@ -744,7 +720,7 @@ def test_requested_column_is_kept_even_when_it_has_no_values(request: TopRequest
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts', '--fields', 'name,Fiktiv'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts', '--fields', 'name,Fiktiv'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'FIKTIV' in result.output
@@ -756,7 +732,7 @@ def test_columns_from_the_config_file_are_kept_even_when_empty(request: TopReque
     config_file = tmp_path / 'config.toml'
     config_file.write_text(f'file = "{xml_file}"\n\n[commands.view.accounts]\nfields = ["name", "Fiktiv"]\n', encoding='utf-8')
 
-    result = runner.invoke(app, ['--config', str(config_file), '--no-cache', 'view', 'accounts'])
+    result = runner.invoke(app, ['--config', str(config_file), 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'FIKTIV' in result.output
@@ -767,7 +743,7 @@ def test_empty_columns_are_still_pruned_from_the_default_view(request: TopReques
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'FIKTIV' not in result.output
@@ -781,7 +757,6 @@ def test_view_accounts_currency_column_order_is_stable(request: TopRequest) -> N
     result = runner.invoke(app, [
         '--file', str(xml_file),
         '--output', 'csv',
-        '--no-cache',
         'view', 'accounts'
     ])
 
@@ -798,7 +773,6 @@ def test_view_securities_csv_output(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(xml_file),
         '--output', 'csv',
-        '--no-cache',
         'view', 'securities'
     ])
 
@@ -817,7 +791,6 @@ def test_view_accounts_json_output(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(xml_file),
         '--output', 'json',
-        '--no-cache',
         'view', 'accounts'
     ])
 
@@ -837,7 +810,6 @@ def test_simulate_interest_json_output_is_parseable(request: TopRequest) -> None
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'interest',
         '--interest-rate', '2',
         '--year', '2024'
@@ -867,7 +839,7 @@ def test_missing_file_is_reported_as_a_usage_error(monkeypatch: pytest.MonkeyPat
 def test_accounts_without_the_id_field_have_no_id_column(request: TopRequest) -> None:
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'csv', 'view', 'accounts', '--fields', 'name,balance'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--output', 'csv', 'view', 'accounts', '--fields', 'name,balance'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert result.output.splitlines()[0].startswith('name,')
@@ -877,7 +849,7 @@ def test_excel_total_label_skips_a_leading_numeric_column(request: TopRequest, m
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts', '--fields', 'balance,name'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--output', 'excel', 'view', 'accounts', '--fields', 'balance,name'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     total_row = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
@@ -889,7 +861,7 @@ def test_excel_keeps_the_account_ids(request: TopRequest, monkeypatch: pytest.Mo
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--output', 'excel', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     account_ids = pd.read_excel(next(tmp_path.glob('*.xlsx')))['accountId']
@@ -902,7 +874,7 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
     result = CliRunner().invoke(app, [
-        '--file', str(xml_file), '--config', str(xml_file.parent / 'kommer_funds.toml'), '--no-cache', '--output', 'excel',
+        '--file', str(xml_file), '--config', str(xml_file.parent / 'kommer_funds.toml'), '--output', 'excel',
         'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375'
     ])
 
@@ -919,7 +891,7 @@ def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypat
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
     result = CliRunner().invoke(app, [
-        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', '--output', 'excel',
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'excel',
         'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375'
     ])
 
@@ -940,7 +912,7 @@ def test_view_defaults_to_the_date_of_the_run_not_of_the_start(command: str, req
     fixtures_dir = request.path.parent.parent / 'fixtures'
     monkeypatch.setattr('pp_terminal.utils.helper.datetime', _LaterDatetime)
 
-    result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', 'view', command])
+    result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), 'view', command])
 
     assert result.exit_code == 0, result.output
     assert 'per 2030-06-01' in result.stdout

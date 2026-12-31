@@ -47,7 +47,7 @@ def test_should_abort_without_traceback_on_malformed_xml(request: TopRequest, ca
     xml_file = request.path.parent.parent / 'fixtures' / 'invalid.xml'
 
     with caplog.at_level(logging.CRITICAL):
-        result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts'])
+        result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts'])
 
     assert result.exit_code != 0
     assert 'unable to import the Portfolio Performance xml file' in caplog.text
@@ -64,7 +64,7 @@ def test_should_print_help_without_command_and_file() -> None:
 def test_should_print_help_without_command_when_not_on_a_terminal(request: TopRequest) -> None:
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file)])
 
     assert result.exit_code == 2
     assert 'Usage:' in result.output
@@ -76,7 +76,7 @@ def test_should_start_the_tui_without_command(request: TopRequest, monkeypatch: 
     monkeypatch.setattr(PortfolioTerminalApp, 'run', lambda tui: started.append(tui))  # pylint: disable=unnecessary-lambda
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file)])
 
     assert result.exit_code == 0
     assert len(started) == 1
@@ -86,7 +86,7 @@ def test_should_serve_the_file_with_the_mcp_command(request: TopRequest) -> None
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
     with patch('mcp.server.mcpserver.MCPServer.run') as run:
-        result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', 'mcp'])
+        result = CliRunner().invoke(app, ['--file', str(xml_file), 'mcp'])
 
     assert result.exit_code == 0
     run.assert_called_once_with(transport='stdio')
@@ -110,7 +110,7 @@ _ECB_FEED = (
 def _pmt_start_capital(request: TopRequest, *options: str) -> tuple[float, str]:
     fixtures_dir = request.path.parent.parent / 'fixtures'
     result = CliRunner().invoke(app, [
-        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--output', 'json', '--no-cache', *options,
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--output', 'json', *options,
         'simulate', 'pmt', '--return', '5', '--end-date', '2056-01-01', '--tax-rate', '26.375',
     ])
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -152,7 +152,7 @@ def test_exchange_rates_are_not_loaded_by_a_command_converting_nothing(request: 
     fixtures_dir = request.path.parent.parent / 'fixtures'
 
     with patch('pp_terminal.main.exchange_rates_of') as load:
-        result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--output', 'json', '--no-cache', 'view', 'accounts'])
+        result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--output', 'json', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     load.assert_not_called()

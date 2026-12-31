@@ -262,7 +262,7 @@ def test_same_day_transfers_between_distinct_pairs_do_not_collide() -> None:
 
 @pytest.mark.parametrize('target', [None, ''])
 def test_transfer_out_without_cross_entry_link_keeps_lots_in_source(target: str | None, caplog: LogCaptureFixture) -> None:
-    """A TRANSFER_OUT with no linked destination (corrupt or stale-cache data) keeps the lots in the source account."""
+    """A TRANSFER_OUT with no linked destination (corrupt data) keeps the lots in the source account."""
     portfolio = build_portfolio([
         [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
         [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, target],

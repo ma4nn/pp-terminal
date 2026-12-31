@@ -17,13 +17,11 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import pytest
-from _pytest.monkeypatch import MonkeyPatch
 from pandera.typing import DataFrame
 
 from pp_terminal.data.filters import filter_by_account, filter_by_security
@@ -77,11 +75,6 @@ def _no_exchange_rates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def provide_dollar_exchange_rate() -> pd.DataFrame:
     """A euro buys 1.25 USD."""
     return pd.DataFrame([[datetime(2024, 12, 30), 'USD', 1.25]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
-
-
-@pytest.fixture(autouse=True)
-def patch_db(monkeypatch: MonkeyPatch) -> None:
-    monkeypatch.setattr('ppxml2db.dbhelper.db', sqlite3.connect(':memory:'))
 
 
 @pytest.fixture(name='sample_accounts')

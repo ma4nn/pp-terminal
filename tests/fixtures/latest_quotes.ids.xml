@@ -1,0 +1,143 @@
+<client id="1">
+  <version>66</version>
+  <baseCurrency>EUR</baseCurrency>
+  <securities>
+    <security id="2">
+      <uuid>quote-security-001</uuid>
+      <name>Latest Quote Newer ETF</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices>
+        <price t="2024-01-02" v="10000000000"/>
+        <price t="2024-01-03" v="11000000000"/>
+      </prices>
+      <latest t="2024-01-04" v="12000000000"/>
+      <attributes>
+        <map>
+          <entry>
+            <string>price-alert</string>
+            <limitPrice>
+              <operator>GREATER_OR_EQUAL</operator>
+              <value>12000000000</value>
+            </limitPrice>
+          </entry>
+          <entry>
+            <string>link</string>
+            <bookmark>
+              <label>Example</label>
+              <pattern>https://example.com/{isin}</pattern>
+            </bookmark>
+          </entry>
+          <entry>
+            <string>fund-size</string>
+            <null/>
+          </entry>
+        </map>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+    <security id="3">
+      <uuid>quote-security-002</uuid>
+      <name>Latest Quote Same Day ETF</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices>
+        <price t="2024-01-02" v="10000000000"/>
+        <price t="2024-01-03" v="11000000000"/>
+      </prices>
+      <latest t="2024-01-03" v="11500000000"/>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+    <security id="4">
+      <uuid>quote-security-003</uuid>
+      <name>Latest Quote Outdated ETF</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices>
+        <price t="2024-01-02" v="10000000000"/>
+        <price t="2024-01-03" v="11000000000"/>
+      </prices>
+      <latest t="2024-01-02" v="9000000000"/>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+    <security id="5">
+      <uuid>quote-security-004</uuid>
+      <name>Latest Quote Only ETF</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices/>
+      <latest t="2024-01-04" v="5000000000"/>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+    <security id="6">
+      <uuid>quote-security-005</uuid>
+      <name>No Latest Quote ETF</name>
+      <currencyCode>EUR</currencyCode>
+      <feed>MANUAL</feed>
+      <prices>
+        <price t="2024-01-02" v="10000000000"/>
+        <price t="2024-01-03" v="11000000000"/>
+      </prices>
+      <attributes>
+        <map/>
+      </attributes>
+      <events/>
+      <isRetired>false</isRetired>
+      <updatedAt>2024-01-05T00:00:00.000000Z</updatedAt>
+    </security>
+  </securities>
+  <watchlists/>
+  <accounts/>
+  <portfolios/>
+  <plans/>
+  <taxonomies/>
+  <dashboards/>
+  <properties/>
+  <settings>
+    <bookmarks/>
+    <attributeTypes>
+      <attribute-type>
+        <id>price-alert</id>
+        <name>Price Alert</name>
+        <columnLabel>Price Alert</columnLabel>
+        <target>name.abuchen.portfolio.model.Security</target>
+        <type>name.abuchen.portfolio.model.LimitPrice</type>
+        <converterClass>name.abuchen.portfolio.model.AttributeType$LimitPriceConverter</converterClass>
+      </attribute-type>
+      <attribute-type>
+        <id>link</id>
+        <name>Link</name>
+        <columnLabel>Link</columnLabel>
+        <target>name.abuchen.portfolio.model.Security</target>
+        <type>name.abuchen.portfolio.model.Bookmark</type>
+        <converterClass>name.abuchen.portfolio.model.AttributeType$BookmarkConverter</converterClass>
+      </attribute-type>
+      <attribute-type>
+        <id>fund-size</id>
+        <name>Fund Size</name>
+        <columnLabel>Fund Size</columnLabel>
+        <target>name.abuchen.portfolio.model.Security</target>
+        <type>java.lang.Long</type>
+        <converterClass>name.abuchen.portfolio.model.AttributeType$AmountPlainConverter</converterClass>
+      </attribute-type>
+    </attributeTypes>
+    <configurationSets/>
+  </settings>
+</client>

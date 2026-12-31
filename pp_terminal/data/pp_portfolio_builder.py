@@ -31,7 +31,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, Attribute, Taxonomy, TransactionType
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.helper import enum_list_to_values
-from pp_terminal.data.attribute_type_converter import convert_attribute_types, get_converter_column_name
+from pp_terminal.data.attribute_type_converter import convert_attribute_types
 
 type Element = ET._Element  # pylint: disable=protected-access
 Resolve = Callable[[Element], Element]
@@ -158,8 +158,6 @@ def _fields(element: Element, tags: tuple[str, ...], attributes: dict[str, Attri
 def _entities(rows: dict[str, dict[str, Any]], columns: tuple[str, ...], attributes: dict[str, Attribute]) -> pd.DataFrame:
     df = pd.DataFrame.from_dict(rows, orient='index', columns=[*columns, *attributes]).sort_index().rename(columns=_RENAMED_TAGS)
     df['isRetired'] = df['isRetired'] == 'true'
-    for uuid, attribute in attributes.items():
-        df[get_converter_column_name(uuid)] = attribute.converter
 
     return convert_attribute_types(df, attributes)
 

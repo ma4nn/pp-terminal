@@ -25,7 +25,8 @@ import pandas as pd
 import pytest
 from pandera.typing import DataFrame
 
-from pp_terminal.data.tax import calculate_prepaid_tax_per_lot, load_prepaid_tax_data, load_prepaid_tax_data_from_csv
+from pp_terminal.data.tax import load_prepaid_tax_data, load_prepaid_tax_data_from_csv
+from pp_terminal.domain.cost_basis import calculate_prepaid_tax_per_lot
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import TaxLotSchema, TaxPaidSchema
 from pp_terminal.exceptions import InputError

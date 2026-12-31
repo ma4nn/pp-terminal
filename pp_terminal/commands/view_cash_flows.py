@@ -24,7 +24,7 @@ import pandas as pd
 import typer
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_account, filter_by_type
+from pp_terminal.domain.filters import filter_by_account, filter_by_type
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import CashFlowResultSchema, TransactionType

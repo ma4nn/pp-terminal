@@ -18,24 +18,29 @@
 """
 
 from datetime import datetime, time
+from functools import cached_property
+from typing import cast
 
 import pandas as pd
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_earlier_than, filter_by_type
-from pp_terminal.utils.helper import enum_list_to_values
+from pp_terminal.domain.filters import filter_earlier_than
 from .exchange_rates import to_currency
 from .portfolio import Portfolio
 from .schemas import TransactionType, TransactionSchema
 
 
-_NEGATIVE_SECURITIES_ACCOUNT_TRANSACTION_TYPES = [
+_OUTBOUND_SECURITIES_ACCOUNT_TRANSACTION_TYPES = [
     TransactionType.SELL,
     TransactionType.DELIVERY_OUTBOUND,
     TransactionType.TRANSFER_OUT,
 ]
+_SHARE_DECIMALS = 8  # as stored by Portfolio Performance
+
 
 class PortfolioSnapshot:
+    """The results are calculated once and shared between all callers, so they must not be changed in place."""
+
     _per_date: datetime
     _portfolio: Portfolio
 
@@ -56,76 +61,57 @@ class PortfolioSnapshot:
         # a date without a time of day stands for the whole day
         return self._per_date.replace(hour=23, minute=59, second=59, microsecond=999999) if self._per_date.time() == time.min else self._per_date
 
-    @property
+    @cached_property
     def prices(self) -> pd.DataFrame:
         return self._portfolio.prices.pipe(filter_earlier_than, target_date=self._cutoff).sort_index(level='date', ascending=False)
 
-    @property
+    @cached_property
+    def _latest_prices(self) -> pd.DataFrame:
+        return self.prices.groupby('securityId').head(1).reset_index('date')
+
+    @cached_property
     def latest_prices(self) -> pd.Series:
-        prices = self.prices.groupby('securityId').head(1).reset_index('date')['price']
-        prices.name = 'prices'
+        return self._latest_prices['price'].rename('prices')
 
-        return prices
-
-    @property
+    @cached_property
     def latest_price_dates(self) -> pd.Series:
-        return self.prices.groupby('securityId').head(1).reset_index('date')['date']
+        return self._latest_prices['date']
 
-    @property
+    @cached_property
     def securities_account_transactions(self) -> DataFrame[TransactionSchema]:
-        transactions = self._portfolio.securities_account_transactions
+        # already validated by the portfolio
+        return cast(DataFrame[TransactionSchema], self._portfolio.securities_account_transactions.pipe(filter_earlier_than, target_date=self._cutoff))
 
-        return TransactionSchema.validate(transactions.pipe(filter_earlier_than, target_date=self._cutoff))
-
-    @property
+    @cached_property
     def deposit_account_transactions(self) -> DataFrame[TransactionSchema]:
-        transactions = self.portfolio.deposit_account_transactions
+        return cast(DataFrame[TransactionSchema], self._portfolio.deposit_account_transactions.pipe(filter_earlier_than, target_date=self._cutoff))
 
-        return TransactionSchema.validate(transactions.pipe(filter_earlier_than, target_date=self._cutoff))
-
-    @property
+    @cached_property
     def share_balances(self) -> pd.Series:
         """Net share balance per account/security/currency, including negative balances that indicate data errors."""
         transactions = self.securities_account_transactions
-        transactions.loc[transactions['type'].isin(enum_list_to_values(_NEGATIVE_SECURITIES_ACCOUNT_TRANSACTION_TYPES)), 'shares'] *= -1
+        is_outbound = transactions['type'].isin([transaction_type.name for transaction_type in _OUTBOUND_SECURITIES_ACCOUNT_TRANSACTION_TYPES])
+        shares = transactions.assign(shares=transactions['shares'].mask(is_outbound, -transactions['shares'])).groupby(['accountId', 'securityId', 'currency'])['shares'].sum()
 
-        shares = transactions.pipe(filter_by_type, transaction_types=[
-            TransactionType.BUY,
-            TransactionType.SELL,
-            TransactionType.TRANSFER_IN,
-            TransactionType.TRANSFER_OUT,
-            TransactionType.DELIVERY_INBOUND,
-            TransactionType.DELIVERY_OUTBOUND
-        ]).groupby(['accountId', 'securityId', 'currency'])['shares'].sum()
-        shares.name = 'shares'
+        return shares.round(_SHARE_DECIMALS)  # sums of fractions leave a residue
 
-        return shares
-
-    @property
+    @cached_property
     def shares(self) -> pd.Series:
         shares = self.share_balances
 
         return shares[shares > 0]
 
-    @property
+    @cached_property
     def values(self) -> pd.Series:
         shares = self.shares
-        if shares is None or shares.empty or self.latest_prices.empty:
+        if shares.empty or self.latest_prices.empty:
             return pd.Series([], name='balance', index=pd.MultiIndex.from_tuples([], names=['accountId', 'securityId', 'currency']), dtype='float64')
 
-        values = self.latest_prices * shares
-        values.name = 'balance'
+        return (self.latest_prices * shares).groupby(['accountId', 'securityId', 'currency']).sum().rename('balance')
 
-        return values.groupby(['accountId', 'securityId', 'currency']).sum()
-
-    @property
+    @cached_property
     def balances(self) -> pd.Series:
-        transactions = self.deposit_account_transactions
-
-        balances = transactions.groupby(['accountId', 'currency'])['amount'].sum()
-        balances.name = 'balance'
-
-        return balances
+        return self.deposit_account_transactions.groupby(['accountId', 'currency'])['amount'].sum().rename('balance')
 
     def in_base_currency(self, values: pd.Series) -> pd.Series:
         return to_currency(values, self._portfolio.exchange_rates, self._portfolio.base_currency, self._per_date)

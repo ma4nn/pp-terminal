@@ -23,11 +23,11 @@ import tempfile
 
 import pandas as pd
 import pytest
-from pp_terminal.domain.cost_basis import SellContext
+from pp_terminal.domain.cost_basis import SellContext, calculate_prepaid_tax_per_lot
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import SecurityPriceSchema, TransactionSchema
-from pp_terminal.data.tax import calculate_prepaid_tax_per_lot, load_prepaid_tax_data_from_csv
+from pp_terminal.data.tax import load_prepaid_tax_data_from_csv
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from tests.conftest import TAX_RATE, account_security, fifo_sell

@@ -22,7 +22,7 @@ from typing import Any
 
 import pandas as pd
 
-from pp_terminal.data.filters import filter_not_retired
+from pp_terminal.domain.filters import filter_not_retired
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.utils.config import Config, command_config

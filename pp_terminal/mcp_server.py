@@ -36,7 +36,7 @@ from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
-from pp_terminal.data.filters import clean_for_display
+from pp_terminal.domain.filters import clean_for_display
 from pp_terminal.data.tax import category_exempt_rates, fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.domain.schemas import AccountType

@@ -26,7 +26,7 @@ import pandas as pd
 import typer
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_later_than, filter_by_type
+from pp_terminal.domain.filters import filter_later_than, filter_by_type
 from pp_terminal.utils.helper import get_last_year, footer
 from pp_terminal.output.strategy import Console, OutputStrategy
 from pp_terminal.domain.portfolio import Portfolio

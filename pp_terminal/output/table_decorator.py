@@ -30,7 +30,7 @@ from rich.markup import escape
 from rich.table import Column, Table
 from rich.text import Text
 
-from pp_terminal.data.filters import drop_empty_values
+from pp_terminal.domain.filters import drop_empty_values
 from pp_terminal.utils.helper import format_money, format_shares, format_percent
 from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
 

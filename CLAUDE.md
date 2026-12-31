@@ -193,7 +193,7 @@ Transactions of the same time are processed like in Portfolio Performance (`Calc
 The Portfolio Performance XML stores amounts as cents and shares/prices scaled by `10^8`. `PpPortfolioBuilder` applies the inverse scaling when loading; downstream code works in human units.
 
 ### DataFrame Filtering
-`data/filters.py` collects reusable DataFrame operations (date/type/security/account filters, currency unstacking, taxonomy pivots, …). Prefer extending this module over inlining ad-hoc filtering in commands.
+`domain/filters.py` collects reusable DataFrame operations (date/type/security/account filters, currency unstacking, taxonomy pivots, …). Prefer extending this module over inlining ad-hoc filtering in commands.
 
 ### Tax Terminology
 - **base yield** (`base_yield`): the Basisertrag of §18 InvStG, price at the beginning of the year × 0.7 × base rate

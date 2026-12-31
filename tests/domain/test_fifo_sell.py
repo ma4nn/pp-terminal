@@ -22,7 +22,7 @@ from datetime import datetime
 
 import pandas as pd
 import pytest
-from pp_terminal.data.filters import filter_by_security
+from pp_terminal.domain.filters import filter_by_security
 from pp_terminal.domain.cost_basis import SellContext
 
 from pp_terminal.exceptions import InputError

@@ -28,7 +28,7 @@ import typer
 from pandera.typing import DataFrame
 from pydantic import Field
 
-from pp_terminal.data.filters import filter_other_currencies, retired_row_labels
+from pp_terminal.domain.filters import filter_other_currencies, retired_row_labels
 from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.domain.amortization import amortization_factor, taxable_gains

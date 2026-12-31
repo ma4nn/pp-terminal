@@ -27,7 +27,7 @@ import typer
 from pandera.typing import DataFrame
 from pydantic import Field
 
-from pp_terminal.data.filters import filter_by_security, filter_by_account
+from pp_terminal.domain.filters import filter_by_security, filter_by_account
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, lots_to_currency, signed_taxable_gain
 from pp_terminal.data.tax import load_prepaid_tax_data, fund_exempt_rates
 from pp_terminal.domain.sell_strategy import (

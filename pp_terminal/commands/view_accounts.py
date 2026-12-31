@@ -27,7 +27,7 @@ import typer
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.output.column_utils import normalize_columns
-from pp_terminal.data.filters import clean_for_display, unstack_column_by_currency, pivot_taxonomy_columns, retired_row_labels, \
+from pp_terminal.domain.filters import clean_for_display, unstack_column_by_currency, pivot_taxonomy_columns, retired_row_labels, \
     filter_not_retired
 from pp_terminal.utils.helper import footer, now_if_unset
 from pp_terminal.output.strategy import OutputStrategy, Console

@@ -21,7 +21,7 @@ import pandas as pd
 import pytest
 from _pytest.fixtures import TopRequest
 
-from pp_terminal.data.filters import pivot_taxonomy_columns
+from pp_terminal.domain.filters import pivot_taxonomy_columns
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 
 

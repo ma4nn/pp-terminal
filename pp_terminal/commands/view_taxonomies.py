@@ -25,7 +25,7 @@ import pandas as pd
 import typer
 
 from pp_terminal.commands.simulate_pmt import PmtConfig, split_return_scenario
-from pp_terminal.data.filters import filter_other_currencies
+from pp_terminal.domain.filters import filter_other_currencies
 from pp_terminal.data.tax import category_exempt_rates
 from pp_terminal.domain.allocation import allocation_by_category
 from pp_terminal.domain.portfolio import Portfolio

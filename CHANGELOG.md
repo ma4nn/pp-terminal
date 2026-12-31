@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loaded when used
 - The file is read directly instead of via ppxml2db and SQLite and loads several times faster; `--cache`/`--no-cache`
   are removed, the `.*.pp-terminal.db` files next to the XML can be deleted
+- `view securities`, `validate` and `simulate vap` take about a third less time after loading
 
 ### Fixed
 
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Classifications assigned to the wrong account or security in files without a securities account
 - FIFO matching bookings of the same time in an arbitrary order instead of Portfolio Performance's (transfers before
   sales, otherwise as entered)
+- A position of fractional shares counting as held after its complete sale
 - `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
   attributes other than text
 

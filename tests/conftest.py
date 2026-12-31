@@ -24,7 +24,7 @@ import pandas as pd
 import pytest
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_account, filter_by_security
+from pp_terminal.domain.filters import filter_by_account, filter_by_security
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots, finalize_sell_lots
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, ExchangeRateSchema, TransactionType, TaxPaidSchema, TaxLotSellSchema

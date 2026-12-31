@@ -35,7 +35,7 @@ from textual.timer import Timer
 from textual.widgets import Button, DataTable, SelectionList
 from textual_plotext import PlotextPlot
 
-from pp_terminal.data.filters import drop_empty_values
+from pp_terminal.domain.filters import drop_empty_values
 from pp_terminal.output.strategy import RichOutputStrategy
 from pp_terminal.output.table_decorator import Chart, TableDecorator, TableOptions, camel_case_to_title, sort_tree
 

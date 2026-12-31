@@ -24,7 +24,7 @@ from typing import Annotated, cast
 
 import typer
 import pandas as pd
-from pp_terminal.data.filters import clean_for_display, pivot_taxonomy_columns, retired_row_labels
+from pp_terminal.domain.filters import clean_for_display, pivot_taxonomy_columns, retired_row_labels
 from pp_terminal.data.tax import fund_exempt_rates
 from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.vap import calculate_vap_by_security

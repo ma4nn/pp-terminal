@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 from _pytest.logging import LogCaptureFixture
 
-from pp_terminal.data.filters import filter_by_security
+from pp_terminal.domain.filters import filter_by_security
 from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots, get_remaining_lots_after_fifo_matching, lots_to_currency
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema

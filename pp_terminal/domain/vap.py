@@ -24,7 +24,7 @@ import pandas as pd
 import numpy as np
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_type, filter_later_than, drop_empty_values
+from pp_terminal.domain.filters import filter_by_type, filter_later_than, drop_empty_values
 from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio

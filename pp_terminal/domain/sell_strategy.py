@@ -306,8 +306,7 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
     @staticmethod
     def _consume_group_with_floor(group: pd.DataFrame, target_gross: float, floor: float) -> pd.DataFrame:
         """Fill a group's quota consolidating onto whole orders that each clear the per-order floor."""
-        orders = {cast(tuple[str, str], key): sub.sort_values('date')
-                  for key, sub in group.groupby(['accountId', 'securityId'], sort=False)}
+        orders = {cast(tuple[str, str], key): sub for key, sub in group.groupby(['accountId', 'securityId'], sort=False)}
         allocations = AllocationPreservingStrategy._allocate_gross(orders, target_gross, floor)
         parts = [_consume_lots_to_gross(orders[key], gross) for key, gross in allocations.items()]
         return pd.concat(parts) if parts else group.iloc[0:0].copy()

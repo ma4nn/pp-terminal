@@ -120,9 +120,9 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
     lots['purchasePrice'] = lots['amount'].abs() / lots['shares']  # save actual market price per share
     lots = lots.rename(columns={'amount': 'costBasis'})
 
-    outgoing = transactions.pipe(
-        filter_by_type, transaction_types=[TransactionType.SELL, TransactionType.DELIVERY_OUTBOUND, TransactionType.TRANSFER_OUT]
-    ).sort_index(level='date')
+    outgoing = transactions.pipe(filter_by_type, transaction_types=[TransactionType.SELL, TransactionType.DELIVERY_OUTBOUND, TransactionType.TRANSFER_OUT])
+    # at the same time transfers come before sales, as in Portfolio Performance (CalculationLineItemComparator)
+    outgoing = outgoing.sort_values('type', key=lambda kind: kind != TransactionType.TRANSFER_OUT.name, kind='stable').sort_values('date', kind='stable')
     if outgoing.empty:
         return TaxLotSchema.validate(lots)
 

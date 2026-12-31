@@ -224,11 +224,11 @@ def test_a_transfer_names_the_securities_account_it_goes_to(xml_file: str) -> No
 
 
 @pytest.mark.parametrize('xml_file', ['portfolio_transfer.ids.xml', 'portfolio_transfer.xml'])
-def test_transactions_of_the_same_moment_keep_the_order_they_are_written_in(xml_file: str) -> None:
-    """The inbound leg is written inside the outbound one, so it ends first; FIFO depends on this order."""
+def test_transactions_of_the_same_time_keep_the_order_of_the_lists_of_their_accounts(xml_file: str) -> None:
+    """The inbound leg is written inside the outbound one, but belongs to the list of the second securities account."""
     transactions = PpPortfolioBuilder().construct(FIXTURES / xml_file).securities_account_transactions
 
-    assert transactions['uuid'].tolist() == ['transfer-txn-delivery-001', 'transfer-txn-in-001', 'transfer-txn-out-001']
+    assert transactions['uuid'].tolist() == ['transfer-txn-delivery-001', 'transfer-txn-out-001', 'transfer-txn-in-001']
 
 
 def test_the_latest_quote_overrides_the_price_of_its_day_unless_outdated() -> None:

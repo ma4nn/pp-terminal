@@ -53,7 +53,6 @@ _SECURITY_TAGS = ('onlineId', 'name', 'currencyCode', 'targetCurrencyCode', 'not
                   'feedTickerSymbol', 'feed', 'feedURL', 'latestFeed', 'latestFeedURL', 'isRetired', 'updatedAt')
 _ACCOUNT_TAGS = ('name', 'currencyCode', 'note', 'isRetired', 'updatedAt')
 _ACCOUNT_COLUMNS = ('type', 'name', 'referenceAccount', 'currencyCode', 'note', 'isRetired', 'updatedAt')
-_TRANSACTION_TAGS = ('account-transaction', 'accountTransaction', 'portfolio-transaction', 'portfolioTransaction', 'transactionFrom', 'transactionTo')
 _TRANSACTION_COLUMNS = ('currency', 'amount', 'forexGrossValue', 'forexCurrency', 'exchangeRate', 'accountCurrency', 'fees', 'taxes', 'uuid',
                         'type', 'shares', 'accountType', 'transferTargetAccount')
 _RENAMED_TAGS = {'currencyCode': 'currency', 'targetCurrencyCode': 'targetCurrency'}
@@ -76,7 +75,7 @@ class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
 
             portfolio = Portfolio(
                 accounts=_accounts(accounts, account_attrs, resolve),
-                transactions=_transactions(root, accounts, resolve),
+                transactions=_transactions(accounts, resolve),
                 securities=_securities(securities, security_attrs),
                 prices=_prices(securities),
                 attributes={'accounts': account_attrs, 'securities': security_attrs},
@@ -227,13 +226,9 @@ def _transaction(transaction: Element, account_id: str, account_type: str, resol
     }
 
 
-def _transactions(root: Element, accounts: dict[AccountType, list[Element]], resolve: Resolve) -> pd.DataFrame:
-    owners = {resolve(transaction): (account.findtext('uuid'), account_type.value)
-              for account_type, elements in accounts.items() for account in elements for transaction in account.iterfind('transactions/*')}
-    # in the order their elements end in the file, as the later sorting by date keeps no order among equal dates
-    rows = [_transaction(transaction, *owners[transaction], resolve)
-            for section in root.iterchildren('accounts', 'portfolios')
-            for _, transaction in ET.iterwalk(section, events=('end',), tag=_TRANSACTION_TAGS) if transaction in owners]
+def _transactions(accounts: dict[AccountType, list[Element]], resolve: Resolve) -> pd.DataFrame:
+    rows = [_transaction(resolve(transaction), account.findtext('uuid'), account_type.value, resolve)
+            for account_type, elements in accounts.items() for account in elements for transaction in account.iterfind('transactions/*')]
 
     numeric = ['amount', 'shares', 'fees', 'taxes', 'grossValue', 'forexGrossValue']
     df = pd.DataFrame(rows, columns=['date', 'accountId', 'securityId', 'grossValue', *_TRANSACTION_COLUMNS]).astype(dict.fromkeys(numeric, 'float64'))

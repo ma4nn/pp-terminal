@@ -97,7 +97,10 @@ class Portfolio:  # pylint: disable=too-many-instance-attributes
         return self._accounts_of(AccountType.DEPOSIT)
 
     def _transactions_of(self, account_type: AccountType) -> DataFrame[TransactionSchema]:
-        return cast(DataFrame[TransactionSchema], self._transactions[self._transactions['accountType'] == account_type.value].sort_values(by=['date']))
+        # stable, as transactions of the same time are taken in the order of the list of their account by Portfolio Performance
+        # (name.abuchen.portfolio.snapshot.security.CalculationLineItemComparator in its source, re-check it from time to time)
+        transactions = self._transactions[self._transactions['accountType'] == account_type.value]
+        return cast(DataFrame[TransactionSchema], transactions.sort_values(by=['date'], kind='stable'))
 
     @property
     def exchange_rates(self) -> DataFrame[ExchangeRateSchema]:

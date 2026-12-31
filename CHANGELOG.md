@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `validate` ignoring a second rule of the same type
 - Amount attributes read 100 times too large, quote and share attributes as text (e.g. for `price-limit-from-attribute`)
 - Classifications assigned to the wrong account or security in files without a securities account
+- FIFO matching bookings of the same time in an arbitrary order instead of Portfolio Performance's (transfers before
+  sales, otherwise as entered)
 - `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
   attributes other than text
 

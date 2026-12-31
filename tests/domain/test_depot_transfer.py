@@ -164,6 +164,35 @@ def test_sell_after_transfer_consumes_transferred_lot_first() -> None:
     assert lots.iloc[0]['shares'] == pytest.approx(10.0)
 
 
+def test_transfer_comes_before_a_sale_of_the_same_time() -> None:
+    """The fraction left behind by a transfer of whole shares is sold from the youngest lot, as in Portfolio Performance."""
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2021, 3, 1), 'depot1', 'sec1', TransactionType.BUY.value, -1470.0, 10.5, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.SELL.value, 80.0, 0.5, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 20.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 20.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    lots = remaining_lots(portfolio)
+
+    assert lots['accountId'].tolist() == ['depot2', 'depot2']
+    assert lots['purchasePrice'].tolist() == pytest.approx([100.0, 140.0])
+    assert lots['shares'].tolist() == pytest.approx([10.0, 10.0])
+
+
+def test_purchases_of_the_same_time_are_sold_in_the_order_they_are_booked() -> None:
+    """Portfolio Performance stores a booking without a time at 00:00, so the purchases of a day often share their timestamp."""
+    purchases: list[list[object]] = [[datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -(100.0 + number), 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None]
+                 for number in range(40)]  # an unstable sort only mixes up more than 16 rows
+    portfolio = build_portfolio([
+        *purchases,
+        [datetime(2024, 1, 10), 'depot1', 'sec1', TransactionType.SELL.value, 3000.0, 15.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert remaining_lots(portfolio)['purchasePrice'].tolist() == pytest.approx([100.0 + number for number in range(15, 40)])
+
+
 def test_sell_in_source_account_after_transfer() -> None:
     """After the oldest lot moved away, sells in the source account consume its remaining lots."""
     portfolio = build_portfolio([

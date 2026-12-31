@@ -186,6 +186,9 @@ XStream writes an object in full where it first occurs and refers to it afterwar
 ### Transaction Amount Signs
 `PpPortfolioBuilder` normalizes amounts to signed values during XML→DataFrame conversion: outbound transaction types are negated, inbound stay positive. The exact per-account-type mapping lives in `PpPortfolioBuilder` — treat it as the source of truth rather than duplicating here.
 
+### Transaction Order
+Transactions of the same time are processed like in Portfolio Performance (`CalculationLineItemComparator` in its source): purchases, then transfers, then sales, otherwise in the order of the list of their account. `PpPortfolioBuilder` emits them in that list order, so sort transactions with `kind='stable'` only. Not mirrored: Portfolio Performance orders by type instead of time if only one of two bookings of a day has a time.
+
 ### Scaling Factors
 The Portfolio Performance XML stores amounts as cents and shares/prices scaled by `10^8`. `PpPortfolioBuilder` applies the inverse scaling when loading; downstream code works in human units.
 

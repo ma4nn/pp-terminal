@@ -74,10 +74,10 @@ def test_footer_shows_correct_total_for_money_column() -> None:
 
     out = _render(table)
 
-    assert re.search(r'111[.,]00', out)
-    assert re.search(r'222[.,]00', out)
+    assert '111.00' in out
+    assert '222.00' in out
     total_line = _line_with(out, 'TOTAL')
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
 
 
 def test_footer_skips_price_column_total() -> None:
@@ -92,7 +92,7 @@ def test_footer_skips_price_column_total() -> None:
 
     total_line = _line_with(_render(table), 'TOTAL')
 
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '900' not in total_line
 
 
@@ -103,7 +103,7 @@ def test_footer_skips_price_column_total_without_a_text_column() -> None:
 
     total_line = _render(table).splitlines()[-1]
 
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '900' not in total_line
 
 
@@ -120,7 +120,7 @@ def test_footer_skips_non_summable_columns() -> None:
     out = _render(table)
     total_line = _line_with(out, 'TOTAL')
 
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '0.3' not in total_line
     assert '0.1' in out  # the column itself is still rendered, only its total is dropped
 
@@ -164,7 +164,7 @@ def test_total_excludes_footer_lines_and_precedes_them() -> None:
     out = _render(table)
 
     total_line = _line_with(out, 'TOTAL')
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '332' not in out  # 111 + 222 + 999 = 1332 would include the footer line
     assert out.find('TOTAL') < out.find('Later')
 
@@ -213,7 +213,7 @@ def test_money_value_renders_with_currency_formatting() -> None:
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
     table.add_df(df)
 
-    assert re.search(r'210[.,]50', _render(table))
+    assert '210.50' in _render(table)
 
 
 def test_text_with_brackets_renders_as_it_is() -> None:

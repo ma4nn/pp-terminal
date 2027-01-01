@@ -19,6 +19,7 @@
 
 import json
 import logging
+import os
 import subprocess  # nosec B404
 import sys
 from importlib.metadata import version
@@ -99,6 +100,14 @@ def test_commands_start_without_loading_what_only_single_ones_need() -> None:
     result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)  # nosec B603
 
     assert result.stdout.strip() == ''
+
+
+def test_starts_with_a_locale_that_is_not_installed() -> None:
+    result = subprocess.run([sys.executable, '-m', 'pp_terminal.main', '--version'], capture_output=True, text=True, check=False,  # nosec B603
+                            env={**os.environ, 'LC_ALL': 'xx_XX.UTF-8'})
+
+    assert result.returncode == 0, result.stderr
+    assert version('pp-terminal') in result.stdout
 
 
 _ECB_FEED = (

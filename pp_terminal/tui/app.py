@@ -370,6 +370,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._is_reload_due = False
         self._last_lines: dict[str, str] = _saved_portfolio_state(self._portfolio_key).get('lines', {})
         self._choices = Choices.of(ctx.obj.portfolio)
+        self._panel_mode = PanelMode(fallback='#command')
 
         for theme in [name for name in self.available_themes if name.startswith('ansi-')]:  # their colors cannot be blended, e.g. to tint a cell
             self.unregister_theme(theme)
@@ -400,7 +401,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             yield _Menu(self._commands)
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
         yield _Results(self._saved_panels())
-        yield PanelMode(fallback='#command')
+        yield self._panel_mode
         with Collapsible(id='notes', collapsed=False), TabbedContent():
             with TabPane('MESSAGES', id='messages'):
                 yield VerticalScroll()
@@ -465,7 +466,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         results, panels = self._results, self._panels
         results.set_class(len(panels) > 1, '-split')
         for number, panel in enumerate(panels, 1):
-            mode = ' │ ARRANGE' if panel.has_class('-active') and self.query_one(PanelMode).is_on else ''
+            mode = ' │ ARRANGE' if panel.has_class('-active') and self._panel_mode.is_on else ''
             panel.border_title = Content(f'{number} │ {(panel.heading or panel.line).upper()}{mode}')
         results.place()
 
@@ -493,7 +494,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         self._activate(panels[number - 1])
-        if not self.query_one(PanelMode).is_on:  # which keeps the keys
+        if not self._panel_mode.is_on:  # which keeps the keys
             tables = self._active.query(ResultTable)
             (tables.first() if tables else self._active.output).focus()
 
@@ -502,7 +503,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.action_activate((panels.index(self._active) + 1) % len(panels) + 1)
 
     def action_panel_mode(self) -> None:
-        mode = self.query_one(PanelMode)
+        mode = self._panel_mode
         if mode.is_on:
             mode.leave()
         else:
@@ -564,7 +565,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._save()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action != 'panel_mode' and any(mode.is_on and not mode.is_arranging for mode in self.query(PanelMode)):
+        if action != 'panel_mode' and self._panel_mode.is_on and not self._panel_mode.is_arranging:
             return False  # hidden in the footer as well
         if action == 'parameters':
             return not self._active.parameters.is_empty or None  # None dims the key

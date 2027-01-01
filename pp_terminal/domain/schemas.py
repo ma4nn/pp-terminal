@@ -28,6 +28,8 @@ from pydantic import BaseModel
 Money: TypeAlias = float
 Percent: TypeAlias = float
 
+SHARE_DECIMALS = 8  # as stored by Portfolio Performance
+
 
 @dataclass(frozen=True)
 class Attribute:

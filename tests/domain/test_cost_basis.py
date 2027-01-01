@@ -19,7 +19,7 @@
 # pylint: disable=duplicate-code
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 import pytest
@@ -295,6 +295,30 @@ def test_sale_across_fractional_lots_of_a_savings_plan() -> None:
 
     # a quarter share at 120 with half of the fees of its lot remains
     assert calculate_cost_basis_by_security(transactions).to_dict() == {'sec-1': pytest.approx(30.5)}
+
+
+def test_smallest_lots_remain_after_a_partial_sale() -> None:
+    transactions = _transactions(
+        (datetime(2020, 1, 15), TransactionType.BUY, 5.0, 0.00005, 0.0),  # e.g. a savings plan of a coin
+        (datetime(2020, 2, 15), TransactionType.BUY, 5.0, 0.00005, 0.0),
+        (datetime(2020, 3, 15), TransactionType.SELL, 5.0, 0.00005, 0.0),
+    )
+
+    assert get_remaining_lots_after_fifo_matching(transactions)['shares'].tolist() == [0.00005]
+
+
+@pytest.mark.parametrize('purchases, sale', [
+    ((0.1, 0.2), 0.3),
+    ((*(round(5.1 + 0.7 * month, 6) for month in range(24)), 0.008163), 315.608163),  # a savings plan and a small last lot
+    ((35161957.80, 49548160.29, 22032855.13, 35518416.64, 50652131.56, 54706856.90), 247620378.32),  # e.g. of a coin worth a fraction of a cent
+])
+def test_lots_sold_completely_do_not_remain_despite_float_residue(purchases: tuple[float, ...], sale: float) -> None:
+    transactions = _transactions(
+        *((datetime(2020, 1, 15) + timedelta(days=number), TransactionType.BUY, 10.0, shares, 0.0) for number, shares in enumerate(purchases)),
+        (datetime(2021, 1, 15), TransactionType.SELL, 30.0, sale, 0.0),
+    )
+
+    assert get_remaining_lots_after_fifo_matching(transactions).empty
 
 
 def test_sale_exceeding_the_purchases_by_a_fractional_share_is_warned_about(caplog: LogCaptureFixture) -> None:

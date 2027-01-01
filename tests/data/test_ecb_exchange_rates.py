@@ -19,7 +19,6 @@
 
 import logging
 import os
-import time
 from http.client import HTTPException
 from pathlib import Path
 from unittest.mock import patch
@@ -73,8 +72,7 @@ def test_a_response_without_rates_is_rejected(content: bytes) -> None:
 
 
 def _age(cache_file: Path) -> None:
-    yesterday = time.time() - 86400
-    os.utime(cache_file, (yesterday, yesterday))
+    os.utime(cache_file, (0, 0))
 
 
 def test_the_history_is_loaded_and_only_the_needed_currencies_returned(tmp_path: Path) -> None:

@@ -17,7 +17,9 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from datetime import date
 from pathlib import Path
+from typing import Self
 
 import pytest
 
@@ -29,6 +31,17 @@ from tests.tui.helpers import _tui
 @pytest.fixture(autouse=True)
 def isolate_saved_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path))
+
+
+class _Today(date):
+    @classmethod
+    def today(cls) -> Self:
+        return cls(2026, 6, 1)
+
+
+@pytest.fixture(autouse=True)
+def default_to_a_year_with_prices(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('pp_terminal.utils.helper.date', _Today)  # the fixtures hold no prices after January 2025
 
 
 @pytest.fixture(name='tui')

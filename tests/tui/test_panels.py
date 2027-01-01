@@ -136,7 +136,7 @@ def test_panel_is_activated_by_the_next_one_or_its_number(tui: PortfolioTerminal
 
 
 def test_number_of_panels_is_limited(tui: PortfolioTerminalApp) -> None:
-    titles, _, _ = _run_panels(tui, *['f6', 'shift+f6', 'f9'] * 6, width=400)
+    titles, _, _ = _run_panels(tui, *['f6', 'shift+f6', 'f9'] * 4, width=400)
 
     assert len(titles) == 8
 

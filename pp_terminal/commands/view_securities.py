@@ -79,7 +79,7 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
         df = df[~df['isRetired']]
 
     if in_stock:
-        df = df[df['shares'] > 0.001]
+        df = df[df['shares'] > 0]
 
     validation_results = validate_securities(portfolio, snapshot, config)
     df['messages'] = df['securityId'].map(partial(messages_renderer(validation_results, output),

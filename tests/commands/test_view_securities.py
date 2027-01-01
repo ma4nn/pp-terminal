@@ -225,6 +225,16 @@ def test_in_stock_excludes_securities_without_holdings(securities_portfolio: Por
     assert '2 entries' in output
 
 
+def test_in_stock_includes_the_smallest_holdings(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
+    transactions = securities_portfolio.securities_account_transactions
+    transactions['shares'] /= 1_000_000  # e.g. of a coin
+    portfolio = Portfolio(securities_portfolio.securities_accounts, transactions, securities_portfolio.securities, securities_portfolio.prices)
+
+    print_securities(_make_ctx(portfolio), in_stock=True)
+
+    assert '2 entries' in capsys.readouterr().out
+
+
 def test_retired_securities_are_excluded_by_default(retired_securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     print_securities(_make_ctx(retired_securities_portfolio))
 

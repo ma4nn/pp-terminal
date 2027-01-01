@@ -27,7 +27,7 @@ from pandera.typing import DataFrame
 from pp_terminal.domain.filters import filter_earlier_than
 from .exchange_rates import to_currency
 from .portfolio import Portfolio
-from .schemas import TransactionType, TransactionSchema
+from .schemas import SHARE_DECIMALS, TransactionType, TransactionSchema
 
 
 _OUTBOUND_SECURITIES_ACCOUNT_TRANSACTION_TYPES = [
@@ -35,7 +35,6 @@ _OUTBOUND_SECURITIES_ACCOUNT_TRANSACTION_TYPES = [
     TransactionType.DELIVERY_OUTBOUND,
     TransactionType.TRANSFER_OUT,
 ]
-_SHARE_DECIMALS = 8  # as stored by Portfolio Performance
 
 
 class PortfolioSnapshot:
@@ -93,7 +92,7 @@ class PortfolioSnapshot:
         is_outbound = transactions['type'].isin([transaction_type.name for transaction_type in _OUTBOUND_SECURITIES_ACCOUNT_TRANSACTION_TYPES])
         shares = transactions.assign(shares=transactions['shares'].mask(is_outbound, -transactions['shares'])).groupby(['accountId', 'securityId', 'currency'])['shares'].sum()
 
-        return shares.round(_SHARE_DECIMALS)  # sums of fractions leave a residue
+        return shares.round(SHARE_DECIMALS)  # sums of fractions leave a residue
 
     @cached_property
     def shares(self) -> pd.Series:

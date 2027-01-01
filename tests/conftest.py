@@ -36,10 +36,6 @@ TAX_RATE = (0.25 + 0.055*0.25) * 100
 KOMMER_FUND_TAX = {'fund-taxonomy': 'Wertpapierart', 'exemption-rates': {'Exchange Traded Fund (ETF)': 0.0}}  # the funds of the kommer sample
 KOMMER_FUND_TOML = 'fund-taxonomy = "Wertpapierart"\n\n[tax.exemption-rates]\n"Exchange Traded Fund (ETF)" = 0\n\n'
 
-# stems whose characters are special to a template or a glob pattern
-SPECIAL_CHARACTER_STEMS = ['my portfolio', 'depot $ 2025', 'depot [2025]', 'depot*', 'depot?', 'depot{a}', 'über depot']
-OUTDATED_CHECKSUM = 'a' * 64
-
 
 def account_security(df: pd.DataFrame, account_id: str, security_id: str) -> pd.DataFrame:
     return df.pipe(filter_by_account, account_id=account_id).pipe(filter_by_security, security_id=security_id)

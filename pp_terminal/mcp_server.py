@@ -78,6 +78,10 @@ _SUMMARY_COLUMNS = ['securityName', 'account', 'currency', 'shares', 'salePrice'
                     'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
 
 
+def _parse_date(date: str) -> datetime:
+    return datetime.fromisoformat(date).replace(tzinfo=None)  # as written, the bookings have no time zone either
+
+
 def _is_empty(value: Any) -> bool:
     if value is None or value is pd.NaT or value == '':
         return True
@@ -180,7 +184,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
             in_stock_only: If true, only show securities with shares > 0
         """
         portfolio = _ensure_fresh_portfolio()
-        by_date = datetime.fromisoformat(date) if date else datetime.now()
+        by_date = _parse_date(date) if date else datetime.now()
         df = prepare_securities_df(portfolio, config, output, by_date, include_inactive, in_stock_only)
         return _clean_records(df)
 
@@ -204,7 +208,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
             with_balance_only: If true, only show accounts with a non-zero balance (overdrawn ones included)
         """
         portfolio = _ensure_fresh_portfolio()
-        by_date = datetime.fromisoformat(date) if date else datetime.now()
+        by_date = _parse_date(date) if date else datetime.now()
         parsed_type = AccountType[account_type] if account_type else None
         df = prepare_accounts_df(portfolio, config, output, by_date, parsed_type, include_inactive, with_balance_only)
         return _clean_records(df.reset_index())
@@ -244,7 +248,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
                 together with account_id.
         """
         portfolio = _ensure_fresh_portfolio()
-        by_date = datetime.fromisoformat(date) if date else datetime.now()
+        by_date = _parse_date(date) if date else datetime.now()
         resolved_account_id = resolve_deposit_account(portfolio, account_id) if account_id else None
         df = prepare_cash_flows_df(portfolio, by_date, resolved_account_id, include_transfers)
         return _clean_records(df)
@@ -284,7 +288,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         return _clean_records(result)
 
     def _sell_defaults(date: str | None, tax_rate: float | None) -> tuple[datetime, float]:
-        sell_date = datetime.fromisoformat(date) if date else datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        sell_date = _parse_date(date) if date else datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         effective_tax_rate = tax_rate if tax_rate is not None else config.tax.rate
         return sell_date, effective_tax_rate
 

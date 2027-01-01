@@ -121,7 +121,7 @@ CONFIG_TEMPLATE = """\
 # severity: "error" (default) or "warning".
 #severity = "warning"
 # applies-to: restrict the rule to specific account UUIDs (optional).
-#applies-to = ["c9c57e01-7ea0-4e70-bed9-4656941f7687"]
+#applies-to = ["11111111-2222-3333-4444-555555555555"]
 
 # --- Validate: security rules ---
 # Types: price-staleness, price-limit, price-limit-from-attribute,

@@ -18,10 +18,11 @@
 """
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from numbers import Real
+from typing import Annotated, Any, Literal, Self, cast
 import logging
 import pandas as pd
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
 from pp_terminal.domain.portfolio import Portfolio
@@ -34,11 +35,23 @@ from pp_terminal.validation.paid_tax_validation_rule import PaidTaxValidationRul
 log = logging.getLogger(__name__)
 
 
+_LIMIT_RULE_TYPES = ('balance-limit', 'price-staleness', 'price-limit', 'cost-basis-limit')
+
+
 class _RuleConfig(ConfigModel):
+    type: str
     value: float | UUIDStr | None = None
     severity: Literal['warning', 'error'] = 'error'
     applies_to: Annotated[list[str], Field(min_length=1)] | None = None
     valid_months: list[Annotated[int, Field(ge=1, le=12)]] | None = None
+
+    @model_validator(mode='after')
+    def _require_value(self) -> Self:
+        if self.type.endswith('-from-attribute') and not isinstance(self.value, str):
+            raise ValueError(f'{self.type} needs the id of an attribute as value')
+        if self.type in _LIMIT_RULE_TYPES and not isinstance(self.value, float):
+            raise ValueError(f'{self.type} needs a number as value')
+        return self
 
 
 class AccountRuleConfig(_RuleConfig):
@@ -63,12 +76,18 @@ class ValidateConfig(ConfigModel):
     securities: _SecurityRulesConfig = Field(default_factory=_SecurityRulesConfig)
 
 
+def _invalid_limit(limit: Any) -> str | None:
+    return None if isinstance(limit, Real) else f'the limit "{limit}" is not a number'
+
+
 class BalanceLimitRule(ValidationRule):
     column = 'balance'
 
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         limit = self._get_value(entity)
-        balance = context['balance']
+        if message := _invalid_limit(limit):
+            return message
+        balance = round(context['balance'], 2)  # the sum of the bookings is not exact
 
         if balance > limit:
             return f'balance {balance:.2f} exceeds limit {limit:.2f}'
@@ -123,6 +142,8 @@ class PriceLimitRule(ValidationRule):
 
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         limit = self._get_value(entity)
+        if message := _invalid_limit(limit):
+            return message
         current_price = entity.get('price')
 
         if pd.isna(current_price):
@@ -142,12 +163,14 @@ class CostBasisLimitRule(ValidationRule):
 
     def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:
         limit = self._get_value(entity)
+        if message := _invalid_limit(limit):
+            return message
         cost_basis_by_security = context.get('cost_basis_by_security')
 
         if cost_basis_by_security is None:
             raise RuntimeError('No cost basis in context for cost-basis-limit validation')
 
-        current_cost = float(cost_basis_by_security.get(entity_id, 0.0))
+        current_cost = round(float(cost_basis_by_security.get(entity_id, 0.0)), 2)
 
         if current_cost > limit:
             currency = entity.get('currency', 'EUR')

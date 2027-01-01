@@ -30,10 +30,9 @@ from pp_terminal.utils.config import empty_config, load_config
 from tests.conftest import KOMMER_FUND_TAX
 
 
-@pytest.fixture(name='mcp')
-def provide_mcp_server(request: TopRequest) -> MCPServer:
-    xml_file = Path(request.path.parent / 'fixtures' / 'kommer.ids.xml')
-    return create_mcp_server(xml_file, load_config({'tax': KOMMER_FUND_TAX}))
+@pytest.fixture(name='mcp', scope='module')
+def provide_mcp_server() -> MCPServer:
+    return create_mcp_server(Path(__file__).parent / 'fixtures' / 'kommer.ids.xml', load_config({'tax': KOMMER_FUND_TAX}))
 
 
 def _call(mcp: MCPServer, tool: str, arguments: dict[str, Any] | None = None) -> Any:
@@ -84,6 +83,12 @@ def test_query_cash_flows_is_offered_to_the_model(mcp: MCPServer) -> None:
 def test_query_cash_flows_reports_an_invalid_date(mcp: MCPServer) -> None:
     with pytest.raises(ToolError, match="Invalid isoformat string: 'yesterday'"):
         _call(mcp, 'query_cash_flows', {'date': 'yesterday'})
+
+
+@pytest.mark.parametrize('tool', ['query_cash_flows', 'query_securities', 'query_accounts', 'query_fifo_lots'])
+def test_date_with_a_time_zone_is_taken_as_written(mcp: MCPServer, tool: str) -> None:
+    """The purchases of 2019-01-07 must not move to another day, wherever the server runs."""
+    assert _call(mcp, tool, {'date': '2019-01-07T00:00:00+14:00'}) == _call(mcp, tool, {'date': '2019-01-07'})
 
 
 def test_query_accounts_rejects_an_unknown_account_type(mcp: MCPServer) -> None:

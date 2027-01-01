@@ -18,7 +18,6 @@
 """
 
 import atexit
-import locale
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -80,8 +79,6 @@ LOG_CONSOLE = RichConsole(stderr=True, theme=THEME)
 logging.basicConfig(level=logging.WARN, format="%(message)s", datefmt="[%X]",
                     handlers=[TaggedRichHandler(rich_tracebacks=False, show_time=False, show_path=False, console=LOG_CONSOLE, highlighter=NullHighlighter())])
 log = logging.getLogger(__name__)
-
-locale.setlocale(category=locale.LC_ALL, locale='')
 
 # Load external plugins dynamically
 load_command_plugins(app)

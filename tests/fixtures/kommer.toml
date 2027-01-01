@@ -18,7 +18,7 @@ fields = ["SecurityId", "WKN", "Name", "Shares", "c1c24e1e-0901-4cf1-a9af-9d13d5
 
 [commands.validate.accounts]
 rules = [
-    {type = "balance-limit", value = 100, applies-to = ["c9c57e01-7ea0-4e70-bed9-4656941f7687"]},
+    {type = "balance-limit", value = 100, applies-to = ["11111111-2222-3333-4444-555555555555"]},
     {type = "date-passed-from-attribute", severity = "warning", value = "8f8a6cc0-b7e9-4c8b-b431-327cea89bb72"}
 ]
 

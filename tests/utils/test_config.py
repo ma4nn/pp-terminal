@@ -198,6 +198,16 @@ def test_should_reject_malformed_uuid_in_rule_value() -> None:
         ]}}}})
 
 
+@pytest.mark.parametrize('rule, message', [
+    ({'type': 'balance-limit'}, 'balance-limit needs a number as value'),
+    ({'type': 'balance-limit', 'value': '00000000-0000-0000-0000-000000000001'}, 'balance-limit needs a number as value'),
+    ({'type': 'balance-limit-from-attribute', 'value': 100}, 'balance-limit-from-attribute needs the id of an attribute as value'),
+])
+def test_should_reject_rule_without_the_value_it_needs(rule: dict[str, object], message: str) -> None:
+    with pytest.raises(Exception, match=message):
+        load_config({'commands': {'validate': {'accounts': {'rules': [rule]}}}})
+
+
 # --- plugin (out-of-repo) extension via entry points ---
 
 def test_should_validate_registered_plugin_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

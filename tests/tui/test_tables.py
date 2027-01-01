@@ -27,7 +27,7 @@ from textual.widgets import Input, Select
 
 from pp_terminal.tui import PortfolioTerminalApp
 from pp_terminal.tui.widgets import ResultChart
-from pp_terminal.utils.helper import format_money, get_last_year
+from pp_terminal.utils.helper import format_money
 
 from tests.data.test_news_feed import RSS
 from tests.tui.helpers import _tui, _output, _output_text, _table, _line, _panel, _settle, _enter, _choose_row, _press, _run
@@ -81,7 +81,7 @@ def test_enter_on_a_security_simulates_its_sale_with_the_security_preset(tui: Po
     assert line == f'simulate share-sell {security_id}'
 
 
-@pytest.mark.parametrize(('line', 'year'), [('VAP --year 2024', '2024'), ('VAP', get_last_year())])
+@pytest.mark.parametrize(('line', 'year'), [('VAP --year 2024', '2024'), ('VAP', '2025')])
 def test_enter_on_a_vorabpauschale_simulates_the_sale_at_the_end_of_its_year(tui: PortfolioTerminalApp, line: str, year: str) -> None:
     async def drive() -> tuple[object, str]:
         async with tui.run_test(size=(150, 44)) as pilot:

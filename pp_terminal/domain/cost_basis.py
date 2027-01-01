@@ -27,7 +27,7 @@ from pandera.typing import DataFrame
 
 from pp_terminal.domain.filters import filter_by_security, filter_by_type
 from pp_terminal.domain.exchange_rates import conversion_factors
-from pp_terminal.domain.schemas import ExchangeRateSchema, TransactionType, Money, TransactionSchema, TaxPaidSchema, TaxLotSchema, TaxLotSellSchema, Percent
+from pp_terminal.domain.schemas import SHARE_DECIMALS, ExchangeRateSchema, TransactionType, Money, TransactionSchema, TaxPaidSchema, TaxLotSchema, TaxLotSellSchema, Percent
 
 log = logging.getLogger(__name__)
 
@@ -66,15 +66,19 @@ def _consume_lots_fifo(
         target_account: str | None,
 ) -> tuple[float, list[dict[str, Any]]]:
     transferred_lots: list[dict[str, Any]] = []
+    tolerance = shares_to_match * 1e-12  # floats do not hold all decimals of a position of millions of shares
     for lot in remaining_lots:
         if shares_to_match <= 0:
             break
         if lot['accountId'] != account_id or lot['securityId'] != security_id:
             continue
         lot_shares = lot['shares']
+        if abs(shares_to_match - lot_shares) <= tolerance:
+            shares_to_match = lot_shares
         shares_from_lot = min(shares_to_match, lot_shares)
-        new_shares = lot_shares - shares_from_lot
-        shares_to_match -= shares_from_lot
+        # rounded as Portfolio Performance stores shares, so that no residue of the floats adds up
+        new_shares = round(lot_shares - shares_from_lot, SHARE_DECIMALS)
+        shares_to_match = round(shares_to_match - shares_from_lot, SHARE_DECIMALS)
 
         if target_account and lot_shares > 0:
             # costBasis is left un-prorated here (still the source lot's full amount); every consumer
@@ -157,7 +161,7 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
                 unmatched, security_id, txn_date.date(), account_id
             )
 
-    remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0.0001]
+    remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0]
     if not remaining_lots:
         return TaxLotSchema.empty()
 

@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FIFO matching bookings of the same time in an arbitrary order instead of Portfolio Performance's (transfers before
   sales, otherwise as entered)
 - A position of fractional shares counting as held after its complete sale
+- FIFO lots of up to 0.0001 shares and `--in-stock` holdings of up to 0.001 shares (e.g. of a coin) missing
+- Limit rules reporting a balance or cost basis that equals the limit
+- `validate` crashing on a rule without `value` or a limit attribute that holds no number
+- Crash on start with a locale that is not installed
+- MCP tools failing on a date with a time zone
 - `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
   attributes other than text
 

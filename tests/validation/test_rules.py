@@ -20,11 +20,14 @@
 from datetime import datetime, timedelta
 
 import pandas as pd
+import pytest
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
+from pp_terminal.validation.base import ValidationRule
 from pp_terminal.validation.rules import (
     BalanceLimitRule,
+    CostBasisLimitRule,
     DatePassedRule,
     PriceLimitRule,
     PriceStalenessRule,
@@ -322,13 +325,27 @@ def test_price_limit_nan_price_fails() -> None:
     assert message == 'no price data'
 
 
-def test_balance_limit_at_limit_passes() -> None:
+@pytest.mark.parametrize('limit, balance', [(5000.0, 5000.0), (0.3, 0.1 + 0.2)])  # the latter with a float residue
+def test_balance_limit_at_limit_passes(limit: float, balance: float) -> None:
     # unlike price-limit, balance-limit deliberately only fires above the limit
-    rule = BalanceLimitRule(rule_type='balance-limit', value=5000.0, severity='error', applies_to=None)
+    rule = BalanceLimitRule(rule_type='balance-limit', value=limit, severity='error', applies_to=None)
 
-    message = rule.validate(pd.Series({'name': 'Entity 1', 'balance': 5000.0}), 'account-1', {'balance': 5000.0})
+    message = rule.validate(pd.Series({'name': 'Entity 1', 'balance': balance}), 'account-1', {'balance': balance})
 
     assert message is None
+
+
+@pytest.mark.parametrize('rule', [
+    BalanceLimitRule(rule_type='balance-limit-from-attribute', value='attribute-1'),
+    PriceLimitRule(rule_type='price-limit-from-attribute', value='attribute-1'),
+    CostBasisLimitRule(rule_type='cost-basis-limit-from-attribute', value='attribute-1'),
+])
+def test_limit_from_an_attribute_without_a_number_is_reported(rule: ValidationRule) -> None:
+    entity = pd.Series({'name': 'Entity 1', 'price': 99.0, 'attribute-1': '>= 100'})  # e.g. the limit price attribute of Portfolio Performance
+
+    message = rule.validate(entity, 'entity-1', {'balance': 1000.0, 'cost_basis_by_security': pd.Series({'entity-1': 1000.0})})
+
+    assert message == 'the limit ">= 100" is not a number'
 
 
 def test_violations_name_the_columns_of_the_checked_values_with_errors_first() -> None:

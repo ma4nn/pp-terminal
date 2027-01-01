@@ -21,6 +21,7 @@ from datetime import datetime
 import json
 import re
 import logging
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -617,13 +618,13 @@ def test_pmt_mixes_fixed_returns_and_allocation_blend(request: TopRequest, tmp_p
     assert 0 < rows[2]['assumedReturn'] < 5.0  # per-category entry blended into one scenario
 
 
-def test_anonymize_warns_and_keeps_output_clean(request: TopRequest, caplog: pytest.LogCaptureFixture) -> None:
+def test_anonymize_warns_and_keeps_output_clean(request: TopRequest, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     runner = CliRunner()
-    fixtures_dir = request.path.parent.parent / 'fixtures'
+    xml_file = shutil.copy(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', tmp_path)  # the anonymized copy is written next to the file
 
     with caplog.at_level(logging.WARNING, logger='pp_terminal.main'):
         result = runner.invoke(app, [
-            '--file', str(fixtures_dir / 'kommer.ids.xml'),
+            '--file', str(xml_file),
             '--anonymize',
             '--output', 'json',
             'view', 'accounts'
@@ -687,7 +688,7 @@ def test_verbose_logging_flags_are_synonyms(request: TopRequest, flag: str) -> N
 
 
 @pytest.mark.parametrize("field", [
-    'bef9d57e-0502-44ff-99c7-f26554d1e9a1',  # the attribute uuid, as the error message on a typo suggests
+    '33333333-3333-3333-3333-333333333333',  # the attribute uuid, as the error message on a typo suggests
     'IBAN',                                  # its friendly name
     'iban',                                  # names match case-insensitively
 ])

@@ -223,6 +223,10 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
             "Asset classes whose entire sale would fall below the %.2f minimum order were left unsold: %s",
             min_amount, ', '.join(strategy.excluded_groups)
         )
+    target, proceeds = (target_net, 'netProceeds') if target_net is not None else (target_gross, 'grossProceeds')
+    if min_amount and abs(result[proceeds].sum() - target) > 0.05:
+        log.warning("With a minimum of %.2f per order the plan yields %.2f instead of the target of %.2f, change the target or the minimum",
+                    min_amount, result[proceeds].sum(), target)
 
     result = result.reset_index()
     result['taxRatio'] = tax_ratio(result)

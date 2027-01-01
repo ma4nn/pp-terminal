@@ -294,6 +294,23 @@ def _priced_portfolio(portfolio_with_purchases: Portfolio) -> Portfolio:
                      securities=portfolio_with_purchases.securities, prices=prices)
 
 
+@pytest.mark.parametrize('target, message', [
+    ({'target_gross': 5000.0}, None),
+    ({'target_gross': 500.0}, 'yields 2000.00 instead of the target of 500.00'),
+    ({'target_gross': 8500.0}, 'yields 8000.00 instead of the target of 8500.00'),
+    ({'target_net': 500.0}, 'instead of the target of 500.00'),
+], ids=['hit', 'above', 'below', 'net'])
+def test_target_missed_due_to_the_minimum_amount_is_reported(portfolio_with_purchases: Portfolio, warning_log: pytest.LogCaptureFixture,
+                                                             target: dict[str, Any], message: str | None) -> None:
+    priced = _priced_portfolio(portfolio_with_purchases)
+    portfolio = Portfolio(priced.securities_accounts, priced.securities_account_transactions, priced.securities, priced.prices,
+                          taxonomy_assignments=_portfolio([['Assets', 'sec-1', 'security', 'Equity', 100.0]]).taxonomy_assignments)
+
+    prepare_share_sell_df(portfolio, empty_config(), datetime(2025, 1, 1), 26.375, taxonomy='Assets', min_amount=2000.0, **target)
+
+    assert message in warning_log.text if message else 'instead of the target' not in warning_log.text
+
+
 def test_sale_at_the_latest_price_carries_its_date(portfolio_with_purchases: Portfolio) -> None:
     result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375)
 

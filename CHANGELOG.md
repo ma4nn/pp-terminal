@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `simulate share-sell --min-amount` missing the target without a warning
 - Foreign currency transactions booked in the wrong currency or without converted fees and taxes
 - `simulate interest` accruing the balance over the wrong days and leaving out accounts without a booking in the year
 - `--output csv` rounding to two decimals instead of being as precise as JSON

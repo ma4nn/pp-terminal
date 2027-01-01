@@ -416,7 +416,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         consolidates within a class onto the most tax-efficient securities (so redundant holdings of
         the same class need not all be sold). Answers 'get X EUR net without changing my allocation'.
         With a taxonomy, pass min_amount to skip asset classes whose gross sale would fall below it
-        (avoids dust trades); the remaining classes still reach the full target.
+        (avoids dust trades); the total may then miss the target, so compare the summed proceeds.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
         capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
@@ -430,7 +430,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
             date: Sale date as ISO string, e.g. '2025-06-15' (defaults to today)
             tax_rate: Personal tax rate in percent (defaults to config or 26.375%)
             taxonomy: Preserve the current asset allocation using this taxonomy's classes (defaults to pure tax minimization)
-            min_amount: Minimum gross sale per asset class; smaller classes are skipped (requires taxonomy)
+            min_amount: Minimum gross size per sell order; asset classes too small for one stay unsold (requires taxonomy)
         """
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
@@ -464,7 +464,8 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         Pass a taxonomy to instead preserve the current asset allocation while realizing the target: each asset
         class of that Portfolio Performance taxonomy sheds the same fraction of its market value (drawing the most
         tax-efficient securities within each class first). With a taxonomy, pass min_amount to skip asset classes
-        whose gross sale would fall below it (avoids dust trades); the remaining classes still reach the full target.
+        whose gross sale would fall below it (avoids dust trades); the total may then miss the target, so compare
+        the summed proceeds.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
         capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
@@ -478,7 +479,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
             date: Sale date as ISO string, e.g. '2025-06-15' (defaults to today)
             tax_rate: Personal tax rate in percent (defaults to config or 26.375%)
             taxonomy: Preserve the current asset allocation using this taxonomy's classes (defaults to pure tax minimization)
-            min_amount: Minimum gross sale per asset class; smaller classes are skipped (requires taxonomy)
+            min_amount: Minimum gross size per sell order; asset classes too small for one stay unsold (requires taxonomy)
         """
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)

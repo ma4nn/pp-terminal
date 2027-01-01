@@ -35,7 +35,7 @@ query it, set up the [MCP server](#mcp-server).
   XML (with or without ID attributes)
 - Without installing: `uvx pp-terminal --file depot.xml` (needs [uv](https://docs.astral.sh/uv/getting-started/installation/)),
   or run it in [Docker](https://github.com/ma4nn/pp-terminal/blob/master/docs/docker.md)
-- The application **does not modify** your Portfolio Performance file and works offline (except for the news feeds)
+- The application **does not modify** your Portfolio Performance file and works offline (except for the news feeds and the [exchange rates](#configuration))
 
 ## Terminal App (TUI)
 

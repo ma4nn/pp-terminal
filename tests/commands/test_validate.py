@@ -228,13 +228,15 @@ def test_cli_rule_option_accepted(request: TopRequest) -> None:
 
 
 def test_entity_specific_rule(sample_portfolio_with_limits: Portfolio) -> None:
-    """Test entity-specific rules with applies-to."""
-    ctx = _make_ctx(sample_portfolio_with_limits, {'commands': {'validate': {'accounts': {'rules': [
-        {'type': 'balance-limit', 'value': 900.0, 'applies-to': ['account-1']}
-    ]}}}})
+    """Only the balance of account-1 exceeds the limit."""
+    def validate(account_id: str) -> None:
+        run_validations(_make_ctx(sample_portfolio_with_limits, {'commands': {'validate': {'accounts': {'rules': [
+            {'type': 'balance-limit', 'value': 900.0, 'applies-to': [account_id]}
+        ]}}}}), rule=None)
 
+    validate('account-2')
     with pytest.raises(typer.Exit) as exc_info:
-        run_validations(ctx, rule=None)
+        validate('account-1')
 
     assert exc_info.value.exit_code == 1
 

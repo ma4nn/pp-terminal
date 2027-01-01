@@ -9,45 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `view taxonomies`, `simulate pmt`, `simulate pmt-outlook` and `simulate share-sell` convert other currencies with the
-  exchange rates of the European Central Bank (`--no-exchange-rates` or `exchange-rates = false` to turn off); sales
-  are taxed with their currency gain
-- `simulate share-sell` accepts the ISIN or WKN of a security
-- `simulate pmt-outlook` reports the largest yearly cut of the net withdrawal in bad markets (`worstNetChangeP10`)
+- Other currencies are converted with the exchange rates of the European Central Bank in `view taxonomies`, `simulate pmt`,
+  `simulate pmt-outlook` and `simulate share-sell`, which also taxes the currency gain (turn off with `--no-exchange-rates`)
+- `simulate share-sell` accepts the ISIN or WKN of a security and warns if the plan misses its target due to `--min-amount`
+- `simulate pmt-outlook` reports the largest yearly cut of the net withdrawal in bad markets
 
 ### Changed
 
+- Files load several times faster and commands start about a third faster; `--cache`/`--no-cache` are removed, leftover
+  `.*.pp-terminal.db` files next to the XML can be deleted
 - `simulate vap` does not apply the Sparerpauschbetrag anymore; `--allowance` is removed
-- `simulate pmt-outlook` shows the course over the years for a single return; `--per-year` and the question for the plan
-  are removed
-- The Vorabpauschale per share in the paid tax CSV files is expected in the base currency
+- `simulate pmt-outlook` shows the course over the years for a single return; `--per-year` is removed
+- The paid tax CSV files are expected in the base currency
 - `view securities` shows a total only if all listed securities have the same currency
-- `validate` reports only the most severe of several violated rules of the same check
-- Commands start about a third faster: the MCP server, the terminal app, the Excel output and the anonymizer are only
-  loaded when used
-- The file is read directly instead of via ppxml2db and SQLite and loads several times faster; `--cache`/`--no-cache`
-  are removed, the `.*.pp-terminal.db` files next to the XML can be deleted
-- `view securities`, `validate` and `simulate vap` take about a third less time after loading
 
 ### Fixed
 
-- `simulate share-sell --min-amount` missing the target without a warning
 - Foreign currency transactions booked in the wrong currency or without converted fees and taxes
-- `simulate interest` accruing the balance over the wrong days and leaving out accounts without a booking in the year
-- `--output csv` rounding to two decimals instead of being as precise as JSON
-- `validate` ignoring a second rule of the same type
-- Amount attributes read 100 times too large, quote and share attributes as text (e.g. for `price-limit-from-attribute`)
-- Classifications assigned to the wrong account or security in files without a securities account
-- FIFO matching bookings of the same time in an arbitrary order instead of Portfolio Performance's (transfers before
-  sales, otherwise as entered)
-- A position of fractional shares counting as held after its complete sale
-- FIFO lots of up to 0.0001 shares and `--in-stock` holdings of up to 0.001 shares (e.g. of a coin) missing
-- Limit rules reporting a balance or cost basis that equals the limit
-- `validate` crashing on a rule without `value` or a limit attribute that holds no number
+- `simulate interest` accruing over the wrong days and leaving out accounts without a booking in the year
+- FIFO matching bookings of the same time in another order than Portfolio Performance
+- Smallest holdings (e.g. of a coin) missing, and completely sold ones still counting as held
+- `validate` ignoring a second rule of the same type, reporting a value equal to its limit and crashing on incomplete rules
+- Amount, quote and share attributes read in the wrong unit
+- `--anonymize` keeping feed URLs, names of investment plans, watchlists and dashboards, and attributes other than text
+- `--output csv` rounding to two decimals
 - Crash on start with a locale that is not installed
-- MCP tools failing on a date with a time zone
-- `--anonymize` keeping quote feed URLs, names chosen by the user (investment plans, watchlists, dashboards) and
-  attributes other than text
 
 ## [0.14.0] - 2026-12-29
 

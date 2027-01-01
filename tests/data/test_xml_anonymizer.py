@@ -286,27 +286,28 @@ def test_empty_notes_preserved(tmp_path: Path) -> None:
 
 
 def test_deterministic_anonymization(tmp_path: Path) -> None:
-    xml_content = """<client id="1">
-  <security id="2">
-    <name>Test Security</name>
-  </security>
-</client>"""
-
     input_file = tmp_path / "test_input.xml"
-    output_file1 = tmp_path / "output1.xml"
-    output_file2 = tmp_path / "output2.xml"
-    input_file.write_text(xml_content)
+    input_file.write_text("""<client id="1">
+  <account id="2">
+    <name>Test Account</name>
+    <transactions>
+      <account-transaction>
+        <date>2019-01-01</date>
+        <amount>100000</amount>
+      </account-transaction>
+    </transactions>
+  </account>
+</client>""")
 
-    anonymizer1 = XmlAnonymizer(seed=42)
-    anonymizer1.anonymize_file(input_file, output_file1)
+    def anonymize(seed: int) -> list[str | None]:
+        output_file = tmp_path / "test_output.xml"
+        XmlAnonymizer(seed=seed).anonymize_file(input_file, output_file)
+        return [ET.parse(str(output_file)).findtext(f'.//{tag}') for tag in ('name', 'date', 'amount')]
 
-    anonymizer2 = XmlAnonymizer(seed=42)
-    anonymizer2.anonymize_file(input_file, output_file2)
+    first, second, other = anonymize(42), anonymize(42), anonymize(43)
 
-    content1 = output_file1.read_text()
-    content2 = output_file2.read_text()
-
-    assert content1 == content2, "Same seed should produce same output"
+    assert first == second
+    assert all(value != other_value for value, other_value in zip(first, other))
 
 
 def test_price_attributes_anonymized(tmp_path: Path) -> None:

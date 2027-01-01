@@ -153,7 +153,7 @@ def test_entity_specific_rule(portfolio_with_purchases_and_sales: Portfolio) -> 
             'validate': {
                 'securities': {
                     'rules': [
-                        {'type': 'cost-basis-limit', 'value': 3000.0, 'applies-to': ['sec-a']}
+                        {'type': 'cost-basis-limit', 'value': 1500.0, 'applies-to': ['sec-a']}
                     ]
                 }
             }
@@ -162,11 +162,8 @@ def test_entity_specific_rule(portfolio_with_purchases_and_sales: Portfolio) -> 
 
     results = _validate_securities(portfolio_with_purchases_and_sales, config)
 
-    # Only sec-a should be validated and fail
     assert results['sec-a'].has_errors
-    # sec-b and sec-c should not have violations (rule doesn't apply)
-    assert not results['sec-b'].has_errors
-    assert not results['sec-c'].has_errors
+    assert not results['sec-b'].has_errors  # its cost basis of 2000 exceeds the limit as well
 
 
 def test_attribute_based_rule(portfolio_with_purchases_and_sales: Portfolio) -> None:

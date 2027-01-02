@@ -513,7 +513,7 @@ def test_vap_of_account_is_converted_with_the_rate_when_it_is_charged(sample_sec
     portfolio = _foreign_fund_portfolio(sample_securities, fund_currency, account_currency)
     vap = calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).sum()
     portfolio.exchange_rates = pd.DataFrame([
-        [datetime(2024, 12, 31), 'GBP', 1.0], [datetime(2025, 1, 2), 'GBP', 0.8],
+        [datetime(2024, 12, 31), 'GBP', 1.0], [datetime(2025, 1, 2), 'GBP', 0.8], [datetime(2025, 1, 3), 'GBP', 0.5],
     ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
 
     assert vap > 0
@@ -522,8 +522,10 @@ def test_vap_of_account_is_converted_with_the_rate_when_it_is_charged(sample_sec
 
 def test_vap_of_account_warns_without_an_exchange_rate(sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture) -> None:
     portfolio = _foreign_fund_portfolio(sample_securities, 'GBP', 'EUR')
+    vap = calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).sum()
 
-    assert calculate_vap_of_account(portfolio, 'K', 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) > 0
+    assert vap > 0
+    assert calculate_vap_of_account(portfolio, 'K', 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) == pytest.approx(vap)
     assert 'No exchange rate to EUR for Some Share' in caplog.text
 
 

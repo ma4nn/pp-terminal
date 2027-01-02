@@ -28,7 +28,7 @@ from _pytest.logging import LogCaptureFixture
 from pp_terminal.domain.filters import filter_by_security
 from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots, get_remaining_lots_after_fifo_matching, lots_to_currency
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema
+from pp_terminal.domain.schemas import AccountType, ExchangeRateSchema, TransactionType, TaxPaidSchema
 from tests.conftest import fifo_sell
 
 
@@ -357,6 +357,15 @@ def test_sale_order_with_a_net_loss_is_not_taxed() -> None:
     assert lots['totalTax'].tolist() == [0.0, 0.0]
 
 
+def test_gain_of_less_than_one_euro_is_taxed() -> None:
+    transactions = _transactions((datetime(2020, 1, 15), TransactionType.BUY, 100.0, 1.0, 0.0))
+
+    lot = fifo_sell(transactions, SellContext(datetime(2022, 6, 1), 100.8, 25.0), shares_to_sell=1.0).iloc[0]
+
+    assert lot['taxableGain'] == pytest.approx(0.8)
+    assert lot['totalTax'] == pytest.approx(0.2)
+
+
 def test_lots_are_taxed_on_their_gain_less_deemed_income_and_exemption() -> None:
     transactions = _transactions(
         (datetime(2020, 1, 15), TransactionType.BUY, 10000.0, 100.0, 0.0),
@@ -382,8 +391,8 @@ def _dollar_lots() -> pd.DataFrame:
 
 
 def _dollar_rates() -> pd.DataFrame:
-    """A euro bought 2 USD at the purchase and buys 1.25 USD at the sale."""
-    return pd.DataFrame([[datetime(2020, 1, 15), 'USD', 2.0], [datetime(2025, 1, 1), 'USD', 1.25]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+    """A euro bought 2 USD at the purchase and buys 1.25 USD at the sale, later 4 USD."""
+    return pd.DataFrame([[datetime(2020, 1, 15), 'USD', 2.0], [datetime(2025, 1, 1), 'USD', 1.25], [datetime(2025, 6, 2), 'USD', 4.0]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
 
 
 def test_lots_are_converted_with_the_exchange_rates_of_purchase_and_sale() -> None:
@@ -403,6 +412,12 @@ def test_lots_in_the_currency_or_without_an_exchange_rate_stay_as_they_are(curre
     lots = _dollar_lots()
 
     pd.testing.assert_frame_equal(lots_to_currency(lots, _dollar_rates(), currency, datetime(2025, 1, 1)), lots)
+
+
+def test_lots_with_an_exchange_rate_of_the_purchase_only_stay_as_they_are() -> None:
+    lots = _dollar_lots().assign(exchangeRate=0.55, accountCurrency='EUR')
+
+    pd.testing.assert_frame_equal(lots_to_currency(lots, ExchangeRateSchema.empty(), 'EUR', datetime(2025, 1, 1)), lots)
 
 
 def test_lots_keep_the_amount_paid_in_the_currency_of_the_account() -> None:

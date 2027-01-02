@@ -193,6 +193,17 @@ def test_purchases_of_the_same_time_are_sold_in_the_order_they_are_booked() -> N
     assert remaining_lots(portfolio)['purchasePrice'].tolist() == pytest.approx([100.0 + number for number in range(15, 40)])
 
 
+def test_transfers_of_the_same_time_move_the_lots_in_the_order_they_are_booked() -> None:
+    purchases: list[list[object]] = [[datetime(2020, 1, 1 + number), 'depot1', 'sec1', TransactionType.BUY.value, -(100.0 + number), 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None]
+                 for number in range(30)]  # an unstable sort only mixes up more than 16 rows
+    transfers: list[list[object]] = [[datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, f'target{number:02}']
+                 for number in range(30)]
+
+    lots = remaining_lots(build_portfolio([*purchases, *transfers]))
+
+    assert lots['accountId'].tolist() == [f'target{number:02}' for number in range(30)]
+
+
 def test_sell_in_source_account_after_transfer() -> None:
     """After the oldest lot moved away, sells in the source account consume its remaining lots."""
     portfolio = build_portfolio([
@@ -307,6 +318,16 @@ def test_transfer_out_without_cross_entry_link_keeps_lots_in_source(target: str 
     assert len(lots) == 1
     assert lots.iloc[0]['accountId'] == 'depot1'
     assert lots.iloc[0]['shares'] == pytest.approx(10.0)
+
+
+def test_sale_after_a_transfer_without_cross_entry_link_is_still_matched() -> None:
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 1, 10), 'depot1', 'sec1', TransactionType.SELL.value, 600.0, 4.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert remaining_lots(portfolio)['shares'].tolist() == pytest.approx([6.0])
 
 
 def test_transfer_out_of_no_shares_is_a_no_op() -> None:

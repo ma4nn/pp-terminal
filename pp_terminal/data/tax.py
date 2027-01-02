@@ -109,12 +109,13 @@ def load_prepaid_tax_data_from_csv(
         df = df[df['security_id'].notna()]
 
         if df.empty:
-            empty_df = pd.DataFrame(columns=['deemed_income']).set_index(['year', 'security_id'])
-            return TaxPaidSchema.validate(empty_df)
+            raise InputError('it has no row with the ISIN of a security in the Portfolio Performance file')
 
         df = df.set_index(['year', 'security_id'])
 
         return TaxPaidSchema.validate(df[['deemed_income']])
+    except InputError:
+        raise
     except FileNotFoundError as e:
         raise InputError(f"Prepaid tax data CSV file not found: {csv_path}") from e
     except Exception as e:
@@ -135,9 +136,7 @@ def load_prepaid_tax_data(
     all_data = []
     for csv_path in csv_paths:
         try:
-            df = load_prepaid_tax_data_from_csv(csv_path, portfolio)
-            if not df.empty:
-                all_data.append(df)
+            all_data.append(load_prepaid_tax_data_from_csv(csv_path, portfolio))
         except InputError as e:
             log.error("Skipping prepaid tax file %s: %s", csv_path, e)
 

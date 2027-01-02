@@ -74,6 +74,7 @@ testpaths = ["tests"]
 [tool.mutmut]
 source_paths = ["pp_terminal/"]
 do_not_mutate = ["pp_terminal/tui/*"]  # only reached by the slow tui tests
+do_not_mutate_patterns = ['log\.debug\(']
 pytest_add_cli_args_test_selection = ["tests/", "--ignore=tests/tui"]
 pytest_add_cli_args_stats_run = ["-n", "auto"]
 pytest_add_cli_args_clean_run = ["-n", "auto"]

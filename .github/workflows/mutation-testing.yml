@@ -30,8 +30,8 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: mutants
-        key: mutants-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: mutants-
+        key: mutants-v2-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: mutants-v2-  # count up if the mutant filters in pyproject.toml change, mutmut would mix up the kept results
 
     # the results of unchanged functions are kept, a run that hits the time limit is continued by the next one
     - name: Run Mutation Tests
@@ -42,7 +42,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: mutants
-        key: mutants-${{ github.run_id }}-${{ github.run_attempt }}
+        key: mutants-v2-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Summarize Mutation Results
       if: always()

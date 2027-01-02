@@ -183,14 +183,17 @@ def test_load_csv_empty_portfolio_raises_input_error(tmp_path: Path) -> None:
         load_prepaid_tax_data_from_csv(csv_path, Portfolio())
 
 def test_load_csv_without_matching_isin_raises_input_error(portfolio_with_purchases: Portfolio, tmp_path: Path) -> None:
-    """A CSV with only unknown ISINs currently raises InputError: the intended
-    empty-DataFrame branch in load_prepaid_tax_data_from_csv is unreachable
-    because set_index fails on a frame without year/security_id columns."""
     csv_path = tmp_path / 'tax.csv'
     csv_path.write_text('isin;year;deemed_income\nUNKNOWN000;2020;0.5\n')
 
-    with pytest.raises(InputError):
+    with pytest.raises(InputError, match='^it has no row with the ISIN of a security'):
         load_prepaid_tax_data_from_csv(csv_path, portfolio_with_purchases)
+
+def test_load_csv_ignores_comments(portfolio_with_purchases: Portfolio, tmp_path: Path) -> None:
+    csv_path = tmp_path / 'tax.csv'
+    csv_path.write_text('# from the tax report\nisin;year;deemed_income\nISIN123;2020;0.5 # estimated\n')
+
+    assert load_prepaid_tax_data_from_csv(csv_path, portfolio_with_purchases)['deemed_income'].to_dict() == {(2020, 'sec-1'): 0.5}
 
 def test_load_multiple_files_later_file_overrides_earlier(portfolio_with_purchases: Portfolio, tmp_path: Path) -> None:
     """Test that duplicate (year, security_id) entries from a later file win."""

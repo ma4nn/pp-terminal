@@ -383,6 +383,14 @@ def test_cli_paid_tax_validation_mismatch_with_warning_severity(request: TopRequ
 _FUND_TAX = {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Aktienfonds': 0.0}}
 
 
+def _fund_taxonomy(security_id: str) -> dict[str, pd.DataFrame]:
+    return {
+        'taxonomy_categories': pd.DataFrame([['Fondsart', 'Aktienfonds', None]], columns=['taxonomyName', 'name', 'parent'], index=['equity']),
+        'taxonomy_assignments': pd.DataFrame([['Fondsart', security_id, 'security', 'Aktienfonds', 'equity']],
+                                             columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId']),
+    }
+
+
 def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int | None = None) -> tuple[Portfolio, int]:
     """Create a portfolio holding fund shares with a price gain in the relevant VAP year."""
     now = datetime.now()
@@ -414,12 +422,7 @@ def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int |
         [datetime(vap_year, 12, 30), 'sec-1', 120.0],
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
 
-    categories = pd.DataFrame([['Fondsart', 'Aktienfonds', None]], columns=['taxonomyName', 'name', 'parent'], index=['equity'])
-    assignments = pd.DataFrame([['Fondsart', 'sec-1', 'security', 'Aktienfonds', 'equity']],
-                               columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId'])
-
-    return Portfolio(accounts=accounts, transactions=transactions, securities=securities, prices=prices,
-                     taxonomy_categories=categories, taxonomy_assignments=assignments), vap_year
+    return Portfolio(accounts=accounts, transactions=transactions, securities=securities, prices=prices, **_fund_taxonomy('sec-1')), vap_year
 
 
 def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
@@ -492,7 +495,7 @@ def test_paid_tax_validation_compares_in_the_base_currency(tmp_path: Path) -> No
     """The bank taxes the deemed income in EUR at the rate of the first working day of the following year."""
     portfolio = _dollar_fund_portfolio()
     portfolio.exchange_rates = pd.DataFrame([
-        [datetime(2023, 6, 1), 'USD', 2.0], [datetime(2024, 1, 2), 'USD', 1.25],
+        [datetime(2023, 6, 1), 'USD', 2.0], [datetime(2024, 1, 2), 'USD', 1.25], [datetime(2024, 1, 3), 'USD', 4.0],
     ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
 
     context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), _paid_tax_config(tmp_path))
@@ -500,10 +503,30 @@ def test_paid_tax_validation_compares_in_the_base_currency(tmp_path: Path) -> No
     assert context['deemed_income_by_year'][2023]['fund'] == pytest.approx(1.785 / 1.25)
 
 
-def _paid_tax_message(portfolio: Portfolio, tmp_path: Path) -> str | None:
-    context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), _paid_tax_config(tmp_path))
+def _paid_tax_message(portfolio: Portfolio, config: Config) -> str | None:
+    context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), config)
     return PaidTaxValidationRule('paid-tax-validation', None, tolerance=0.001).validate(portfolio.securities.loc['fund'], 'fund', context)
 
 
 def test_paid_tax_mismatch_names_the_missing_exchange_rate(tmp_path: Path) -> None:
-    assert _paid_tax_message(_dollar_fund_portfolio(), tmp_path) == 'unexpected/missing paid tax values: 2023 (calc: 1.78, csv: 1.43, +25.0%, no exchange rate)'
+    assert _paid_tax_message(_dollar_fund_portfolio(), _paid_tax_config(tmp_path)) == 'unexpected/missing paid tax values: 2023 (calc: 1.78, csv: 1.43, +25.0%, no exchange rate)'
+
+
+def test_paid_tax_is_validated_for_the_shares_held_at_the_end_of_the_year(tmp_path: Path) -> None:
+    portfolio = _dollar_fund_portfolio()
+    sale = portfolio.securities_account_transactions.rename(index={datetime(2022, 6, 1): datetime(2024, 3, 1)}).assign(type=TransactionType.SELL.value, amount=1100.0)
+    sold = Portfolio(portfolio.securities_accounts, pd.concat([portfolio.securities_account_transactions, sale]), portfolio.securities, portfolio.prices)
+    sold.base_currency = 'EUR'
+
+    assert '2023 (calc: 1.78, csv: 1.43' in str(_paid_tax_message(sold, _paid_tax_config(tmp_path)))
+
+
+@pytest.mark.parametrize('fund_id, is_validated', [('fund', True), ('another-fund', False)])
+def test_paid_tax_is_validated_for_funds_only(fund_id: str, is_validated: bool, tmp_path: Path) -> None:
+    portfolio = _dollar_fund_portfolio()
+    classified = Portfolio(portfolio.securities_accounts, portfolio.securities_account_transactions, portfolio.securities, portfolio.prices, **_fund_taxonomy(fund_id))
+    classified.base_currency = 'EUR'
+    config = _paid_tax_config(tmp_path)
+    config.tax.fund_taxonomy, config.tax.exemption_rates = 'Fondsart', {'Aktienfonds': 30.0}
+
+    assert (_paid_tax_message(classified, config) is not None) == is_validated

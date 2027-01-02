@@ -138,7 +138,7 @@ class TestFixedSharesStrategy:
         enriched = _enrich(portfolio, sell_price=160.0)
 
         with pytest.raises(InputError, match="Insufficient shares"):
-            FixedSharesStrategy(100.0).select_lots(enriched)
+            FixedSharesStrategy(50.5).select_lots(enriched)
 
 
 # --- MinTaxStrategy ---
@@ -251,7 +251,7 @@ class TestMinTaxStrategy:
         enriched = _enrich(portfolio, sell_price=150.0)
 
         with pytest.raises(InputError, match="exceeds maximum achievable"):
-            MinTaxStrategy(999999.0).select_lots(enriched)
+            MinTaxStrategy(enriched['netProceeds'].sum() + 0.5).select_lots(enriched)
 
     def test_draws_lots_without_proceeds_last(self) -> None:
         """Lots without proceeds are drawn last, so they are not sold while other lots can reach the target."""
@@ -370,7 +370,7 @@ class TestTargetGrossStrategy:
         enriched = _enrich(portfolio, sell_price=150.0)
 
         with pytest.raises(InputError, match="exceeds maximum achievable"):
-            TargetGrossStrategy(999999.0).select_lots(enriched)
+            TargetGrossStrategy(15000.5).select_lots(enriched)
 
     def test_empty_lots_raises(self) -> None:
         with pytest.raises(InputError, match="No lots available"):
@@ -472,7 +472,7 @@ class TestAllocationPreservingStrategy:
         enriched = _enrich(portfolio, sell_price=150.0)
 
         with pytest.raises(InputError, match="exceeds maximum achievable"):
-            AllocationPreservingStrategy(999999.0).select_lots(enriched)
+            AllocationPreservingStrategy(enriched['netProceeds'].sum() + 0.5).select_lots(enriched)
 
     def test_empty_lots_raises(self) -> None:
         with pytest.raises(InputError, match="No lots available"):
@@ -763,6 +763,20 @@ class TestAllocationPreservingStrategyPerOrderFloor:
 
         # 800 + 700 + 100: the sliver of 100 takes 300 from the largest order and 100 from the next
         assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 5.0, ('sec-2', 2020): 6.0, ('sec-3', 2020): 5.0})
+
+    def test_holding_worth_exactly_the_minimum_is_sold(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 300.0, 3.0, 'sec-1')], 300.0, 300.0)
+
+        assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 3.0})
+
+    def test_holding_worth_slightly_less_than_the_minimum_is_not_sold(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 299.5, 2.995, 'sec-1'), _buy(datetime(2020, 1, 1), 800.0, 10.0, 'sec-2')], 400.0, 300.0)
+
+        assert _sold_shares(result) == pytest.approx({('sec-2', 2020): 4.0})  # although sec-1 is tax-free
+
+    def test_class_of_holdings_worth_slightly_less_than_the_minimum_cannot_be_sold(self) -> None:
+        with pytest.raises(InputError, match='requires selling amounts below'):
+            self._select_of_one_class([_buy(datetime(2020, 1, 1), 299.5, 2.995, 'sec-1'), _buy(datetime(2020, 1, 1), 299.5, 2.995, 'sec-2')], 500.0, 300.0)
 
 
 class TestAllocationPreservingStrategyUnsellableClass:

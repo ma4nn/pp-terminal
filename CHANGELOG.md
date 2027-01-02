@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `vap-liquidity` compared the tax of funds in other currencies with the account balance without converting it
+- a prepaid tax file without any ISIN of the portfolio is reported as such instead of with an internal error
 - TUI: the tab key got stuck in the invisible panel mode
 - TUI: the notes take only the rows they need and start collapsed in low terminals, the menu is no longer cut off at 80 columns
 

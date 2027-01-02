@@ -1274,7 +1274,7 @@ requires-dist = [
     { name = "rich", specifier = ">=14.3.4,<16.0.0" },
     { name = "textual", specifier = ">=8.2.8,<9.0.0" },
     { name = "textual-plotext", specifier = ">=1.0.1,<2.0.0" },
-    { name = "typer", specifier = ">=0.29.5,<0.31.0" },
+    { name = "typer", specifier = ">=0.29.5,<0.32.0" },
     { name = "typer-config", specifier = ">=1.4.0,<2.0.0" },
 ]
 
@@ -1938,7 +1938,7 @@ wheels = [
 
 [[package]]
 name = "typer"
-version = "0.30.2"
+version = "0.31.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -1947,9 +1947,9 @@ dependencies = [
     { name = "rich" },
     { name = "shellingham" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/d9/445c09ce1401da9a56ce7724e17ea4a4ab5f968cc9954947ed0d6f595682/typer-0.30.2.tar.gz", hash = "sha256:fdd6062826eb0e78164cb7f6581feebdeb83b04ed4aa56feb6410005a21813fe", size = 213296, upload-time = "2026-12-28T14:32:02.071Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/2c/11da05a5406c622bf10b220824d1ed1ab7bb71c354d7db32ecdd30629d61/typer-0.31.1.tar.gz", hash = "sha256:522f4f38e1ce9cc6a64a0b101e8cba74f24b474c31d9c499fcd5949ace805685", size = 215922, upload-time = "2026-12-29T23:34:52.936Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/be/4e/589bea7b77ddacb28b139993aa87148f4c75bf043786411113ef51f2f085/typer-0.30.2-py3-none-any.whl", hash = "sha256:9eea53e03882723811e797ce1de4b0696ae2a6bb01987de4f92c482eae3e1069", size = 124553, upload-time = "2026-12-28T14:32:00.708Z" },
+    { url = "https://files.pythonhosted.org/packages/49/04/effbb330d1ff4ee6a35ce8ef2ea09465ac7cc0f19c2fd055d661162b6d7b/typer-0.31.1-py3-none-any.whl", hash = "sha256:b5a177de8d2ecbb324e8793eaca60cfb7e732b50c07ccdaa6951874c3a954208", size = 124785, upload-time = "2026-12-29T23:34:51.638Z" },
 ]
 
 [[package]]

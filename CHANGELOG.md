@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.15.0] - 2027-01-02
 
 ### Added
 
@@ -16,15 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Files load several times faster and commands start about a third faster; `--cache`/`--no-cache` are removed, leftover
-  `.*.pp-terminal.db` files next to the XML can be deleted
-- `simulate vap` does not apply the Sparerpauschbetrag anymore; `--allowance` is removed
-- `simulate pmt-outlook` shows the course over the years for a single return; `--per-year` is removed
+- Files load several times faster and commands start about a third faster
+- `simulate pmt-outlook` shows the course over the years for a single return
 - The paid tax CSV files are expected in the base currency
 - `view securities` shows a total only if all listed securities have the same currency
 - `simulate pmt` and `simulate pmt-outlook` show their rates with a percent sign
 - Plugins declare columns that are not money in the `units` of their `TableOptions` (instead of `non_summable_columns`), a
   `value_formatter` gets the unit as fourth argument
+
+### Removed
+
+- `--allowance` of `simulate vap`, which does not apply the Sparerpauschbetrag anymore
+- `--per-year` of `simulate pmt-outlook`, as a single return shows the course over the years anyway
+- `--cache`/`--no-cache`; leftover `.*.pp-terminal.db` files next to the XML can be deleted
 
 ### Fixed
 

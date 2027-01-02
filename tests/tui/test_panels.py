@@ -302,10 +302,39 @@ def test_tab_key_cycles_through_the_app_without_the_panel_mode(tui: PortfolioTer
     assert focused[0] is focused[-1]  # back at the start instead of stuck on the way
 
 
-def test_panel_mode_does_not_return_to_a_parameter_of_a_panel_left_meanwhile(tui: PortfolioTerminalApp) -> None:
-    async def drive() -> bool:
+@pytest.mark.parametrize('keys', [
+    ('f6', 'ctrl+w', 'tab', 'escape'),
+    ('f6', 'f3', 'f3', 'ctrl+w', 'tab', 'escape'),  # the parameter focused before is hidden then
+    ('f3', 'f3', 'ctrl+w', 'v', 'escape'),
+])
+def test_command_line_is_typed_into_after_the_panel_mode(tui: PortfolioTerminalApp, keys: tuple[str, ...]) -> None:
+    async def drive() -> str:
         async with tui.run_test(size=(200, 44)) as pilot:
-            await _press(tui, pilot, 'f6', 'f3', 'f3', 'ctrl+w', 'tab', 'escape')
-            return tui.focused in tui.screen.focus_chain
+            await _press(tui, pilot, *keys, 'x')
+            return str(getattr(tui.query_one('#command'), 'value'))
 
-    assert asyncio.run(drive())
+    assert asyncio.run(drive()) == 'x'
+
+
+def test_panels_are_not_arranged_below_a_dialog(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[str, list[str]]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _press(tui, pilot, 'f4', 'ctrl+w')
+            return type(tui.screen).__name__, _titles(tui)
+
+    assert asyncio.run(drive()) == ('FieldsDialog', ['1 │ ACCOUNTS'])
+
+
+def test_click_into_the_command_palette_keeps_the_active_panel(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> tuple[int, str]:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _press(tui, pilot, 'f6', 'ctrl+p')
+            await pilot.pause(0.5)  # until its commands are listed
+            await pilot.click('CommandList', offset=(5, 1))
+            await _settle(tui, pilot)
+            return [panel.has_class('-active') for panel in tui.query('_Panel')].index(True) + 1, type(tui.screen).__name__
+
+    active, screen = asyncio.run(drive())
+
+    assert screen != 'CommandPalette'  # an entry was chosen
+    assert active == 2

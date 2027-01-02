@@ -381,7 +381,8 @@ def test_total_and_footer_lines_flash_by_their_own_change() -> None:
     assert flashed == {format_money(150.0): colors['error'], format_money(250.0): colors['error'], format_money(80.0): colors['success']}  # B, the total, the footer line
 
 
-def test_parameters_show_the_choices_of_the_saved_file(tui: PortfolioTerminalApp, portfolio_file: Path) -> None:
+@pytest.mark.parametrize('keys', [(), ('ctrl+w',)])  # also while the panels are arranged
+def test_parameters_show_the_choices_of_the_saved_file(tui: PortfolioTerminalApp, portfolio_file: Path, keys: tuple[str, ...]) -> None:
     accounts = PpPortfolioBuilder().construct(portfolio_file).deposit_accounts
     account_id = str(accounts.index[accounts['name'] == 'Tagesgeld'][0])
 
@@ -392,6 +393,7 @@ def test_parameters_show_the_choices_of_the_saved_file(tui: PortfolioTerminalApp
         await _enter(tui, pilot, f'view cash-flows --account {account_id}')
         shown = parameters()
         _table(tui).focus()
+        await pilot.press(*keys)
         _save_renamed(portfolio_file)
         await _until(tui, pilot, lambda: 'Festgeld' in parameters())
         return shown

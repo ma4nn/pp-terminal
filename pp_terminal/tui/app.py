@@ -41,9 +41,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
-from textual.events import Mount
+from textual.events import Click, Mount
 from textual.geometry import Region
-from textual.message import Message
 from textual.suggester import Suggester
 from textual.theme import Theme
 from textual.widget import Widget
@@ -255,11 +254,6 @@ _RELOAD = _Reload()
 
 
 class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
-    class Chosen(Message):
-        def __init__(self, panel: '_Panel') -> None:
-            super().__init__()
-            self.panel = panel
-
     def __init__(self, line: str, parameters: Parameters) -> None:
         super().__init__()
         self.parameters = parameters
@@ -276,9 +270,6 @@ class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
     def compose(self) -> ComposeResult:
         yield self.parameters
         yield self.output
-
-    def on_click(self) -> None:
-        self.post_message(self.Chosen(self))
 
 
 class _Results(Widget):
@@ -375,7 +366,6 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._is_reload_due = False
         self._last_lines: dict[str, str] = _saved_portfolio_state(self._portfolio_key).get('lines', {})
         self._choices = Choices.of(ctx.obj.portfolio)
-        self._panel_mode = PanelMode(fallback='#command')
 
         for theme in [name for name in self.available_themes if name.startswith('ansi-')]:  # their colors cannot be blended, e.g. to tint a cell
             self.unregister_theme(theme)
@@ -406,7 +396,6 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             yield _Menu(self._commands)
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
         yield _Results(self._saved_panels())
-        yield self._panel_mode
         with Collapsible(id='notes', collapsed=self.size.height < _NOTES_MIN_HEIGHT), TabbedContent():
             with TabPane('MESSAGES', id='messages'):
                 yield VerticalScroll(Static())
@@ -449,7 +438,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
 
     @property
     def _is_editing_parameters(self) -> bool:  # not shown again meanwhile, also not while choosing the fields in a dialog
-        return self._active.parameters.has_focus_within or len(self.screen_stack) > 1
+        return self._active.parameters.has_focus_within or len(self.screen_stack) > 1 and not isinstance(self.screen, PanelMode)
 
     def on_mount(self) -> None:
         self._panels[0].add_class('-active')
@@ -471,7 +460,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         results, panels = self._results, self._panels
         results.set_class(len(panels) > 1, '-split')
         for number, panel in enumerate(panels, 1):
-            mode = ' │ ARRANGE' if panel.has_class('-active') and self._panel_mode.is_on else ''
+            mode = ' │ ARRANGE' if panel.has_class('-active') and results.has_class('-arranging') else ''
             panel.border_title = Content(f'{number} │ {(panel.heading or panel.line).upper()}{mode}')
         results.place()
 
@@ -485,9 +474,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._show_parameters()
         self._show_messages()
 
-    @on(_Panel.Chosen)
-    def choose_panel(self, event: _Panel.Chosen) -> None:
-        self._activate(event.panel)  # also the one to arrange in the panel mode
+    def on_click(self, event: Click) -> None:
+        # the panel mode lies above the panels
+        clicked = self.default_screen.get_widget_at(*event.screen_offset)[0] if isinstance(event.widget, PanelMode) else event.widget
+        panel = next((node for node in clicked.ancestors_with_self if isinstance(node, _Panel)), None) if clicked is not None else None
+        if panel is not None:
+            self._activate(panel)
 
     def action_activate(self, number: int) -> None:
         panels = self._panels
@@ -496,7 +488,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             return
 
         self._activate(panels[number - 1])
-        if not self._panel_mode.is_on:  # which keeps the keys
+        if not isinstance(self.screen, PanelMode):  # which returns to the widget focused before
             tables = self._active.query(ResultTable)
             (tables.first() if tables else self._active.output).focus()
 
@@ -505,17 +497,22 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self.action_activate((panels.index(self._active) + 1) % len(panels) + 1)
 
     def action_panel_mode(self) -> None:
-        mode = self._panel_mode
-        if mode.is_on:
-            mode.leave()
-        else:
-            mode.enter()
+        if isinstance(self.screen, PanelMode):
+            self.screen.dismiss()
+        elif len(self.screen_stack) == 1:  # e.g. not above a dialog
+            focused = self.focused
 
-    @on(PanelMode.Changed)
-    def show_panel_mode(self, event: PanelMode.Changed) -> None:
-        self._results.set_class(event.is_on, '-arranging')
+            def leave(_: None) -> None:
+                self._show_panel_mode(False)
+                if focused not in self.default_screen.focus_chain:  # e.g. a parameter of a panel no longer active
+                    self.action_go()
+
+            self.push_screen(PanelMode(), leave)
+            self._show_panel_mode(True)
+
+    def _show_panel_mode(self, is_on: bool) -> None:
+        self._results.set_class(is_on, '-arranging')
         self._layout()
-        self.refresh_bindings()
 
     async def action_split(self, is_below: bool = False) -> None:
         region = self._active.region
@@ -567,8 +564,6 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         self._save()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action != 'panel_mode' and self._panel_mode.is_on and not self._panel_mode.is_arranging:
-            return False  # hidden in the footer as well
         if action == 'parameters':
             return not self._active.parameters.is_empty or None  # None dims the key
         if action == 'fields':

@@ -26,9 +26,10 @@ from pandera.typing import DataFrame
 
 from pp_terminal.domain.filters import filter_by_type, filter_later_than, drop_empty_values
 from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
+from pp_terminal.domain.exchange_rates import conversion_factors
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TransactionType, Percent, VapResultSchema
+from pp_terminal.domain.schemas import Money, TransactionType, Percent, VapResultSchema
 
 log = logging.getLogger(__name__)
 
@@ -206,12 +207,22 @@ def calculate_vap_by_security(portfolio: Portfolio, year: int, tax_rate_percent:
     return _calculate_vap_of_year(portfolio, year, tax_rate_percent, exempt_rates).groupby('securityId').sum()
 
 
-def calculate_vap_by_account(portfolio: Portfolio, year: int, tax_rate_percent: Percent, exempt_rates: pd.Series) -> pd.Series:
-    """Vorabpauschale per deposit account that is charged for it, i.e. the reference account of the securities accounts."""
-    vap = _calculate_vap_of_year(portfolio, year, tax_rate_percent, exempt_rates)
+def calculate_vap_of_account(portfolio: Portfolio, account_id: str, year: int, tax_rate_percent: Percent, exempt_rates: pd.Series) -> Money:
+    """Vorabpauschale charged to a deposit account as the reference account of securities accounts, in its currency."""
     reference_accounts = portfolio.securities_accounts.reindex(columns=['referenceAccount'])['referenceAccount']
+    vap = _calculate_vap_of_year(portfolio, year, tax_rate_percent, exempt_rates)
+    vap = vap[vap.index.get_level_values('accountId').map(reference_accounts) == account_id].groupby('securityId').sum()
+    currency = portfolio.deposit_accounts.at[account_id, 'currency']
+    securities = portfolio.securities.reindex(vap.index)
+    if (securities['currency'] == currency).all():  # the exchange rates are loaded only if needed
+        return float(vap.sum())
 
-    return vap.groupby(vap.index.get_level_values('accountId').map(reference_accounts)).sum()
+    # the bank charges it once it accrues, on the first working day of the following year
+    factors = conversion_factors(portfolio.exchange_rates, currency, securities['currency'], vap_period_snapshots(portfolio, year + 1)[0].date)
+    if factors.isna().any():
+        log.warning('No exchange rate to %s for %s, the Vorabpauschale is added up without conversion and may be too low', currency, ', '.join(securities.loc[factors.isna(), 'name']))
+
+    return float(vap.mul(factors.fillna(1.0)).sum())
 
 
 def add_exempt_rates(vap_result: DataFrame[VapResultSchema], exempt_rates: pd.Series) -> DataFrame[VapResultSchema]:

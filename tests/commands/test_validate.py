@@ -391,8 +391,9 @@ def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int |
     accounts = pd.DataFrame([
         ['Depot', AccountType.SECURITIES.value, 'giro-1', False, 'EUR'],
         ['Girokonto', AccountType.DEPOSIT.value, None, False, 'EUR'],
+        ['Tagesgeld', AccountType.DEPOSIT.value, None, False, 'EUR'],
     ], columns=['name', 'type', 'referenceAccount', 'isRetired', 'currency'],
-       index=['depot-1', 'giro-1'])
+       index=['depot-1', 'giro-1', 'savings-1'])
     accounts.index.name = 'accountId'
 
     securities = pd.DataFrame([
@@ -404,6 +405,7 @@ def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int |
     transactions = pd.DataFrame([
         [datetime(vap_year - 1, 6, 15), 'depot-1', 'sec-1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
         [datetime(vap_year - 1, 1, 10), 'giro-1', None, TransactionType.DEPOSIT.value, deposit_amount, 0.0, AccountType.DEPOSIT.value, 'EUR', 0.0, 0.0],
+        [datetime(vap_year - 1, 1, 10), 'savings-1', None, TransactionType.DEPOSIT.value, 0.5, 0.0, AccountType.DEPOSIT.value, 'EUR', 0.0, 0.0],
     ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
     transactions = transactions.set_index(['date', 'accountId', 'securityId'])
 
@@ -437,13 +439,21 @@ def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
     assert f'for {vap_year}' in caplog.text
 
 
-def test_vap_liquidity_checks_the_vap_charged_around_the_reporting_date() -> None:
+@pytest.mark.parametrize('reporting_date', [datetime(2023, 12, 31), datetime(2024, 1, 10)])
+def test_vap_liquidity_checks_the_vap_charged_around_the_reporting_date(reporting_date: datetime) -> None:
+    """The 10 shares have a deemed income of 10 * 100 * 0.7 * 2.55% = 17.85 in 2023, of which 70% are taxed with 25%."""
     portfolio, _ = _provide_portfolio_with_vap_liability(deposit_amount=1.0, vap_year=2023)
-    config = load_config({'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [{'type': 'vap-liquidity', 'valid-months': [12, 1]}]}}}})
+    config = load_config({
+        'tax': {'rate': 25.0, 'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Aktienfonds': 30.0}},
+        'commands': {'validate': {'accounts': {'rules': [{'type': 'vap-liquidity', 'valid-months': [12, 1]}]}}}
+    })
 
-    results = validate_accounts(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 1, 10)), config)
+    results = validate_accounts(portfolio, PortfolioSnapshot(portfolio, reporting_date), config)
 
-    assert any('for 2023' in message for message in results['giro-1'].violation_messages)
+    assert {account_id: result.violation_messages for account_id, result in results.items()} == {
+        'giro-1': ['insufficient balance (1.00 EUR) to cover estimated VAP liability (3.12 EUR) for 2023'],
+        'savings-1': [],
+    }
 
 
 def test_vap_liquidity_sufficient_balance() -> None:

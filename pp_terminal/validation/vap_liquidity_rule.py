@@ -25,7 +25,7 @@ import pandas as pd
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.data.tax import fund_exempt_rates
-from pp_terminal.domain.vap import calculate_vap_by_account
+from pp_terminal.domain.vap import calculate_vap_of_account
 from pp_terminal.utils.config import Config, empty_config
 from pp_terminal.validation.base import ValidationRule
 
@@ -49,14 +49,13 @@ class VapLiquidityRule(ValidationRule):
             log.debug('VAP liquidity check skipped: no portfolio in context')
             return None
 
-        vap_totals = calculate_vap_by_account(
+        vap_liability = calculate_vap_of_account(
             portfolio,
+            entity_id,
             vap_year,
             config.tax.rate,
             fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
         )
-
-        vap_liability = vap_totals.get(entity_id, 0.0)
         if math.isclose(vap_liability, 0.0):
             log.debug('VAP liquidity check skipped for account %s: no VAP liability', entity_id)
             return None

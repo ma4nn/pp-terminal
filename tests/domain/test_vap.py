@@ -28,7 +28,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
-from pp_terminal.domain.vap import calculate_vap, calculate_vap_by_account, calculate_vap_by_security, get_base_rate_for_year, vap_period_snapshots
+from pp_terminal.domain.vap import calculate_vap, calculate_vap_by_security, calculate_vap_of_account, get_base_rate_for_year, vap_period_snapshots
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from tests.conftest import TAX_RATE
 
@@ -490,19 +490,52 @@ def test_vap_by_security_sums_up_the_securities_accounts(sample_securities: pd.D
 
 
 @pytest.mark.parametrize('reference_accounts, expected', [
-    ({'A': 'K', 'B': 'K'}, {'K': 152.73 + 50.91}),
+    ({'A': 'K', 'B': 'K'}, {'K': 152.73 + 50.91, 'L': 0.0}),
     ({'A': 'K', 'B': 'L'}, {'K': 152.73, 'L': 50.91}),
-    ({'A': 'K'}, {'K': 152.73}),
-    (None, {}),
+    ({'A': 'K'}, {'K': 152.73, 'L': 0.0}),
+    (None, {'K': 0.0, 'L': 0.0}),
 ])
-def test_vap_by_account_is_charged_to_the_reference_account(sample_securities: pd.DataFrame, reference_accounts: dict[str, str] | None, expected: dict[str, float]) -> None:
+def test_vap_of_account_is_charged_to_the_reference_account(sample_securities: pd.DataFrame, reference_accounts: dict[str, str] | None, expected: dict[str, float]) -> None:
     portfolio = _distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)], reference_accounts=reference_accounts)
 
-    assert calculate_vap_by_account(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).to_dict() == pytest.approx(expected, abs=0.01)
+    assert {account: calculate_vap_of_account(portfolio, account, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) for account in ('K', 'L')} == pytest.approx(expected, abs=0.01)
 
 
-def test_vap_by_security_and_by_account_are_empty_without_holdings(sample_securities: pd.DataFrame) -> None:
+def _foreign_fund_portfolio(sample_securities: pd.DataFrame, fund_currency: str, account_currency: str) -> Portfolio:
+    portfolio = _distribution_portfolio(sample_securities.assign(currency=fund_currency), 62.5, {'A': 1500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 1500.0)], reference_accounts={'A': 'K'})
+    accounts = pd.concat([portfolio.securities_accounts, portfolio.deposit_accounts.assign(currency=account_currency)])
+    transactions = pd.concat([portfolio.securities_account_transactions, portfolio.deposit_account_transactions])
+    return Portfolio(accounts, transactions, portfolio.securities, portfolio.prices)
+
+
+@pytest.mark.parametrize('fund_currency, account_currency, factor', [('GBP', 'EUR', 1 / 0.8), ('EUR', 'GBP', 0.8), ('GBP', 'GBP', 1.0)])
+def test_vap_of_account_is_converted_with_the_rate_when_it_is_charged(sample_securities: pd.DataFrame, fund_currency: str, account_currency: str, factor: float) -> None:
+    portfolio = _foreign_fund_portfolio(sample_securities, fund_currency, account_currency)
+    vap = calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).sum()
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2024, 12, 31), 'GBP', 1.0], [datetime(2025, 1, 2), 'GBP', 0.8],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+
+    assert vap > 0
+    assert calculate_vap_of_account(portfolio, 'K', 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) == pytest.approx(vap * factor)
+
+
+def test_vap_of_account_warns_without_an_exchange_rate(sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _foreign_fund_portfolio(sample_securities, 'GBP', 'EUR')
+
+    assert calculate_vap_of_account(portfolio, 'K', 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) > 0
+    assert 'No exchange rate to EUR for Some Share' in caplog.text
+
+
+def test_exchange_rates_are_not_loaded_for_a_vap_in_the_currency_of_the_account(sample_securities: pd.DataFrame) -> None:
+    portfolio = _foreign_fund_portfolio(sample_securities, 'EUR', 'EUR')
+    portfolio.defer_exchange_rates(lambda: pytest.fail('exchange rates loaded'))
+
+    assert calculate_vap_of_account(portfolio, 'K', 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) > 0
+
+
+def test_there_is_no_vap_without_holdings(sample_securities: pd.DataFrame) -> None:
     portfolio = _distribution_portfolio(sample_securities, 62.5, {}, [], reference_accounts={'A': 'K'})
 
     assert calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).empty
-    assert calculate_vap_by_account(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).empty
+    assert calculate_vap_of_account(portfolio, 'K', 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)) == 0.0

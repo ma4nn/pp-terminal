@@ -17,14 +17,22 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from typing import cast
+
 import numpy as np
+import pandas as pd
 import pytest
+from pandera.typing import DataFrame
 
 from pp_terminal.domain.amortization import (
     MarketAssumption, TaxAssumption, amortization_factor, shortfall_rate, simulate_amortization, summarize_paths_per_year,
+    worst_net_change,
 )
+from pp_terminal.domain.schemas import TaxLotSellSchema
 
-_NO_TAX = TaxAssumption(rate=0.0, allowance=0.0, taxable_gain=0.0)
+from tests.helpers import held_lots
+
+_NO_TAX = TaxAssumption(rate=0.0, allowance=0.0, lots=held_lots())
 
 
 def test_without_volatility_the_plan_pays_a_constant_amount_and_depletes_the_capital() -> None:
@@ -69,7 +77,7 @@ def test_leap_day_in_the_horizon_adds_no_extra_withdrawal() -> None:
 
 
 def test_tax_applies_to_the_gain_share_above_the_allowance() -> None:
-    tax = TaxAssumption(rate=25.0, allowance=500.0, taxable_gain=40000.0)
+    tax = TaxAssumption(rate=25.0, allowance=500.0, lots=held_lots((100000.0, 40000.0)))
     simulation = simulate_amortization(100000.0, 10, 0.0, MarketAssumption(0.0, 0.0), tax, paths=1)
 
     # 10000 gross per year with a constant 40% gain share: (4000 - 500) * 25% tax
@@ -77,7 +85,7 @@ def test_tax_applies_to_the_gain_share_above_the_allowance() -> None:
 
 
 def test_partial_exemption_applies_to_future_gains_as_well() -> None:
-    tax = TaxAssumption(rate=25.0, allowance=0.0, taxable_gain=28000.0, exemption_rate=30.0)
+    tax = TaxAssumption(rate=25.0, allowance=0.0, lots=held_lots((100000.0, 40000.0), exempt_rate=30.0))
     simulation = simulate_amortization(100000.0, 2, 0.0, MarketAssumption(10.0, 0.0), tax, paths=1)
 
     # year 1: 50000 gross with a 40% gain share; year 2: 55000 gross of which 20000 + 5000 is gain; 70% of it is taxable
@@ -85,14 +93,70 @@ def test_partial_exemption_applies_to_future_gains_as_well() -> None:
 
 
 def test_full_exemption_leaves_the_withdrawals_untaxed() -> None:
-    tax = TaxAssumption(rate=25.0, allowance=0.0, taxable_gain=0.0, exemption_rate=100.0)
+    tax = TaxAssumption(rate=25.0, allowance=0.0, lots=held_lots((100000.0, 0.0), exempt_rate=100.0))
     simulation = simulate_amortization(100000.0, 2, 0.0, MarketAssumption(10.0, 0.0), tax, paths=1)
 
     assert simulation.net[:, 0] == pytest.approx([50000.0, 55000.0])
 
 
+def _net_without_growth(lots: DataFrame[TaxLotSellSchema], withdrawals: int, start_capital: float = 100000.0) -> list[float]:
+    tax = TaxAssumption(rate=25.0, allowance=0.0, lots=lots)
+    return list(simulate_amortization(start_capital, withdrawals, 0.0, MarketAssumption(0.0, 0.0), tax, paths=1).net[:, 0])
+
+
+def test_withdrawals_sell_the_oldest_lots_first() -> None:
+    lots = held_lots((50000.0, 40000.0), (50000.0, 0.0))
+
+    assert _net_without_growth(lots, 2) == pytest.approx([50000.0 - 40000.0 * 0.25, 50000.0])
+
+
+def test_lots_are_sold_by_their_date_whatever_their_order() -> None:
+    lots = held_lots((50000.0, 40000.0), (50000.0, 0.0))
+
+    assert _net_without_growth(cast(DataFrame[TaxLotSellSchema], lots.iloc[::-1]), 2) == pytest.approx([50000.0 - 40000.0 * 0.25, 50000.0])
+
+
+def test_deemed_income_already_taxed_lowers_the_taxable_gain() -> None:
+    lots = held_lots((100000.0, 40000.0), deemed_income=10000.0)
+
+    assert _net_without_growth(lots, 2) == pytest.approx([50000.0 - 15000.0 * 0.25] * 2)
+
+
+def test_loss_of_a_lot_not_yet_sold_does_not_lower_the_tax() -> None:
+    lots = held_lots((50000.0, 20000.0), (50000.0, -20000.0))
+
+    assert _net_without_growth(lots, 2) == pytest.approx([50000.0 - 20000.0 * 0.25, 50000.0])
+
+
+def test_lots_of_a_holding_sold_in_the_same_withdrawal_are_netted() -> None:
+    lots = held_lots((50000.0, 20000.0), (50000.0, -20000.0))
+
+    assert _net_without_growth(lots, 1) == pytest.approx([100000.0])
+
+
+def test_loss_of_a_holding_does_not_offset_the_gain_of_another() -> None:
+    lots = pd.concat([held_lots((50000.0, 20000.0)), held_lots((50000.0, -20000.0), security_id='sec-2')])
+
+    assert _net_without_growth(cast(DataFrame[TaxLotSellSchema], lots), 1) == pytest.approx([100000.0 - 20000.0 * 0.25])
+
+
+def test_cash_is_withdrawn_along_with_the_holdings_without_a_gain() -> None:
+    lots = held_lots((100000.0, 40000.0))
+
+    # 20000 gross per year, half of it from the holding with a 40% gain share
+    assert _net_without_growth(lots, 10, start_capital=200000.0) == pytest.approx([20000.0 - 4000.0 * 0.25] * 10)
+
+
+def test_growth_of_the_cash_is_taxed_in_full() -> None:
+    tax = TaxAssumption(rate=25.0, allowance=0.0, lots=held_lots((100000.0, 0.0), exempt_rate=30.0))
+    simulation = simulate_amortization(200000.0, 2, 0.0, MarketAssumption(10.0, 0.0), tax, paths=1)
+
+    # year 2: 110000 gross with a gain of 5000 each from the holding (70% taxable) and from the cash
+    assert simulation.net[:, 0] == pytest.approx([100000.0, 110000.0 - (5000.0 * 0.7 + 5000.0) * 0.25])
+
+
 def test_gain_share_rises_when_the_capital_grows() -> None:
-    tax = TaxAssumption(rate=25.0, allowance=0.0, taxable_gain=0.0)
+    tax = TaxAssumption(rate=25.0, allowance=0.0, lots=held_lots((100000.0, 0.0)))
     simulation = simulate_amortization(100000.0, 2, 0.0, MarketAssumption(10.0, 0.0), tax, paths=1)
 
     # year 1: 50000 gross without gain; year 2: 55000 gross of which 5000 is gain
@@ -129,6 +193,13 @@ def test_shortfall_rate_counts_withdrawals_below_the_minimum() -> None:
 
     assert shortfall_rate(net, 40.0) == pytest.approx(50.0)
     assert shortfall_rate(net, 10.0) == pytest.approx(0.0)
+
+
+def test_worst_net_change_is_the_largest_cut_between_two_years_per_path() -> None:
+    net = np.array([[100.0, 100.0], [80.0, 110.0], [60.0, 120.0]])
+
+    assert worst_net_change(net) == pytest.approx([-25.0, 0.0])
+    assert worst_net_change(net[:1]) == pytest.approx([0.0, 0.0])
 
 
 def test_summarize_paths_per_year_reports_quantiles_and_shortfall() -> None:

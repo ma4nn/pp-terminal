@@ -20,16 +20,20 @@
 from datetime import datetime, timedelta
 
 import pandas as pd
+import pytest
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
+from pp_terminal.validation.base import ValidationRule
 from pp_terminal.validation.rules import (
     BalanceLimitRule,
+    CostBasisLimitRule,
     DatePassedRule,
     PriceLimitRule,
     PriceStalenessRule,
     get_applicable_rules
 )
+from pp_terminal.validation.engine import ValidationResult
 
 SNAPSHOT_DATE = datetime(2025, 3, 31)
 
@@ -230,9 +234,8 @@ def test_from_attribute_rule_ignores_applies_to() -> None:
 def test_balance_limit_under_limit_passes() -> None:
     rule = BalanceLimitRule(rule_type='balance-limit', value=5000.0, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Entity 1', 'balance': 1000.0}), 'account-1', {'balance': 1000.0})
+    message = rule.validate(pd.Series({'name': 'Entity 1', 'balance': 1000.0}), 'account-1', {'balance': 1000.0})
 
-    assert is_error is False
     assert message is None
 
 
@@ -240,9 +243,8 @@ def test_date_passed_future_date_passes() -> None:
     attr_uuid = 'custom-attr-date'
     rule = DatePassedRule(rule_type='date-passed-from-attribute', value=attr_uuid, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Entity 1', attr_uuid: datetime(2100, 1, 1)}), 'sec-1', _snapshot_context())
+    message = rule.validate(pd.Series({'name': 'Entity 1', attr_uuid: datetime(2100, 1, 1)}), 'sec-1', _snapshot_context())
 
-    assert is_error is False
     assert message is None
 
 
@@ -251,35 +253,32 @@ def test_date_passed_counts_from_the_snapshot_date() -> None:
     rule = DatePassedRule(rule_type='date-passed-from-attribute', value=attr_uuid, severity='error', applies_to=None)
     entity = pd.Series({'name': 'Entity 1', attr_uuid: datetime(2025, 6, 30)})
 
-    assert rule.validate(entity, 'sec-1', _snapshot_context()) == (False, None)  # passed today, but not as of the snapshot
-    assert rule.validate(entity, 'sec-1', {'snapshot': PortfolioSnapshot(Portfolio(), datetime(2025, 7, 1))}) == (True, 'date attribute has passed 2025-06-30')
+    assert rule.validate(entity, 'sec-1', _snapshot_context()) is None  # passed today, but not as of the snapshot
+    assert rule.validate(entity, 'sec-1', {'snapshot': PortfolioSnapshot(Portfolio(), datetime(2025, 7, 1))}) == 'date attribute has passed 2025-06-30'
 
 
 def test_date_passed_na_value_passes() -> None:
     attr_uuid = 'custom-attr-date'
     rule = DatePassedRule(rule_type='date-passed-from-attribute', value=attr_uuid, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Entity 1', attr_uuid: pd.NA}), 'sec-1', {})
+    message = rule.validate(pd.Series({'name': 'Entity 1', attr_uuid: pd.NA}), 'sec-1', {})
 
-    assert is_error is False
     assert message is None
 
 
 def test_price_staleness_fresh_price_passes() -> None:
     rule = PriceStalenessRule(rule_type='price-staleness', value=30, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': SNAPSHOT_DATE - timedelta(days=1)}), 'sec-1', _snapshot_context())
+    message = rule.validate(pd.Series({'name': 'Security 1', 'date': SNAPSHOT_DATE - timedelta(days=1)}), 'sec-1', _snapshot_context())
 
-    assert is_error is False
     assert message is None
 
 
 def test_price_staleness_stale_price_fails() -> None:
     rule = PriceStalenessRule(rule_type='price-staleness', value=30, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': SNAPSHOT_DATE - timedelta(days=100)}), 'sec-1', _snapshot_context())
+    message = rule.validate(pd.Series({'name': 'Security 1', 'date': SNAPSHOT_DATE - timedelta(days=100)}), 'sec-1', _snapshot_context())
 
-    assert is_error is True
     assert message is not None
     assert '100 days' in message
 
@@ -287,36 +286,32 @@ def test_price_staleness_stale_price_fails() -> None:
 def test_price_staleness_missing_price_fails() -> None:
     rule = PriceStalenessRule(rule_type='price-staleness', value=30, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'date': pd.NaT}), 'sec-1', _snapshot_context())
+    message = rule.validate(pd.Series({'name': 'Security 1', 'date': pd.NaT}), 'sec-1', _snapshot_context())
 
-    assert is_error is True
     assert message == 'no price data'
 
 
 def test_price_limit_below_limit_passes() -> None:
     rule = PriceLimitRule(rule_type='price-limit', value=100.0, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'price': 99.99}), 'sec-1', {})
+    message = rule.validate(pd.Series({'name': 'Security 1', 'price': 99.99}), 'sec-1', {})
 
-    assert is_error is False
     assert message is None
 
 
 def test_price_limit_at_limit_fails() -> None:
     rule = PriceLimitRule(rule_type='price-limit', value=100.0, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'price': 100.0}), 'sec-1', {})
+    message = rule.validate(pd.Series({'name': 'Security 1', 'price': 100.0}), 'sec-1', {})
 
-    assert is_error is True
     assert message is not None
 
 
 def test_price_limit_above_limit_fails() -> None:
     rule = PriceLimitRule(rule_type='price-limit', value=100.0, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'price': 150.5}), 'sec-1', {})
+    message = rule.validate(pd.Series({'name': 'Security 1', 'price': 150.5}), 'sec-1', {})
 
-    assert is_error is True
     assert message is not None
     assert '150.50' in message
     assert '100.00' in message
@@ -325,17 +320,45 @@ def test_price_limit_above_limit_fails() -> None:
 def test_price_limit_nan_price_fails() -> None:
     rule = PriceLimitRule(rule_type='price-limit', value=100.0, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Security 1', 'price': float('nan')}), 'sec-1', {})
+    message = rule.validate(pd.Series({'name': 'Security 1', 'price': float('nan')}), 'sec-1', {})
 
-    assert is_error is True
     assert message == 'no price data'
 
 
-def test_balance_limit_at_limit_passes() -> None:
+@pytest.mark.parametrize('limit, balance', [(5000.0, 5000.0), (0.3, 0.1 + 0.2)])  # the latter with a float residue
+def test_balance_limit_at_limit_passes(limit: float, balance: float) -> None:
     # unlike price-limit, balance-limit deliberately only fires above the limit
-    rule = BalanceLimitRule(rule_type='balance-limit', value=5000.0, severity='error', applies_to=None)
+    rule = BalanceLimitRule(rule_type='balance-limit', value=limit, severity='error', applies_to=None)
 
-    is_error, message = rule.validate(pd.Series({'name': 'Entity 1', 'balance': 5000.0}), 'account-1', {'balance': 5000.0})
+    message = rule.validate(pd.Series({'name': 'Entity 1', 'balance': balance}), 'account-1', {'balance': balance})
 
-    assert is_error is False
     assert message is None
+
+
+@pytest.mark.parametrize('rule', [
+    BalanceLimitRule(rule_type='balance-limit-from-attribute', value='attribute-1'),
+    PriceLimitRule(rule_type='price-limit-from-attribute', value='attribute-1'),
+    CostBasisLimitRule(rule_type='cost-basis-limit-from-attribute', value='attribute-1'),
+])
+def test_limit_from_an_attribute_without_a_number_is_reported(rule: ValidationRule) -> None:
+    entity = pd.Series({'name': 'Entity 1', 'price': 99.0, 'attribute-1': '>= 100'})  # e.g. the limit price attribute of Portfolio Performance
+
+    message = rule.validate(entity, 'entity-1', {'balance': 1000.0, 'cost_basis_by_security': pd.Series({'entity-1': 1000.0})})
+
+    assert message == 'the limit ">= 100" is not a number'
+
+
+def test_violations_name_the_columns_of_the_checked_values_with_errors_first() -> None:
+    result = ValidationResult(violations=[
+        (PriceLimitRule(rule_type='price-limit', value=10.0, severity='warning'), 'price has reached limit'),
+        (PriceLimitRule(rule_type='price-limit', value=20.0, severity='error'), 'price has reached limit'),
+        (DatePassedRule(rule_type='date-passed-from-attribute', value='attribute-1', severity='warning'), 'date has passed'),
+    ])
+
+    assert result.columns == {'latestPrice': True, 'attribute-1': False}
+
+
+def test_stale_price_is_not_highlighted_as_its_freshness_is_shown_instead() -> None:
+    result = ValidationResult(violations=[(PriceStalenessRule(rule_type='price-staleness', value=7, severity='error'), 'price is old')])
+
+    assert not result.columns

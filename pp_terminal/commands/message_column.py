@@ -17,7 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from pp_terminal.output.strategy import OutputStrategy
 from pp_terminal.validation.engine import ValidationResult
@@ -26,13 +26,14 @@ from pp_terminal.validation.engine import ValidationResult
 def messages_renderer(
     validation_results: dict[str, ValidationResult],
     output: OutputStrategy
-) -> Callable[[Any], Any]:
+) -> Callable[..., Any]:
     """Returns a mapper turning an entity id into its rendered validation messages.
 
     The rendered value is format-specific: a display string for table/CSV, a
     structured severity object for JSON. Hence the ``Any`` return type.
     """
-    def render(entity_id: Any) -> Any:
+    def render(entity_id: Any, column_names: Mapping[str, str] | None = None) -> Any:
         result = validation_results.get(str(entity_id), ValidationResult.empty())
-        return output.render_messages(result.violation_messages, result.has_errors)
+        columns = {(column_names or {}).get(column, column): is_error for column, is_error in result.columns.items()}
+        return output.render_violations(result.violation_messages, result.has_errors, columns)
     return render

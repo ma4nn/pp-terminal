@@ -45,8 +45,8 @@ def test_normalize_columns_input_variations(requested: list[str]) -> None:
 
 def test_normalize_columns_with_uuid_attributes() -> None:
     """Test column normalization with UUID attribute columns."""
-    uuid1 = '63c2f250-f5db-4ad1-a07d-f1abd742db5b'
-    uuid2 = 'ffdeb0dd-8bd7-47b1-ac3f-30fedd6a47e0'
+    uuid1 = '11111111-1111-1111-1111-111111111111'
+    uuid2 = '22222222-2222-2222-2222-222222222222'
 
     requested = ['AccountId', 'Name', 'Balance', uuid1, uuid2]
     available = ['accountId', 'Name', 'Type', 'Balance', uuid1, uuid2]
@@ -62,8 +62,8 @@ def test_normalize_columns_with_uuid_attributes() -> None:
 
 def test_normalize_columns_preserves_complex_order() -> None:
     """Test that complex ordering from config is preserved."""
-    uuid1 = '63c2f250-f5db-4ad1-a07d-f1abd742db5b'
-    uuid2 = 'ffdeb0dd-8bd7-47b1-ac3f-30fedd6a47e0'
+    uuid1 = '11111111-1111-1111-1111-111111111111'
+    uuid2 = '22222222-2222-2222-2222-222222222222'
 
     requested = ['AccountId', 'Name', 'Balance', uuid1, uuid2, 'Messages']
     available = ['accountId', 'Name', 'Type', 'Balance', 'Messages', uuid1, uuid2]
@@ -88,7 +88,7 @@ def test_normalize_columns_invalid_column_without_attributes() -> None:
 
 def test_normalize_columns_invalid_column_with_attributes() -> None:
     """Test that invalid column error includes friendly attribute names."""
-    uuid1 = '63c2f250-f5db-4ad1-a07d-f1abd742db5b'
+    uuid1 = '11111111-1111-1111-1111-111111111111'
 
     requested = ['Name', 'InvalidColumn']
     available = ['accountId', 'Name', uuid1]
@@ -152,8 +152,8 @@ def test_normalize_columns_real_world_accounts_config() -> None:
         'AccountId',
         'Name',
         'Balance',
-        '63c2f250-f5db-4ad1-a07d-f1abd742db5b',
-        'ffdeb0dd-8bd7-47b1-ac3f-30fedd6a47e0',
+        '11111111-1111-1111-1111-111111111111',
+        '22222222-2222-2222-2222-222222222222',
         'Messages'
     ]
     available = [
@@ -162,8 +162,8 @@ def test_normalize_columns_real_world_accounts_config() -> None:
         'Type',
         'Balance',
         'currency',
-        '63c2f250-f5db-4ad1-a07d-f1abd742db5b',
-        'ffdeb0dd-8bd7-47b1-ac3f-30fedd6a47e0',
+        '11111111-1111-1111-1111-111111111111',
+        '22222222-2222-2222-2222-222222222222',
         'Messages'
     ]
 
@@ -185,7 +185,7 @@ def test_normalize_columns_real_world_securities_config() -> None:
         'Name',
         'Shares',
         'costBasis',
-        'b3c38686-2d22-4b5d-8e38-e61dcf6fdde3',
+        '33333333-3333-3333-3333-333333333333',
         'Messages'
     ]
     available = [
@@ -196,7 +196,7 @@ def test_normalize_columns_real_world_securities_config() -> None:
         'currency',
         'shares',
         'costBasis',
-        'b3c38686-2d22-4b5d-8e38-e61dcf6fdde3',
+        '33333333-3333-3333-3333-333333333333',
         'Messages'
     ]
 

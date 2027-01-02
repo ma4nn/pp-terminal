@@ -20,34 +20,33 @@
 from datetime import datetime, date as DateType
 import logging
 from pathlib import Path
-from typing import Any, NamedTuple, TypeVar, cast
-from typing_extensions import Annotated
+from typing import Any, NamedTuple, cast, Annotated
 
+import numpy as np
 import pandas as pd
 import typer
 from pandera.typing import DataFrame
 from pydantic import Field
 
-from pp_terminal.data.filters import retired_row_labels
-from pp_terminal.data.tax import load_prepaid_tax_data
+from pp_terminal.domain.filters import filter_other_currencies, retired_row_labels
+from pp_terminal.data.tax import fund_exempt_rates, load_prepaid_tax_data
 from pp_terminal.domain.allocation import build_category_map
-from pp_terminal.domain.amortization import amortization_factor
-from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security
+from pp_terminal.domain.amortization import amortization_factor, taxable_gains
+from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, lots_to_currency
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.schemas import Money, Percent, TaxPaidSchema
+from pp_terminal.domain.schemas import Money, Percent, TaxLotSellSchema, TaxPaidSchema
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import TableOptions, Unit, format_value
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
 log = logging.getLogger(__name__)
-
-_AccountIndexed = TypeVar('_AccountIndexed', pd.Series, pd.DataFrame)
 
 
 AssumedReturn = Annotated[float, Field(ge=0, le=100)]
@@ -65,12 +64,11 @@ class PmtConfig(ConfigModel):
 
 class WithdrawalBase(NamedTuple):
     start_capital: Money
-    taxable_gain: Money
+    lots: DataFrame[TaxLotSellSchema]  # of the securities held
 
 _RESULT_COLUMNS = ['assumedReturn', 'startCapital', 'currency', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate']
 
-# Money and Percent are both plain floats, so the currency column would otherwise put a symbol on the rates too
-_PERCENT_COLUMNS = frozenset({'assumedReturn', 'grossRate', 'netRate'})
+_UNITS = dict.fromkeys(('assumedReturn', 'grossRate', 'netRate'), Unit.PERCENT)
 
 # reserved key in a per-category returns table that sets the rate for every category not listed explicitly
 DEFAULT_RETURN_KEY = '*'
@@ -91,10 +89,11 @@ def horizon_years(date: datetime, end_date: datetime) -> float:
 
 def _security_categories(portfolio: Portfolio, values: pd.Series, taxonomy: str) -> pd.Index:
     category_by_security, multi_category = build_category_map(portfolio.taxonomy_assignments, taxonomy)
-    if multi_category:
+    held_multi = [sid for sid in multi_category if sid in values.index]
+    if held_multi:
         log.warning(
             "Securities span multiple categories in '%s'; using the dominant one: %s",
-            taxonomy, _security_names(portfolio, multi_category)
+            taxonomy, _security_names(portfolio, held_multi)
         )
 
     categories = values.index.map(category_by_security)
@@ -136,7 +135,7 @@ def _account_categories(portfolio: Portfolio, balances: pd.Series, taxonomy: str
     return categories
 
 
-def _exclude_retired_accounts(data: _AccountIndexed, accounts: pd.DataFrame) -> _AccountIndexed:
+def _exclude_retired_accounts[AccountIndexed: (pd.Series, pd.DataFrame)](data: AccountIndexed, accounts: pd.DataFrame) -> AccountIndexed:
     """Drops the rows held in a retired account, which no longer backs a withdrawal."""
     retired = retired_row_labels(accounts)
     if not retired:
@@ -145,7 +144,7 @@ def _exclude_retired_accounts(data: _AccountIndexed, accounts: pd.DataFrame) -> 
 
 
 def _active_account_balances(snapshot: PortfolioSnapshot) -> pd.Series:
-    return _exclude_retired_accounts(snapshot.balances, snapshot.portfolio.deposit_accounts)
+    return _exclude_retired_accounts(snapshot.in_base_currency(snapshot.balances), snapshot.portfolio.deposit_accounts)
 
 
 def _active_holdings(snapshot: PortfolioSnapshot) -> pd.Series:
@@ -153,7 +152,7 @@ def _active_holdings(snapshot: PortfolioSnapshot) -> pd.Series:
 
 
 def _active_security_values(snapshot: PortfolioSnapshot) -> pd.Series:
-    return _exclude_retired_accounts(snapshot.values, snapshot.portfolio.securities_accounts)
+    return _exclude_retired_accounts(snapshot.in_base_currency(snapshot.values), snapshot.portfolio.securities_accounts)
 
 
 def blended_return_from_allocation(portfolio: Portfolio, date: datetime, taxonomy: str, returns_by_category: dict[str, float]) -> Percent:
@@ -197,16 +196,16 @@ def resolve_return_scenarios(
     return resolved
 
 
-def _taxable_position(
+def _held_lots(
         snapshot: PortfolioSnapshot,
         tax_rate: Percent,
-        exempt_rate: Percent,
+        exempt_rates: pd.Series,
         tax_csv_data: DataFrame[TaxPaidSchema] | None
-) -> tuple[Money, Money]:
-    """Market value of the securities held in active accounts and their taxable gain if sold today at the current FIFO frontier."""
+) -> DataFrame[TaxLotSellSchema]:
+    """The FIFO lots of the securities held in active accounts, as if sold today."""
     holdings = _active_holdings(snapshot)
     if holdings.empty:
-        return Money(0), Money(0)
+        return TaxLotSellSchema.empty()
 
     latest_prices = snapshot.latest_prices
     missing_prices = [sid for sid in holdings.index.get_level_values('securityId').unique() if sid not in latest_prices.index]
@@ -214,12 +213,19 @@ def _taxable_position(
         raise InputError(f"No price data for: {', '.join(missing_prices)}")
 
     lots = enrich_fifo_lots_per_security(snapshot.securities_account_transactions, {
-        security_id: SellContext(snapshot.date, latest_prices.loc[security_id], tax_rate, exempt_rate, tax_csv_data)
+        security_id: SellContext(snapshot.date, latest_prices.loc[security_id], tax_rate, Percent(exempt_rates.get(security_id, 0.0)), tax_csv_data)
         for security_id in holdings.index.get_level_values('securityId').unique()
     })
-    lots = _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts)
+    lots = lots_to_currency(lots, snapshot.portfolio.exchange_rates, snapshot.portfolio.base_currency, snapshot.date)
+    return cast(DataFrame[TaxLotSellSchema], _exclude_retired_accounts(lots, snapshot.portfolio.securities_accounts))
 
-    return Money(lots['grossProceeds'].sum()), Money(lots['taxableGain'].sum())
+
+def _warn_about_foreign_currencies(portfolio: Portfolio, security_values: pd.Series, balances: pd.Series) -> None:
+    values = pd.concat([security_values.droplevel('accountId'), balances])
+    foreign = filter_other_currencies(values, portfolio.base_currency).index.get_level_values(0).unique()
+    if not foreign.empty:
+        names = pd.concat([portfolio.securities['name'], portfolio.deposit_accounts['name']])
+        log.warning("Values in other currencies than %s are added up without conversion: %s", portfolio.base_currency, ', '.join(sorted(names[foreign].astype(str))))
 
 
 def withdrawal_base(
@@ -230,14 +236,18 @@ def withdrawal_base(
         tax_csv_data: DataFrame[TaxPaidSchema] | None = None,
 ) -> WithdrawalBase:
     snapshot = PortfolioSnapshot(portfolio, date)
-    market_value, taxable_gain = _taxable_position(snapshot, tax_rate, Percent(config.tax.exemption_rate), tax_csv_data)
-    cash = Money(_active_account_balances(snapshot).sum())
+    exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
+    lots = _held_lots(snapshot, tax_rate, exempt_rates, tax_csv_data)
+    market_value = lots['grossProceeds'].sum()
+    balances = _active_account_balances(snapshot)
+    cash = Money(balances.sum())
+    _warn_about_foreign_currencies(portfolio, _active_security_values(snapshot), balances)
 
     start_capital = market_value + cash
     if start_capital < 0 or (start_capital == 0 and market_value != 0):
         raise InputError("Negative cash balances cancel out the securities value, nothing left to withdraw")
 
-    return WithdrawalBase(Money(start_capital), taxable_gain)
+    return WithdrawalBase(Money(start_capital), lots)
 
 
 def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
@@ -256,16 +266,16 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     years = horizon_years(date, end_date)
     effective_allowance = allowance if allowance is not None else config.tax.allowance
 
-    start_capital, taxable_gain = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
+    start_capital, lots = withdrawal_base(portfolio, config, date, tax_rate, tax_csv_data)
     if start_capital == 0:
         return pd.DataFrame()
 
-    gain_per_euro = taxable_gain / start_capital
-
     rows = []
     for assumed_return in assumed_returns:
-        gross = start_capital * amortization_factor(assumed_return / 100, years)
-        tax = max(gross * gain_per_euro - effective_allowance, 0) * tax_rate / 100
+        factor = amortization_factor(assumed_return / 100, years)
+        gross = start_capital * factor
+        taxable_gain = taxable_gains(lots, start_capital, np.array([factor]), np.array([[gross]]))[0, 0]
+        tax = max(taxable_gain - effective_allowance, 0) * tax_rate / 100
         net = gross - tax
         rows.append({
             'assumedReturn': Percent(assumed_return),
@@ -281,28 +291,22 @@ def prepare_pmt_result(  # pylint: disable=too-many-arguments,too-many-positiona
     return pd.DataFrame(rows)[_RESULT_COLUMNS]
 
 
-def format_rate(value: Any, column_name: str, row: pd.Series) -> str:
-    if pd.isna(value):
+def format_with_zero_rates(value: Any, column_name: str, row: pd.Series, unit: Unit | None) -> str:
+    if unit is Unit.PERCENT and pd.isna(value):
         value = 0.0  # the table blanks out zeros, but a 0% plan or a shortfall rate of zero is worth showing
-    return format_value(value, column_name, row.drop('currency', errors='ignore'))
-
-
-def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name in _PERCENT_COLUMNS:
-        return format_rate(value, column_name, row)
-    return format_value(value, column_name, row)
+    return format_value(value, column_name, row, unit)
 
 
 def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None) -> str:
     if gross is None:
-        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear> --summary[/command] '
+        hint = ('Pick a row and run [command]simulate share-sell --target-gross <grossPerYear>[/command] '
                 'to turn that row\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
         if cash > 0:
             hint += ' You may fund part of it from cash, lowering [command]--target-gross[/command] by that amount.'
         return hint
 
     if cash <= 0:
-        return (f'Run [command]simulate share-sell --target-gross {gross:.2f} --summary[/command] '
+        return (f'Run [command]simulate share-sell --target-gross {gross:.2f}[/command] '
                 'to turn this year\'s gross withdrawal into a concrete sell plan per security (its real tax and net follow).')
 
     # proportional (plan-consistent) split: draw this year's withdrawal rate from cash too, the rest from securities
@@ -314,7 +318,7 @@ def _next_step_hint(gross: Money | None, cash: Money, gross_rate: Percent | None
 
     return (
         f'Plan-consistent split: spend {cash_draw:.2f} from your cash balance of {cash:.2f}, then run '
-        f'[command]simulate share-sell --target-gross {from_securities:.2f} --summary[/command] to raise the rest by selling securities. '
+        f'[command]simulate share-sell --target-gross {from_securities:.2f}[/command] to raise the rest by selling securities. '
         'Drawing more from cash than this is your bad-year buffer — refill it in good years.'
     )
 
@@ -324,6 +328,11 @@ def _parse_end_date(value: str) -> datetime:
         return datetime.strptime(value.strip(), "%Y-%m-%d")
     except ValueError as error:
         raise typer.BadParameter(f"{value} is not a date in the format YYYY-MM-DD") from error
+
+
+def end_date_callback(ctx: typer.Context, param: typer.CallbackParam, value: datetime | None) -> datetime | None:  # pylint: disable=unused-argument
+    end_date = command_config(ctx.obj.config, PmtConfig).end_date
+    return value if value is not None or end_date is None else datetime.combine(end_date, datetime.min.time())
 
 
 def resolve_plan(
@@ -342,8 +351,6 @@ def resolve_plan(
         assumed_returns = resolve_return_scenarios(portfolio, config.taxonomy, date, pmt.returns or [])
     if not assumed_returns:
         assumed_returns = [Percent(typer.prompt("Expected Annual Real Return (%)", type=AssumedReturn))]
-    if end_date is None and pmt.end_date is not None:
-        end_date = datetime.combine(pmt.end_date, datetime.min.time())
     if end_date is None:
         end_date = typer.prompt("End Date (YYYY-MM-DD)", value_proc=_parse_end_date)
 
@@ -351,14 +358,15 @@ def resolve_plan(
 
 
 @app.command(name="pmt")
+@command_metadata(mnemonic='PMT', title='Withdrawal plan', menu_position=7)
 def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
         assumed_returns: Annotated[list[Percent] | None, typer.Option("--return", min=0, max=100, help="Expected annual real return in percent; repeat the option to compare several rates (defaults to config)")] = None,
-        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)")] = None,
+        end_date: Annotated[datetime | None, typer.Option("--end-date", formats=["%Y-%m-%d"], help="Date by which the capital should be depleted (defaults to config)", callback=end_date_callback)] = None,
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Snapshot date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
         allowance: Annotated[Money, typer.Option("--allowance", help="Sparerpauschbetrag still available this year", min=0, callback=allowance_callback)] = None,  # type: ignore
-        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
+        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with the Vorabpauschale already taxed per share, in the base currency")] = None
 ) -> None:
     """
     Simulate an amortization withdrawal (annuity, "ARVA"): the net amount to spend this year so that
@@ -386,14 +394,15 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
         f'by {end_date.strftime("%Y-%m-%d")} ({round(horizon_years(date, end_date) * 12)} months left) at {rate_clause} '
         f'The [bold]net[/bold] amount is what is left to spend after an [bold]estimated[/bold] German tax on the drawn gain '
         f'(up to {allowance:.2f} Sparerpauschbetrag applied). All amounts are in today\'s purchasing power.\n'
-        '[dim]Restrictions: the tax (and hence net) is approximate — run [command]simulate share-sell[/command] for the exact per-security figure, matching this row\'s gross '
+        '[dim]Restrictions: the tax (and hence net) assumes that the same share of every holding and of the cash is sold, oldest lots first (FIFO) — '
+        'run [command]simulate share-sell[/command] to plan the orders, matching this row\'s gross '
         'with [command]--target-gross[/command] (or its net with [command]--target-net[/command]). Cash is included at par; future '
         'Vorabpauschale and the nominal taxation of real gains are not modeled.[/dim]'
     ))
     console.print(*output.result_table(
         result,
         TableOptions(title=f"Amortization Withdrawal on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=False,
-                     value_formatter=_format_value, keep_columns=('assumedReturn',))
+                     units=_UNITS, value_formatter=format_with_zero_rates, keep_columns=('assumedReturn',))
     ))
 
     cash = Money(_active_account_balances(PortfolioSnapshot(portfolio, date)).sum())
@@ -408,4 +417,6 @@ def simulate_pmt(  # pylint: disable=too-many-arguments,too-many-positional-argu
     console.print(output.hint(
         'Run [command]simulate pmt-outlook[/command] to see how this plan holds up over random market paths.'
     ))
+    if config.tax.fund_taxonomy is None:
+        console.print(output.hint(FUND_TAXONOMY_HINT))
     console.print(output.text(footer()), style="dim")

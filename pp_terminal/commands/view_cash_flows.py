@@ -24,14 +24,15 @@ import pandas as pd
 import typer
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_account, filter_by_type
+from pp_terminal.domain.filters import filter_by_account, filter_by_type
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import CashFlowResultSchema, TransactionType
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import Console, OutputStrategy
 from pp_terminal.output.table_decorator import TableOptions
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import footer, now_if_unset
+from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -88,16 +89,23 @@ def prepare_cash_flows_df(
     return CashFlowResultSchema.validate(result.reset_index(names='currency'))
 
 
+def _drill_down(drill_down: DrillDown) -> list[str] | None:
+    is_deposit_account = drill_down.account_id in drill_down.portfolio.deposit_accounts.index
+    return ['--account', str(drill_down.account_id)] if is_deposit_account else None
+
+
 @app.command(name="cash-flows")
+@command_metadata(mnemonic='CASH', title='Cash flows', menu_position=2, drill_down=_drill_down)
 def print_cash_flows(
         ctx: typer.Context,
         account: Annotated[str | None, typer.Option(help="Restrict to one deposit account, given as its ID or name")] = None,
-        by: datetime = datetime.now(),
+        by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Last day of the cumulated cash flows (defaults to today)", show_default=False)] = None,
         include_transfers: Annotated[bool, typer.Option(help="Include transfers between your own deposit accounts")] = False,
 ) -> None:
     """
     Show cumulative deposits, withdrawals and net contributions per currency.
     """
+    by = now_if_unset(by)
 
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
@@ -110,7 +118,8 @@ def print_cash_flows(
             title="Cash Flows",
             caption=f"per {by.strftime("%Y-%m-%d")}, {'incl.' if include_transfers else 'excl.'} internal transfers",
             show_index=False,
-            show_total=False  # summing across currencies would be meaningless
+            show_total=False,  # summing across currencies would be meaningless
+            row_key=('currency',)
         )
     ))
     console.print(output.text(footer()), style="dim")

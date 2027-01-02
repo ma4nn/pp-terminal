@@ -28,6 +28,8 @@ from pydantic import BaseModel
 Money: TypeAlias = float
 Percent: TypeAlias = float
 
+SHARE_DECIMALS = 8  # as stored by Portfolio Performance
+
 
 @dataclass(frozen=True)
 class Attribute:
@@ -78,7 +80,7 @@ class AccountType(Enum):
 
 
 class _CoercingSchema(pa.DataFrameModel):
-    """Base schema that coerces dtypes on validation; our DataFrames come from SQL/computation as object dtype."""
+    """Base schema that coerces dtypes on validation; our DataFrames come from the XML/computation as object dtype."""
 
     class Config:  # pylint: disable=too-few-public-methods
         coerce = True
@@ -95,6 +97,10 @@ class TransactionSchema(_CoercingSchema):
     taxes: Series[Money] = pa.Field(default=0.0)
     fees: Optional[Series[Money]] = pa.Field(default=0.0, coerce=True)
     currency: Series[str] = pa.Field(nullable=True)
+    forexGrossValue: Optional[Series[Money]] = pa.Field(nullable=True)  # gross value in the security currency, if it differs from the account currency
+    forexCurrency: Optional[Series[str]] = pa.Field(nullable=True)
+    exchangeRate: Optional[Series[float]] = pa.Field(nullable=True)  # units of the account currency the bank booked per unit of the security currency
+    accountCurrency: Optional[Series[str]] = pa.Field(nullable=True)
     transferTargetAccount: Optional[Series[str]] = pa.Field(nullable=True)  # destination securities account of a TRANSFER_OUT (from PP's cross-entry link)
 
 
@@ -134,6 +140,12 @@ class TaxPaidSchema(_CoercingSchema):
     year: Index[int] = pa.Field(coerce=True)
     security_id: Index[str]
     deemed_income: Series[Money]
+
+
+class ExchangeRateSchema(_CoercingSchema):
+    date: Index[pa.DateTime]
+    currency: Index[str]
+    rate: Series[float] = pa.Field(gt=0, lt=1e9)  # units of the currency a euro buys
 
 
 class TaxLotSchema(_CoercingSchema):
@@ -199,3 +211,11 @@ class VapResultSchema(_CoercingSchema):
     class Config:  # pylint: disable=too-few-public-methods
         """Allow additional columns for dynamic account names."""
         strict = False  # Allow additional columns beyond those defined
+
+
+class NewsSchema(_CoercingSchema):
+    date: Series[pa.DateTime] = pa.Field(nullable=True)
+    source: Series[str]
+    title: Series[str]
+    description: Series[str] = pa.Field(nullable=True)
+    link: Series[str] = pa.Field(nullable=True)

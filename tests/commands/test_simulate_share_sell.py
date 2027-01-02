@@ -17,6 +17,7 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import json
 import logging
 from collections.abc import Iterator
 from datetime import datetime
@@ -24,12 +25,16 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from _pytest.fixtures import TopRequest
+from typer.testing import CliRunner, Result
 
 from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.commands.simulate_share_sell import (
-    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, _validate_options, unoffset_losses
+    prepare_share_sell_df, _resolve_categories, summarize_sell_plan, unoffset_losses, select_fields
 )
+from pp_terminal.main import app
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.schemas import ExchangeRateSchema
 from pp_terminal.exceptions import InputError
 
 
@@ -253,14 +258,17 @@ def test_target_gross_and_net_are_mutually_exclusive() -> None:
                               target_net=1000.0, target_gross=1000.0)
 
 
-@pytest.mark.parametrize('kwargs', [
-    {'shares': 10.0, 'target_gross': 1000.0},
-    {'target_net': 1000.0, 'target_gross': 1000.0},
-])
-def test_validate_options_rejects_conflicting_targets(kwargs: dict[str, Any]) -> None:
+def test_shares_and_target_are_mutually_exclusive() -> None:
     with pytest.raises(InputError, match="mutually exclusive"):
-        _validate_options('sec-1', kwargs.get('shares'), None, kwargs.get('target_net'),
-                          kwargs.get('target_gross'), None, None)
+        prepare_share_sell_df(Portfolio(), empty_config(), datetime(2025, 1, 1), 26.375,
+                              security_id='sec-1', shares=10.0, target_gross=1000.0)
+
+
+@pytest.mark.parametrize('kwargs', [{'shares': 10.0}, {'price': 100.0}])
+def test_shares_and_price_require_a_security(kwargs: dict[str, Any]) -> None:
+    """A price or share count given without a security would be applied to every holding."""
+    with pytest.raises(InputError, match="a security"):
+        prepare_share_sell_df(Portfolio(), empty_config(), datetime(2025, 1, 1), 26.375, **kwargs)
 
 
 def test_prepare_share_sell_df_target_gross_reaches_requested_proceeds(portfolio_with_purchases: Portfolio) -> None:
@@ -286,10 +294,57 @@ def _priced_portfolio(portfolio_with_purchases: Portfolio) -> Portfolio:
                      securities=portfolio_with_purchases.securities, prices=prices)
 
 
+@pytest.mark.parametrize('target, message', [
+    ({'target_gross': 5000.0}, None),
+    ({'target_gross': 500.0}, 'yields 2000.00 instead of the target of 500.00'),
+    ({'target_gross': 8500.0}, 'yields 8000.00 instead of the target of 8500.00'),
+    ({'target_net': 500.0}, 'instead of the target of 500.00'),
+], ids=['hit', 'above', 'below', 'net'])
+def test_target_missed_due_to_the_minimum_amount_is_reported(portfolio_with_purchases: Portfolio, warning_log: pytest.LogCaptureFixture,
+                                                             target: dict[str, Any], message: str | None) -> None:
+    priced = _priced_portfolio(portfolio_with_purchases)
+    portfolio = Portfolio(priced.securities_accounts, priced.securities_account_transactions, priced.securities, priced.prices,
+                          taxonomy_assignments=_portfolio([['Assets', 'sec-1', 'security', 'Equity', 100.0]]).taxonomy_assignments)
+
+    prepare_share_sell_df(portfolio, empty_config(), datetime(2025, 1, 1), 26.375, taxonomy='Assets', min_amount=2000.0, **target)
+
+    assert message in warning_log.text if message else 'instead of the target' not in warning_log.text
+
+
 def test_sale_at_the_latest_price_carries_its_date(portfolio_with_purchases: Portfolio) -> None:
     result = prepare_share_sell_df(_priced_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 26.375)
 
     assert set(result['salePriceDate']) == {pd.Timestamp(2024, 12, 31)}
+
+
+def _dollar_portfolio(portfolio_with_purchases: Portfolio) -> Portfolio:
+    """The 45 shares bought for 4500 USD are worth 200 USD each."""
+    priced = _priced_portfolio(portfolio_with_purchases)
+    portfolio = Portfolio(priced.securities_accounts, priced.securities_account_transactions.assign(currency='USD'),
+                          priced.securities.assign(currency='USD'), priced.prices)
+    portfolio.base_currency = 'EUR'
+    # a euro bought 2 USD at the purchases and buys 1.25 USD at the sale
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2019, 1, 1), 'USD', 2.0], [datetime(2024, 12, 30), 'USD', 1.25],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+    return portfolio
+
+
+def test_sale_in_another_currency_is_taxed_in_the_base_currency_with_the_currency_gain(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_dollar_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 25.0)
+
+    assert set(result['currency']) == {'EUR'}
+    assert result['grossProceeds'].sum() == pytest.approx(45 * 200.0 / 1.25)
+    assert result['costBasis'].sum() == pytest.approx(4500.0 / 2.0)
+    assert result['capitalGain'].sum() == pytest.approx(7200.0 - 2250.0)
+    assert result['totalTax'].sum() == pytest.approx((7200.0 - 2250.0) * 0.25)
+
+
+def test_target_net_of_a_sale_in_another_currency_is_in_the_base_currency(portfolio_with_purchases: Portfolio) -> None:
+    result = prepare_share_sell_df(_dollar_portfolio(portfolio_with_purchases), empty_config(), datetime(2025, 1, 1), 25.0, target_net=1000.0)
+
+    assert set(result['currency']) == {'EUR'}
+    assert result['netProceeds'].sum() == pytest.approx(1000.0)
 
 
 def test_tax_ratio_is_tax_share_of_gross_proceeds(portfolio_with_purchases: Portfolio) -> None:
@@ -299,15 +354,17 @@ def test_tax_ratio_is_tax_share_of_gross_proceeds(portfolio_with_purchases: Port
     assert (result['taxRatio'] > 0).any()
 
 
-@pytest.mark.parametrize('attribute, exempt_rate', [(0.15, 15.0), (None, 30.0)])
-def test_exempt_rate_is_taken_from_the_security_attribute(
-        portfolio_with_purchases: Portfolio, attribute: float | None, exempt_rate: float
+@pytest.mark.parametrize('category, exempt_rate', [('Mischfonds', 15.0), ('Aktie', 0.0), (None, 0.0)])
+def test_exempt_rate_is_taken_from_the_category_in_the_fund_taxonomy(
+        portfolio_with_purchases: Portfolio, category: str | None, exempt_rate: float
 ) -> None:
-    attribute_id = '2baac2d0-459b-4b41-a0ef-d7dad0866892'
     priced = _priced_portfolio(portfolio_with_purchases)
+    categories = pd.DataFrame([['Fondsart', name, None] for name in ('Mischfonds', 'Aktie')], columns=['taxonomyName', 'name', 'parent'], index=['Mischfonds', 'Aktie'])
+    assignments = pd.DataFrame([['Fondsart', 'sec-1', 'security', category, category]] if category else [],
+                               columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId'])
     portfolio = Portfolio(accounts=priced.securities_accounts, transactions=priced.securities_account_transactions,
-                          securities=priced.securities.assign(**{attribute_id: [attribute]}), prices=priced.prices)
-    config = load_config({'tax': {'exemption-rate': 30.0, 'exemption-rate-attribute': attribute_id}})
+                          securities=priced.securities, prices=priced.prices, taxonomy_categories=categories, taxonomy_assignments=assignments)
+    config = load_config({'tax': {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Mischfonds': 15.0}}})
 
     result = prepare_share_sell_df(portfolio, config, datetime(2025, 1, 1), 26.375)
 
@@ -374,3 +431,56 @@ def test_unoffset_losses_keep_the_orders_of_different_accounts_apart() -> None:
     lots = pd.DataFrame([_order('Same', 600.0, 110.78, account_id='acc-1'), _order('Same', -500.0, 0.0, account_id='acc-2')])
 
     assert unoffset_losses(lots, 26.375).loc['EUR', 'loss'] == pytest.approx(500.0)
+
+
+def _sell_plan(request: TopRequest, output_format: str, fields: str) -> Result:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    return CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', output_format,
+        'simulate', 'share-sell', '--date', '2024-12-31', '--target-net', '12000', '--summary', '--fields', fields,
+    ])
+
+
+def test_share_sell_shows_only_the_requested_fields(request: TopRequest) -> None:
+    result = _sell_plan(request, 'json', 'SecurityName,NetProceeds')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert {tuple(row) for row in json.loads(result.output)} == {('currency', 'securityName', 'netProceeds')}
+
+
+@pytest.mark.parametrize('rates, warned', [([], True), ([[datetime(2000, 1, 3), 'USD', 1.25]], False)])
+def test_share_sell_warns_about_totals_of_unconverted_currencies_only(request: TopRequest, monkeypatch: pytest.MonkeyPatch, rates: list[list[Any]], warned: bool) -> None:
+    exchange_rates = pd.DataFrame(rates, columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+    monkeypatch.setattr('pp_terminal.main.exchange_rates_of', lambda portfolio: ExchangeRateSchema.validate(exchange_rates))
+
+    result = _sell_plan(request, 'table', 'SecurityName,NetProceeds')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert ('without conversion: USD' in result.output) is warned
+
+
+def test_share_sell_totals_the_tax_ratio_only_with_its_components(request: TopRequest) -> None:
+    result = _sell_plan(request, 'table', 'SecurityName,TaxRatio')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert '%' not in result.output.split('TOTAL')[1].splitlines()[0]
+
+
+def test_select_fields_returns_only_the_requested_columns_besides_the_currency() -> None:
+    plan = pd.DataFrame(columns=['securityName', 'currency', 'salePrice', 'salePriceDate', 'netProceeds'])
+
+    assert select_fields(plan, 'securityname, SalePrice') == ['currency', 'securityName', 'salePrice']
+
+
+def test_share_sell_marks_the_freshness_of_a_selected_sale_price(request: TopRequest) -> None:
+    result = _sell_plan(request, 'table', 'SecurityName,SalePrice')
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert '●' in result.output
+
+
+def test_select_fields_rejects_a_column_of_the_other_view() -> None:
+    plan = pd.DataFrame(columns=['securityName', 'currency', 'netProceeds'])
+
+    with pytest.raises(InputError, match="Column 'date' not found"):
+        select_fields(plan, 'securityName,date')

@@ -24,12 +24,11 @@ import pandas as pd
 import numpy as np
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_type, drop_empty_values
-from pp_terminal.data.tax import get_exempt_multiplier_per_security
+from pp_terminal.domain.filters import filter_by_type, filter_later_than, drop_empty_values
 from pp_terminal.domain.cost_basis import get_remaining_lots_after_fifo_matching
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TransactionType, Percent, Money, VapResultSchema
+from pp_terminal.domain.schemas import TransactionType, Percent, VapResultSchema
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +53,12 @@ def get_base_rate_for_year(year: int, fallback: Percent = 3.2) -> Percent:
     return _BASE_RATE_BY_YEAR.get(year, fallback)
 
 
+def vap_period_snapshots(portfolio: Portfolio, year: int) -> tuple[PortfolioSnapshot, PortfolioSnapshot]:
+    # §18 (1) InvStG asks for the first redemption price of the year, usually the one of its first weekday
+    first_trading_day = pd.offsets.BDay().rollforward(datetime(year, 1, 2)).to_pydatetime()
+    return PortfolioSnapshot(portfolio, first_trading_day), PortfolioSnapshot(portfolio, datetime(year, 12, 31))
+
+
 def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Series:
     securities = snapshot_end.portfolio.securities
     dividends = snapshot_end.deposit_account_transactions.pipe(filter_by_type, transaction_types=TransactionType.DIVIDENDS)
@@ -63,9 +68,14 @@ def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Se
     def names_of(security_ids: pd.Series) -> str:
         return ', '.join(securities['name'].reindex(security_ids.unique()).dropna())
 
+    dividends = dividends.reindex(columns=dividends.columns.union(['forexGrossValue', 'forexCurrency'], sort=False))
+    # the amount is the credited value after taxes and fees in the account currency
+    dividends['gross'] = dividends['forexGrossValue'].fillna(dividends['amount'] + dividends['taxes'] + dividends['fees'])
+
     without_shares = dividends['shares'] <= 0
-    # the amount is then in the account currency and cannot be deducted from a base yield in the security currency
-    without_exchange_rate = dividends['currency'] != dividends['securityId'].map(securities['currency'])
+    # the gross value is then in the account currency and cannot be deducted from a base yield in the security currency
+    gross_currency = dividends['currency'].where(dividends['forexCurrency'].isna(), dividends['forexCurrency'])
+    without_exchange_rate = gross_currency != dividends['securityId'].map(securities['currency'])
     for missing, without in (('a share count', without_shares), ('an exchange rate', without_exchange_rate)):
         if without.any():
             log.warning(
@@ -73,12 +83,6 @@ def _calculate_distributions_per_share(snapshot_end: PortfolioSnapshot) -> pd.Se
                 missing, snapshot_end.date.year, names_of(dividends.loc[without, 'securityId'])
             )
     dividends = dividends[~(without_shares | without_exchange_rate)]
-
-    # Portfolio Performance cannot create a deposit account without a currency
-    is_forex = dividends['currency'] != dividends['accountId'].map(snapshot_end.portfolio.deposit_accounts['currency'])
-    # PpPortfolioBuilder deducts the fees from every amount; a foreign currency payout's amount is then already
-    # the gross value in the security currency, any other is the credited value after taxes and fees
-    dividends['gross'] = dividends['amount'] + dividends['fees'] + (dividends['taxes'] + dividends['fees']).where(~is_forex, 0.0)
     # every depot gets its own booking of a payout
     per_payout = dividends.groupby(['securityId', dividends['date'].dt.normalize()])[['gross', 'shares']].sum().reset_index()
 
@@ -116,17 +120,45 @@ def _calculate_effective_shares(
     return lots.groupby(['accountId', 'securityId'])['shares'].sum()
 
 
-# @see https://www.gesetze-im-internet.de/invstg_2018/__18.html
-def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
+def _calculate_vap_by_account_and_security(
         snapshot_period_begin: PortfolioSnapshot,
         snapshot_period_end: PortfolioSnapshot,
         base_rate_percent: Percent,
         tax_rate_percent: Percent,
-        exempt_rate_percent: Percent = 0.0,
-        exempt_rate_attr_uuid: str | None = None
+        exempt_rates: pd.Series | None
+) -> pd.Series:
+    deemed_income_per_share = calculate_deemed_income_per_share(snapshot_period_begin, snapshot_period_end, base_rate_percent)
+    effective_shares = _calculate_effective_shares(snapshot_period_begin, snapshot_period_end)
+    deemed_income = effective_shares.mul(deemed_income_per_share, level="securityId")
+    vap = deemed_income.groupby(['accountId', 'securityId']).sum()
+
+    vap = vap * tax_rate_percent / 100
+
+    if exempt_rates is not None:
+        is_fund = vap.index.get_level_values('securityId').isin(exempt_rates.index)
+        vap = vap[is_fund].mul(1 - exempt_rates / 100, level='securityId')
+
+    without_begin_price = vap.index.get_level_values('securityId').unique().difference(snapshot_period_begin.latest_prices.index)
+    if not without_begin_price.empty:
+        log.warning(
+            'No price of %s at the beginning of %d, the Vorabpauschale is based on the first price in the year and may be too low — add the earlier prices in Portfolio Performance unless the fund was launched in that year',
+            ', '.join(snapshot_period_end.portfolio.securities['name'].reindex(without_begin_price).dropna()), snapshot_period_end.date.year
+        )
+
+    return vap.pipe(drop_empty_values)
+
+
+# @see https://www.gesetze-im-internet.de/invstg_2018/__18.html
+def calculate_vap(
+        snapshot_period_begin: PortfolioSnapshot,
+        snapshot_period_end: PortfolioSnapshot,
+        base_rate_percent: Percent,
+        tax_rate_percent: Percent,
+        exempt_rates: pd.Series | None = None
 ) -> DataFrame[VapResultSchema]:
     """
-    Calculate detailed Vorabpauschale (VAP) for German tax purposes.
+    Calculate detailed Vorabpauschale (VAP) for German tax purposes, for the funds given by their exempt rate in percent
+    (if omitted, every security is a fund without exemption).
 
     Returns:
         DataFrame with VAP amounts per security and account.
@@ -135,31 +167,11 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
     Reference:
         https://www.gesetze-im-internet.de/invstg_2018/__18.html
     """
-    deemed_income_per_share = calculate_deemed_income_per_share(snapshot_period_begin, snapshot_period_end, base_rate_percent)
-    effective_shares = _calculate_effective_shares(snapshot_period_begin, snapshot_period_end)
-    deemed_income = effective_shares.mul(deemed_income_per_share, level="securityId")
-    vap = deemed_income.groupby(['accountId', 'securityId']).sum().fillna(0)
-
-    vap = vap * tax_rate_percent / 100
-
-    if not vap.empty:
-        exempt_multiplier = get_exempt_multiplier_per_security(
-            snapshot_period_end.portfolio,
-            exempt_rate_percent,
-            exempt_rate_attr_uuid
-        )
-
-        if not exempt_multiplier.empty:
-            exempt_rate_df = exempt_multiplier.to_frame(0)
-            vap = exempt_rate_df.mul(vap.to_frame(), level='securityId').iloc[:, 0]
-
-    if not vap.empty:
-        vap = vap.unstack(level='accountId')
-
-    vap = vap.pipe(drop_empty_values)
+    vap = _calculate_vap_by_account_and_security(snapshot_period_begin, snapshot_period_end, base_rate_percent, tax_rate_percent, exempt_rates)
     if vap.empty:
         return VapResultSchema.empty()
 
+    vap = vap.unstack(level='accountId')
     vap = pd.merge(snapshot_period_end.portfolio.securities[['wkn', 'name', 'currency']], vap, left_index=True, right_index=True, how='right', validate='one_to_one').sort_values(by='name')
 
     securities_accounts = snapshot_period_end.portfolio.securities_accounts
@@ -168,141 +180,43 @@ def calculate_vap(  # pylint: disable=too-many-locals,too-many-arguments,too-man
     return VapResultSchema.validate(result)
 
 
-def apply_allowance_to_vap(vap_result: DataFrame[VapResultSchema], allowance: Money, tax_rate: Percent) -> DataFrame[VapResultSchema]:
-    """Offset the summed Vorabpauschale tax with the annual Sparerpauschbetrag.
-
-    The allowance is a portfolio-level deduction on the taxable income (after Teilfreistellung), so it lowers
-    the total VAP tax by allowance*rate and is distributed proportionally across the per-account cells.
-    """
-    if allowance <= 0 or vap_result.empty:
-        return vap_result
-
-    account_columns = [col for col in vap_result.columns if col not in ['wkn', 'name', 'currency']]
-    total_tax = float(vap_result[account_columns].sum().sum())
-    if total_tax <= 0:
-        return vap_result
-
-    reduction = min(allowance * tax_rate / 100.0, total_tax)
-    factor = (total_tax - reduction) / total_tax
-    result = vap_result.copy()
-    result[account_columns] = result[account_columns] * factor
-    return VapResultSchema.validate(result)
-
-
-def calculate_vap_by_security(
-        portfolio: Portfolio,
-        year: int,
-        tax_rate_percent: Percent,
-        default_exempt_rate_percent: Percent = 0.0,
-        exempt_rate_attr_uuid: str | None = None
-) -> dict[str, Money] | None:
-    """
-    Calculate total VAP per security, summed across all securities accounts.
-
-    Returns:
-        Dictionary mapping security IDs to total VAP amounts.
-        Returns None if VAP cannot be calculated.
-    """
-    base_rate_percent = get_base_rate_for_year(year)
-    snapshot_begin = PortfolioSnapshot(portfolio, datetime(year, 1, 2))
-    snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
-
-    vap_result = calculate_vap(
-        snapshot_begin,
-        snapshot_end,
-        base_rate_percent,
-        tax_rate_percent,
-        default_exempt_rate_percent,
-        exempt_rate_attr_uuid
-    )
-
-    if vap_result.empty:
-        return None
-
-    account_columns = [col for col in vap_result.columns if col not in ['wkn', 'name', 'currency']]
-    if not account_columns:
-        return None
-
-    vap_result['total_vap'] = vap_result[account_columns].sum(axis=1)
-    result: dict[str, Money] = {str(k): Money(v) for k, v in vap_result['total_vap'].to_dict().items()}
-    return result
-
-
 def calculate_deemed_income_per_share(
         snapshot_period_begin: PortfolioSnapshot,
         snapshot_period_end: PortfolioSnapshot,
         base_rate_percent: Percent
 ) -> pd.Series:
-    outcome = snapshot_period_end.latest_prices.subtract(snapshot_period_begin.latest_prices, fill_value=0).clip(lower=0).fillna(0)
-    base_yield = snapshot_period_begin.latest_prices * 0.7 * max(base_rate_percent, 0) / 100
+    # a fund without a price at the beginning of the year starts with its first one in the year
+    prices_in_year = snapshot_period_end.prices.pipe(filter_later_than, target_date=snapshot_period_begin.date)
+    first_prices_in_year = prices_in_year.sort_index().groupby('securityId')['price'].first()
+    begin_prices = snapshot_period_begin.latest_prices.combine_first(first_prices_in_year)
+
+    outcome = snapshot_period_end.latest_prices - begin_prices
+    base_yield = begin_prices * 0.7 * max(base_rate_percent, 0) / 100
     distributions = _calculate_distributions_per_share(snapshot_period_end)
 
     # §18 (1) InvStG: the base yield is capped at the price increase plus distributions, which are then deducted
     return outcome.combine(base_yield.subtract(distributions, fill_value=0), np.minimum).clip(lower=0)
 
 
-def calculate_vap_by_account(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
-        portfolio: Portfolio,
-        year: int,
-        tax_rate_percent: Percent,
-        default_exempt_rate_percent: Percent = 0.0,
-        exempt_rate_attr_uuid: str | None = None
-) -> dict[str, Money] | None:
-    """
-    Calculate total VAP liability per deposit account.
+def _calculate_vap_of_year(portfolio: Portfolio, year: int, tax_rate_percent: Percent, exempt_rates: pd.Series) -> pd.Series:
+    return _calculate_vap_by_account_and_security(*vap_period_snapshots(portfolio, year), get_base_rate_for_year(year), tax_rate_percent, exempt_rates)
 
-    Returns:
-        Dictionary mapping deposit account IDs to total VAP liability.
-        Returns None if VAP cannot be calculated (no securities, no prices, etc.).
-    """
-    base_rate_percent = get_base_rate_for_year(year)
-    snapshot_begin = PortfolioSnapshot(portfolio, datetime(year, 1, 2))
-    snapshot_end = PortfolioSnapshot(portfolio, datetime(year, 12, 31))
 
-    vap_result = calculate_vap(
-        snapshot_begin,
-        snapshot_end,
-        base_rate_percent,
-        tax_rate_percent,
-        default_exempt_rate_percent,
-        exempt_rate_attr_uuid
-    )
+def calculate_vap_by_security(portfolio: Portfolio, year: int, tax_rate_percent: Percent, exempt_rates: pd.Series) -> pd.Series:
+    return _calculate_vap_of_year(portfolio, year, tax_rate_percent, exempt_rates).groupby('securityId').sum()
 
-    if vap_result.empty:
-        return None
 
-    account_columns = [col for col in vap_result.columns if col not in ['wkn', 'name', 'currency']]
-    if not account_columns:
-        return None
+def calculate_vap_by_account(portfolio: Portfolio, year: int, tax_rate_percent: Percent, exempt_rates: pd.Series) -> pd.Series:
+    """Vorabpauschale per deposit account that is charged for it, i.e. the reference account of the securities accounts."""
+    vap = _calculate_vap_of_year(portfolio, year, tax_rate_percent, exempt_rates)
+    reference_accounts = portfolio.securities_accounts.reindex(columns=['referenceAccount'])['referenceAccount']
 
-    vap_totals_by_securities_account = {}
-    for col in account_columns:
-        total = vap_result[col].sum()
-        if pd.notna(total) and total > 0:
-            vap_totals_by_securities_account[col] = total
+    return vap.groupby(vap.index.get_level_values('accountId').map(reference_accounts)).sum()
 
-    if not vap_totals_by_securities_account:
-        return None
 
-    # Map securities account names to deposit account IDs via referenceAccount
-    securities_accounts = portfolio.securities_accounts
-    if securities_accounts.empty or 'referenceAccount' not in securities_accounts.columns:
-        log.debug('Cannot map VAP to deposit accounts: no referenceAccount field')
-        return None
-
-    name_to_deposit = securities_accounts.set_index('name')['referenceAccount'].to_dict()
-
-    # Aggregate VAP by deposit account
-    vap_by_deposit_account: dict[str, Money] = {}
-    for securities_account_name, vap_amount in vap_totals_by_securities_account.items():
-        deposit_account_id = name_to_deposit.get(securities_account_name)
-        if deposit_account_id and pd.notna(deposit_account_id):
-            deposit_account_id = str(deposit_account_id)
-            vap_by_deposit_account[deposit_account_id] = Money(
-                vap_by_deposit_account.get(deposit_account_id, 0) + vap_amount
-            )
-
-    return vap_by_deposit_account if vap_by_deposit_account else None
+def add_exempt_rates(vap_result: DataFrame[VapResultSchema], exempt_rates: pd.Series) -> DataFrame[VapResultSchema]:
+    vap_result.insert(vap_result.columns.get_loc('currency') + 1, 'exemptRate', exempt_rates.reindex(vap_result.index))
+    return vap_result
 
 
 def add_account_balances(

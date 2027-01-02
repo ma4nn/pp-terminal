@@ -17,28 +17,24 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import pytest
-from _pytest.monkeypatch import MonkeyPatch
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_account, filter_by_security
+from pp_terminal.domain.filters import filter_by_account, filter_by_security
 from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots, finalize_sell_lots
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema, TaxLotSellSchema
+from pp_terminal.domain.schemas import AccountType, ExchangeRateSchema, TransactionType, TaxPaidSchema, TaxLotSellSchema
 from pp_terminal.domain.sell_strategy import FixedSharesStrategy
 from pp_terminal.utils import config as config_module
 
 
 TAX_RATE = (0.25 + 0.055*0.25) * 100
-
-# stems whose characters are special to a template or a glob pattern
-SPECIAL_CHARACTER_STEMS = ['my portfolio', 'depot $ 2025', 'depot [2025]', 'depot*', 'depot?', 'depot{a}', 'über depot']
-OUTDATED_CHECKSUM = 'a' * 64
+KOMMER_FUND_TAX = {'fund-taxonomy': 'Wertpapierart', 'exemption-rates': {'Exchange Traded Fund (ETF)': 0.0}}  # the funds of the kommer sample
+KOMMER_FUND_TOML = 'fund-taxonomy = "Wertpapierart"\n\n[tax.exemption-rates]\n"Exchange Traded Fund (ETF)" = 0\n\n'
 
 
 def account_security(df: pd.DataFrame, account_id: str, security_id: str) -> pd.DataFrame:
@@ -64,8 +60,17 @@ def _reset_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
-def patch_db(monkeypatch: MonkeyPatch) -> None:
-    monkeypatch.setattr('ppxml2db.dbhelper.db', sqlite3.connect(':memory:'))
+def _no_exchange_rates(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """No test may load the exchange rates of the European Central Bank or use the cache of the developer."""
+    monkeypatch.setattr('pp_terminal.main.exchange_rates_of', lambda portfolio: ExchangeRateSchema.empty())
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setattr('pp_terminal.data.ecb_exchange_rates._failed_update_at', None)
+
+
+@pytest.fixture(name='dollar_exchange_rate')
+def provide_dollar_exchange_rate() -> pd.DataFrame:
+    """A euro buys 1.25 USD."""
+    return pd.DataFrame([[datetime(2024, 12, 30), 'USD', 1.25]], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
 
 
 @pytest.fixture(name='sample_accounts')

@@ -17,17 +17,18 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-import csv
-import io
+from datetime import datetime
 import json
 import re
 import logging
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pytest
+from openpyxl import load_workbook
 from typer.testing import CliRunner
 from _pytest.fixtures import TopRequest
 
@@ -35,60 +36,31 @@ from pp_terminal.exceptions import InputError
 from pp_terminal.main import app
 
 
-def test_vap_2025_csv_output(request: TopRequest) -> None:
+def test_vap_2024_csv_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     xml_file = fixtures_dir / 'kommer.ids.xml'
-    golden_file = fixtures_dir / 'expected_vap_2025_kommer.csv'
+    golden_file = fixtures_dir / 'expected_vap_2024_kommer.csv'
 
     result = runner.invoke(app, [
         '--file', str(xml_file),
+        '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
-        '--no-cache',
         'simulate', 'vap',
-        '--year', '2025',
-        '--base-rate', '2.53',
-        '--tax-rate', '26.375',
-        '--exempt-rate', '0',
-        '--allowance', '0'
+        '--year', '2024',
+        '--base-rate', '2.29',
+        '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
-    assert result.output == expected_output
+    assert result.stdout == expected_output
 
 
-def test_vap_applies_sparerpauschbetrag(request: TopRequest) -> None:
-    runner = CliRunner()
-    fixtures_dir = request.path.parent.parent / 'fixtures'
-
-    def _total_vap(*extra: str) -> float:
-        result = runner.invoke(app, [
-            '--file', str(fixtures_dir / 'kommer.ids.xml'),
-            '--output', 'csv',
-            '--no-cache',
-            'simulate', 'vap',
-            '--year', '2025',
-            '--base-rate', '2.53',
-            '--tax-rate', '26.375',
-            '--exempt-rate', '0',
-            *extra,
-        ])
-        assert result.exit_code == 0, f"Command failed with: {result.output}"
-        rows = list(csv.DictReader(io.StringIO(result.output)))
-        cols = [c for c in (rows[0].keys() if rows else []) if c not in ('wkn', 'name', 'currency')]
-        return sum(float(r[c]) for r in rows if r.get('name') != 'Related Account Balance'
-                   for c in cols if r[c] not in (None, ''))
-
-    raw = _total_vap('--allowance', '0')
-    relieved = _total_vap('--allowance', '200')
-
-    assert raw > 0
-    assert relieved == pytest.approx(max(0.0, raw - 200 * 26.375 / 100), abs=0.05)  # tax cut by allowance*rate
-
-
-def test_share_sell_csv_output(request: TopRequest) -> None:
+@pytest.mark.parametrize('security', ['99b9419f-8c70-422e-8e8e-05eadb4507ec', 'IE00B4WXJJ64', 'A0RL83'])
+def test_share_sell_csv_output(request: TopRequest, security: str) -> None:
+    """A security is given as its ID, ISIN or WKN."""
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     golden_file = fixtures_dir / 'expected_share_sell_kommer.csv'
@@ -97,9 +69,9 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'csv',
-        '--no-cache',
         'simulate', 'share-sell',
-        '99b9419f-8c70-422e-8e8e-05eadb4507ec',
+        '--lots',
+        security,
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
         '--tax-rate', '26.375'
     ])
@@ -107,7 +79,20 @@ def test_share_sell_csv_output(request: TopRequest) -> None:
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
-    assert result.output == expected_output
+    assert result.stdout == expected_output
+
+
+def test_share_sell_with_an_empty_security_covers_all_securities(request: TopRequest) -> None:
+    """Several securities of the sample have an empty ISIN, which an empty argument must not match."""
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'csv',
+        'simulate', 'share-sell', '', '--tax-rate', '26.375'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert len(result.stdout.splitlines()) > 2
 
 
 @pytest.mark.parametrize('extra, markers', [((), 1), (('--price', '100'), 0)])
@@ -118,11 +103,9 @@ def test_share_sell_marks_only_the_freshness_of_the_latest_price(request: TopReq
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'table',
-        '--no-cache',
         'simulate', 'share-sell',
         '99b9419f-8c70-422e-8e8e-05eadb4507ec',
         '--account-id', 'dc6fac85-6c6e-47f1-a968-2b5b84d90997',
-        '--summary',
         *extra,
     ])
 
@@ -139,17 +122,16 @@ def test_share_sell_summary_aggregates_per_security(request: TopRequest) -> None
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
             '--tax-rate', '26.375',
             *extra,
         ])
         assert result.exit_code == 0, f"Command failed with: {result.output}"
-        rows: list[dict[str, Any]] = json.loads(result.output)
+        rows: list[dict[str, Any]] = json.loads(result.stdout)
         return rows
 
-    lots = _run()
-    plan = _run('--summary')
+    lots = _run('--lots')
+    plan = _run()
 
     assert 'account' in lots[0] and 'account' in plan[0]  # depot surfaced in both views
     assert len(plan) == len({(row['isin'], row['account']) for row in lots})  # one plan row per (security, account)
@@ -169,8 +151,8 @@ def test_share_sell_preserve_allocation(request: TopRequest) -> None:
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
         '--tax-rate', '26.375'
@@ -178,7 +160,7 @@ def test_share_sell_preserve_allocation(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows, "expected at least one lot to be sold"
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)
     assert all('isin' in row for row in rows)
@@ -193,8 +175,8 @@ def test_share_sell_preserve_allocation_reports_class_share(request: TopRequest)
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
         '--tax-rate', '26.375'
@@ -202,7 +184,7 @@ def test_share_sell_preserve_allocation_reports_class_share(request: TopRequest)
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and all('classShare' in row for row in rows)
 
     total_gross = sum(row['grossProceeds'] for row in rows)
@@ -228,15 +210,15 @@ def test_share_sell_uses_configured_taxonomy_for_preserve_allocation(request: To
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--target-net', '1000',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and all(row.get('assetClass') for row in rows)  # allocation preserved via the configured taxonomy
     assert all('classShare' in row for row in rows)
 
@@ -252,14 +234,14 @@ def test_share_sell_configured_taxonomy_ignored_without_target_net(request: TopR
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and not any('assetClass' in row for row in rows)  # no preservation, no asset-class enrichment
 
 
@@ -280,15 +262,15 @@ def test_share_sell_reads_min_amount_from_config(request: TopRequest, tmp_path: 
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(config_file),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', '1000',
             '--tax-rate', '26.375',
         ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)  # target still met
     assert 'were left unsold' in caplog.text  # configured floor applied, small classes reported
 
@@ -304,13 +286,13 @@ def test_share_sell_configured_min_amount_ignored_without_preserve_allocation(re
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
+        '--lots',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert json.loads(result.output)  # plain listing still works
+    assert json.loads(result.stdout)  # plain listing still works
 
 
 def test_share_sell_preserve_allocation_summary_keeps_asset_class(request: TopRequest) -> None:
@@ -321,17 +303,15 @@ def test_share_sell_preserve_allocation_summary_keeps_asset_class(request: TopRe
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(fixtures_dir / 'kommer.toml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'share-sell',
         '--target-net', '1000',
         '--preserve-allocation', 'Anlagekategorien',
-        '--summary',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert rows and all(row.get('assetClass') for row in rows)  # asset class carried into the summary plan
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)  # total still preserved
 
@@ -345,8 +325,8 @@ def test_share_sell_preserve_allocation_min_amount(request: TopRequest, caplog: 
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', '1000',
             '--preserve-allocation', 'Anlagekategorien',
             '--min-amount', '500',
@@ -355,7 +335,7 @@ def test_share_sell_preserve_allocation_min_amount(request: TopRequest, caplog: 
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert sum(row['netProceeds'] for row in rows) == pytest.approx(1000.0, abs=1.0)  # target still met
     assert 'were left unsold' in caplog.text  # classes too small for a valid order skipped and reported
 
@@ -370,13 +350,13 @@ def test_share_sell_target_net_is_hit(request: TopRequest) -> None:
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
             '--output', 'json',
-            '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--target-net', target,
             '--tax-rate', '27.375',
         ])
         assert result.exit_code == 0, f"Command failed with: {result.output}"
-        return float(sum(r['netProceeds'] for r in json.loads(result.output)))
+        return float(sum(r['netProceeds'] for r in json.loads(result.stdout)))
 
     assert _net('300') == pytest.approx(300.0, abs=1.0)
     assert _net('10000') == pytest.approx(10000.0, abs=1.0)
@@ -390,15 +370,15 @@ def test_share_sell_preserve_allocation_requires_target_net(request: TopRequest,
         result = runner.invoke(app, [
             '--file', str(fixtures_dir / 'kommer.ids.xml'),
             '--config', str(fixtures_dir / 'kommer.toml'),
-            '--no-cache',
             'simulate', 'share-sell',
+            '--lots',
             '--preserve-allocation', 'Anlagekategorien',
             '--tax-rate', '26.375'
         ])
 
     assert result.exit_code != 0
     assert isinstance(result.exception, SystemExit)  # aborted with a message, the traceback needs --verbose
-    assert '--preserve-allocation requires --target-net' in caplog.text
+    assert 'preserve-allocation requires a target net' in caplog.text
 
 
 def test_pmt_json_output(request: TopRequest) -> None:
@@ -408,7 +388,6 @@ def test_pmt_json_output(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--return', '5',
         '--end-date', '2056-01-01',
@@ -417,7 +396,7 @@ def test_pmt_json_output(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert len(rows) == 1
     row = rows[0]
     assert {'assumedReturn', 'grossPerYear', 'grossRate', 'netPerYear', 'netPerMonth', 'netRate'} <= row.keys()
@@ -426,13 +405,27 @@ def test_pmt_json_output(request: TopRequest) -> None:
     assert 0 < row['netRate'] <= row['grossRate']
 
 
+@pytest.mark.parametrize('command', [
+    ('pmt', '--end-date', '2060-01-01', '--return', '4'),
+    ('pmt-outlook', '--end-date', '2060-01-01', '--return', '4', '--expected-return', '4', '--volatility', '17'),
+    ('share-sell',),
+])
+def test_json_without_a_result_is_an_empty_list(request: TopRequest, command: tuple[str, ...]) -> None:
+    result = CliRunner().invoke(app, [
+        '--file', str(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'), '--output', 'json',
+        'simulate', *command, '--date', '1990-01-01', '--tax-rate', '26.375'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert json.loads(result.stdout) == []
+
+
 def test_pmt_outlook_json_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     arguments = [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt-outlook',
         '--return', '2',
         '--return', '5',
@@ -448,7 +441,7 @@ def test_pmt_outlook_json_output(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['assumedReturn'] for row in rows] == [2.0, 5.0]
     assert {'netFirstYear', 'netP10', 'netMedian', 'netP90', 'netFinalYearP10', 'shortfallRate'} <= rows[0].keys()
     assert rows[0]['netFirstYear'] < rows[1]['netFirstYear']
@@ -456,13 +449,12 @@ def test_pmt_outlook_json_output(request: TopRequest) -> None:
     assert runner.invoke(app, arguments).output == result.output  # the default seed makes a run reproducible
 
 
-def test_pmt_outlook_per_year(request: TopRequest) -> None:
+def test_pmt_outlook_of_a_single_plan_shows_its_course_over_the_years(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'
     arguments = [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt-outlook',
         '--expected-return', '4',
         '--volatility', '17',
@@ -470,23 +462,19 @@ def test_pmt_outlook_per_year(request: TopRequest) -> None:
         '--end-date', '2036-01-01',
         '--tax-rate', '26.375',
         '--paths', '200',
-        '--per-year',
     ]
 
     result = runner.invoke(app, arguments + ['--return', '4'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['year'] for row in rows] == list(range(2026, 2036))
     assert rows[-1]['grossRate'] == pytest.approx(100.0)
-
-    assert runner.invoke(app, arguments + ['--return', '2', '--return', '4']).exit_code != 0
 
 
 def _pmt_outlook_arguments(request: TopRequest, *returns: str) -> list[str]:
     arguments = [
         '--file', str(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'),
-        '--no-cache',
         'simulate', 'pmt-outlook',
         '--date', '2026-01-01',
         '--end-date', '2036-01-01',
@@ -498,30 +486,13 @@ def _pmt_outlook_arguments(request: TopRequest, *returns: str) -> list[str]:
     return arguments
 
 
-def test_pmt_outlook_shows_the_course_of_a_single_plan_right_away(request: TopRequest) -> None:
-    result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '4') + ['--expected-return', '4', '--volatility', '17'])
+def test_pmt_outlook_compares_several_plans_without_their_course(request: TopRequest) -> None:
+    result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '2', '4') + ['--expected-return', '4', '--volatility', '17'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'Outlook on 2026-01-01' in result.output
-    assert 'Outlook per Year at 4.00%' in result.output
-
-
-def test_pmt_outlook_asks_which_plan_to_show_in_detail(request: TopRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    arguments = _pmt_outlook_arguments(request, '2', '4') + ['--expected-return', '4', '--volatility', '17']
-
-    unattended = CliRunner().invoke(app, arguments)
-    assert unattended.exit_code == 0, f"Command failed with: {unattended.output}"
-    assert 'Outlook per Year' not in unattended.output
-
-    monkeypatch.setattr('pp_terminal.commands.simulate_pmt_outlook.is_interactive', lambda: True)
-    selected = CliRunner().invoke(app, arguments, input='3\n4,0 %\n')
-    assert selected.exit_code == 0, f"Command failed with: {selected.output}"
-    assert '3 is none of 2.00, 4.00' in selected.output
-    assert 'Outlook per Year at 4.00%' in selected.output
-
-    skipped = CliRunner().invoke(app, arguments, input='\n')
-    assert skipped.exit_code == 0, f"Command failed with: {skipped.output}"
-    assert 'Outlook per Year' not in skipped.output
+    assert 'Outlook per Year' not in result.output
+    assert 'Run again with a single --return' in result.output
 
 
 def test_pmt_outlook_prompts_for_missing_assumptions(request: TopRequest) -> None:
@@ -532,13 +503,14 @@ def test_pmt_outlook_prompts_for_missing_assumptions(request: TopRequest) -> Non
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert '2036-01-01T18:00 is not a date in the format YYYY-MM-DD' in result.output
     assert 'Outlook per Year at 4.00%' in result.output
+    assert 'Outlook on' not in result.output
 
 
 def test_pmt_outlook_labels_a_plan_without_return(request: TopRequest) -> None:
     result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '0', '4') + ['--expected-return', '4', '--volatility', '17'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert re.search(r'^\s+0\.00\s', result.output, re.MULTILINE)
+    assert re.search(r'^\s+0\.00%\s', result.output, re.MULTILINE)
 
 
 def test_pmt_outlook_per_year_shows_plain_years_and_rates_including_a_zero_shortfall_rate(request: TopRequest) -> None:
@@ -547,7 +519,7 @@ def test_pmt_outlook_per_year_shows_plain_years_and_rates_including_a_zero_short
     result = CliRunner().invoke(app, arguments)
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert re.search(r'^\s*2026\s+11\.85\s.*\s0\.00\s*$', result.output, re.MULTILINE)
+    assert re.search(r'^\s*2026\s+11\.85%\s.*\s0\.00%\s*$', result.output, re.MULTILINE)
 
 
 def test_pmt_outlook_limits_the_number_of_paths(request: TopRequest) -> None:
@@ -563,7 +535,6 @@ def test_pmt_prompts_for_missing_return_and_end_date(request: TopRequest) -> Non
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ], input='300\n3\n2056\n2056-01-01\n')  # the out-of-range return and the malformed date are asked for again
@@ -579,7 +550,6 @@ def test_pmt_multiple_return_rates(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--return', '2',
         '--return', '5',
@@ -589,7 +559,7 @@ def test_pmt_multiple_return_rates(request: TopRequest) -> None:
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['assumedReturn'] for row in rows] == [2.0, 5.0]
     assert rows[0]['grossPerYear'] < rows[1]['grossPerYear']  # higher assumed return allows a higher withdrawal
 
@@ -604,13 +574,12 @@ def test_pmt_reads_defaults_from_config(request: TopRequest, tmp_path: Path) -> 
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert [row['assumedReturn'] for row in json.loads(result.output)] == [3.0, 6.0]
+    assert [row['assumedReturn'] for row in json.loads(result.stdout)] == [3.0, 6.0]
 
 
 def test_pmt_derives_return_from_allocation(request: TopRequest, tmp_path: Path) -> None:
@@ -629,13 +598,12 @@ def test_pmt_derives_return_from_allocation(request: TopRequest, tmp_path: Path)
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert len(rows) == 1
     assert 0 < rows[0]['assumedReturn'] < 5.0  # blended from the allocation, diluted by cash and lower-return classes
 
@@ -656,25 +624,23 @@ def test_pmt_mixes_fixed_returns_and_allocation_blend(request: TopRequest, tmp_p
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--config', str(config_file),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'pmt',
         '--tax-rate', '26.375',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    rows = json.loads(result.output)
+    rows = json.loads(result.stdout)
     assert [row['assumedReturn'] for row in rows[:2]] == [2.0, 6.0]  # fixed scenarios kept in order
     assert 0 < rows[2]['assumedReturn'] < 5.0  # per-category entry blended into one scenario
 
 
-def test_anonymize_warns_and_keeps_output_clean(request: TopRequest, caplog: pytest.LogCaptureFixture) -> None:
+def test_anonymize_warns_and_keeps_output_clean(request: TopRequest, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     runner = CliRunner()
-    fixtures_dir = request.path.parent.parent / 'fixtures'
+    xml_file = shutil.copy(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml', tmp_path)  # the anonymized copy is written next to the file
 
     with caplog.at_level(logging.WARNING, logger='pp_terminal.main'):
         result = runner.invoke(app, [
-            '--file', str(fixtures_dir / 'kommer.ids.xml'),
-            '--no-cache',
+            '--file', str(xml_file),
             '--anonymize',
             '--output', 'json',
             'view', 'accounts'
@@ -707,7 +673,7 @@ def test_input_files_are_reported_in_verbose_output(
     (config_dir / 'config.toml').write_text(f'file = "{xml_file}"\n', encoding='utf-8')
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
 
-    result = CliRunner().invoke(app, ['--no-cache', '--debug', 'view', 'accounts'])
+    result = CliRunner().invoke(app, ['--debug', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     logged = ''.join(result.output.split())  # rich wraps long paths at terminal width
@@ -719,7 +685,7 @@ def test_input_files_are_reported_in_verbose_output(
 def test_mistyped_field_aborts_without_a_traceback(request: TopRequest) -> None:
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
-    args = ['--file', str(xml_file), '--no-cache', 'view', 'securities', '--fields', 'name,nope']
+    args = ['--file', str(xml_file), 'view', 'securities', '--fields', 'name,nope']
 
     assert isinstance(runner.invoke(app, args).exception, SystemExit)
     assert isinstance(runner.invoke(app, ['--debug', *args]).exception, InputError)
@@ -731,14 +697,14 @@ def test_verbose_logging_flags_are_synonyms(request: TopRequest, flag: str) -> N
     """Both let the underlying error surface instead of the bare abort a normal run produces."""
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'invalid.xml'
-    args = ['--file', str(xml_file), '--no-cache', 'view', 'accounts']
+    args = ['--file', str(xml_file), 'view', 'accounts']
 
     assert isinstance(runner.invoke(app, args).exception, SystemExit)
     assert isinstance(runner.invoke(app, [flag, *args]).exception, InputError)
 
 
 @pytest.mark.parametrize("field", [
-    'bef9d57e-0502-44ff-99c7-f26554d1e9a1',  # the attribute uuid, as the error message on a typo suggests
+    '33333333-3333-3333-3333-333333333333',  # the attribute uuid, as the error message on a typo suggests
     'IBAN',                                  # its friendly name
     'iban',                                  # names match case-insensitively
 ])
@@ -747,7 +713,7 @@ def test_view_accounts_selects_an_account_attribute_by_uuid_or_name(request: Top
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
     result = runner.invoke(app, [
-        '--file', str(xml_file), '--output', 'csv', '--no-cache', 'view', 'accounts', '--fields', f'name,{field}'
+        '--file', str(xml_file), '--output', 'csv', 'view', 'accounts', '--fields', f'name,{field}'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -759,7 +725,7 @@ def test_view_accounts_formats_a_percent_attribute_as_percentage(request: TopReq
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts', '--fields', 'name,Zinssatz'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts', '--fields', 'name,Zinssatz'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert '3.25%' in result.output
@@ -771,7 +737,7 @@ def test_requested_column_is_kept_even_when_it_has_no_values(request: TopRequest
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts', '--fields', 'name,Fiktiv'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts', '--fields', 'name,Fiktiv'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'FIKTIV' in result.output
@@ -783,7 +749,7 @@ def test_columns_from_the_config_file_are_kept_even_when_empty(request: TopReque
     config_file = tmp_path / 'config.toml'
     config_file.write_text(f'file = "{xml_file}"\n\n[commands.view.accounts]\nfields = ["name", "Fiktiv"]\n', encoding='utf-8')
 
-    result = runner.invoke(app, ['--config', str(config_file), '--no-cache', 'view', 'accounts'])
+    result = runner.invoke(app, ['--config', str(config_file), 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'FIKTIV' in result.output
@@ -794,7 +760,7 @@ def test_empty_columns_are_still_pruned_from_the_default_view(request: TopReques
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'account_attribute.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'view', 'accounts'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert 'FIKTIV' not in result.output
@@ -808,7 +774,6 @@ def test_view_accounts_currency_column_order_is_stable(request: TopRequest) -> N
     result = runner.invoke(app, [
         '--file', str(xml_file),
         '--output', 'csv',
-        '--no-cache',
         'view', 'accounts'
     ])
 
@@ -825,14 +790,13 @@ def test_view_securities_csv_output(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(xml_file),
         '--output', 'csv',
-        '--no-cache',
         'view', 'securities'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
 
     expected_output = Path(golden_file).read_text(encoding='utf-8')
-    assert result.output == expected_output
+    assert result.stdout == expected_output
 
 
 def test_view_accounts_json_output(request: TopRequest) -> None:
@@ -844,7 +808,6 @@ def test_view_accounts_json_output(request: TopRequest) -> None:
     result = runner.invoke(app, [
         '--file', str(xml_file),
         '--output', 'json',
-        '--no-cache',
         'view', 'accounts'
     ])
 
@@ -864,21 +827,21 @@ def test_simulate_interest_json_output_is_parseable(request: TopRequest) -> None
     result = runner.invoke(app, [
         '--file', str(fixtures_dir / 'kommer.ids.xml'),
         '--output', 'json',
-        '--no-cache',
         'simulate', 'interest',
         '--interest-rate', '2',
         '--year', '2024'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert json.loads(result.stdout) == [{
-        'name': 'Wertpapierkonto',
-        'currency': 'EUR',
-        'meanBalance': 572.8546212121,
-        'interestRate': '2.0%',
-        'simulatedInterest': 4.2063464864,
-        'actualInterest': None,
-    }]
+    assert json.loads(result.stdout) == [
+        {'name': name, 'currency': currency, 'meanBalance': mean_balance, 'interestRate': '2.0%', 'simulatedInterest': interest, 'actualInterest': None}
+        for name, currency, mean_balance, interest in (
+            ('Fremdwährungskonto USD', 'USD', 324.0, 6.6552475269),
+            ('Tagesgeld', 'EUR', 500.0, 10.2704437144),
+            ('Wertpapierkonto', 'EUR', 578.1557103825, 11.8123306763),
+            ('Fremdwährungskonto GBP', 'GBP', 2000.0, 41.0817748576),
+        )
+    ]
 
 
 def test_missing_file_is_reported_as_a_usage_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -893,7 +856,7 @@ def test_missing_file_is_reported_as_a_usage_error(monkeypatch: pytest.MonkeyPat
 def test_accounts_without_the_id_field_have_no_id_column(request: TopRequest) -> None:
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'csv', 'view', 'accounts', '--fields', 'name,balance'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--output', 'csv', 'view', 'accounts', '--fields', 'name,balance'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     assert result.output.splitlines()[0].startswith('name,')
@@ -903,7 +866,7 @@ def test_excel_total_label_skips_a_leading_numeric_column(request: TopRequest, m
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts', '--fields', 'balance,name'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--output', 'excel', 'view', 'accounts', '--fields', 'balance,name'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     total_row = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
@@ -915,7 +878,7 @@ def test_excel_keeps_the_account_ids(request: TopRequest, monkeypatch: pytest.Mo
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
-    result = CliRunner().invoke(app, ['--file', str(xml_file), '--no-cache', '--output', 'excel', 'view', 'accounts'])
+    result = CliRunner().invoke(app, ['--file', str(xml_file), '--output', 'excel', 'view', 'accounts'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     account_ids = pd.read_excel(next(tmp_path.glob('*.xlsx')))['accountId']
@@ -928,8 +891,8 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
     result = CliRunner().invoke(app, [
-        '--file', str(xml_file), '--no-cache', '--output', 'excel',
-        'simulate', 'vap', '--year', '2025', '--base-rate', '2.53', '--tax-rate', '26.375', '--exempt-rate', '0', '--allowance', '0'
+        '--file', str(xml_file), '--config', str(xml_file.parent / 'kommer_funds.toml'), '--output', 'excel',
+        'simulate', 'vap', '--year', '2024', '--base-rate', '2.29', '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
@@ -940,16 +903,64 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
     assert total['Depot'] == pytest.approx(sheet['Depot'].iloc[:-2].sum())
 
 
+def test_excel_shows_every_column_in_its_unit(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'excel',
+        'simulate', 'share-sell', '--target-net', '1000', '--tax-rate', '26.375'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    header, first_row, *_ = load_workbook(next(tmp_path.glob('*.xlsx'))).active.iter_rows()
+    formats = {title.value: cell.number_format for title, cell in zip(header, first_row)}
+    assert formats['Shares'] == '0.0000####'
+    assert formats['Tax Ratio'] == '0.00%'
+    assert 'EUR' in formats['Net Proceeds']
+
+
+@pytest.mark.parametrize('command, expected', [
+    (('simulate', 'pmt', '--date', '2025-01-21', '--end-date', '2060-01-01', '--return', '4', '--tax-rate', '26.375'), ' 5.16% '),
+    (('simulate', 'share-sell', '--date', '2025-01-21', '--tax-rate', '26.375', '--lots', '--fields', 'securityName,exemptRate'), ' 30.00% '),
+])
+def test_rates_are_shown_in_percent(request: TopRequest, command: tuple[str, ...], expected: str) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), *command], env={'COLUMNS': '200'})
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert expected in result.output
+    assert '€ 120.00' not in result.output  # the exempt rates added up as money
+
+
 def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     fixtures_dir = request.path.parent.parent / 'fixtures'
     monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
 
     result = CliRunner().invoke(app, [
-        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--no-cache', '--output', 'excel',
-        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375', '--summary'
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'excel',
+        'simulate', 'share-sell', '--target-net', '1000', '--preserve-allocation', 'Anlagekategorien', '--tax-rate', '26.375'
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
     total = pd.read_excel(next(tmp_path.glob('*.xlsx'))).iloc[-1]
     assert total['Asset Class'] == 'TOTAL'
     assert pd.isna(total['Class Share'])
+
+
+class _LaterDatetime(datetime):
+    @classmethod
+    def now(cls, tz: Any = None) -> '_LaterDatetime':
+        return cls(2030, 6, 1)
+
+
+@pytest.mark.parametrize('command', ['accounts', 'securities', 'cash-flows', 'taxonomies'])
+def test_view_defaults_to_the_date_of_the_run_not_of_the_start(command: str, request: TopRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    monkeypatch.setattr('pp_terminal.utils.helper.datetime', _LaterDatetime)
+
+    result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), 'view', command])
+
+    assert result.exit_code == 0, result.output
+    assert 'per 2030-06-01' in result.stdout

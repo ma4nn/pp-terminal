@@ -29,7 +29,9 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
-from pp_terminal.commands.view_accounts import calculate_deposit_accounts_sum
+from pp_terminal.commands.view_accounts import calculate_deposit_accounts_sum, prepare_accounts_df
+from pp_terminal.output.strategy import RichOutputStrategy
+from pp_terminal.utils.config import empty_config
 
 
 def test_calculate_sum(request: TopRequest) -> None:
@@ -119,3 +121,10 @@ def test_retired_accounts_are_listed_when_inactive_included() -> None:
 
     assert result.loc[('acc-4', 'EUR'), 'balance'] == 25.0
     assert ('acc-5', 'EUR') in result.index
+
+
+def test_with_balance_only_hides_empty_but_keeps_overdrawn_accounts() -> None:
+    result = prepare_accounts_df(_portfolio_with_empty_and_zeroed_accounts(), empty_config(), RichOutputStrategy(), datetime.now(),
+                                 AccountType.DEPOSIT, include_inactive=True, with_balance_only=True)
+
+    assert list(result.index.get_level_values('accountId')) == ['acc-3', 'acc-4']

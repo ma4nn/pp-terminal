@@ -19,6 +19,8 @@
 
 import typer
 
+from pp_terminal.commands.metadata import command_metadata
+
 app = typer.Typer()
 
 # Lines with a commented-out setting start with "#" directly (e.g. "#rate = 26.375"),
@@ -43,6 +45,10 @@ CONFIG_TEMPLATE = """\
 # Number of decimal places for numeric output.
 #precision = 4
 
+# Convert other currencies into the base currency with the euro reference rates of the European Central Bank.
+# They are loaded once a day from www.ecb.europa.eu, and only if the file contains another currency (similar to what Portfolio Performance does internally).
+#exchange-rates = true
+
 # Taxonomy used for asset-class grouping, by its name in Portfolio Performance.
 #taxonomy = "Asset Allocation"
 
@@ -50,15 +56,20 @@ CONFIG_TEMPLATE = """\
 
 #[tax]
 # Capital gains tax rate in percent (Abgeltungsteuer incl. Soli).
+# With church tax: 27.8186 (8 %) or 27.9951 (9 %).
 #rate = 26.375
-# CSV file(s) with prepaid tax already paid (Vorabpauschale).
+# CSV file(s) with the Vorabpauschale already taxed per share (isin;year;deemed_income), in the base currency of the file.
 #files = ["taxes_paid.csv"]
-# Partial exemption in percent (Teilfreistellung), e.g. 30 for equity funds.
-#exemption-rate = 30.0
-# Attribute UUID whose per-security value overrides exemption-rate.
-#exemption-rate-attribute = "b3c38686-2d22-4b5d-8e38-e61dcf6fdde3"
+# Taxonomy that tells the funds: only securities in a category of [tax.exemption-rates] are funds.
+# Without it every security is a fund without partial exemption.
+#fund-taxonomy = "Wertpapierart"
 # Annual tax-free allowance (Sparerpauschbetrag) in account currency.
 #allowance = 1000.0
+
+# Partial exemption in percent (Teilfreistellung) per category of the fund-taxonomy and its subcategories.
+#[tax.exemption-rates]
+#Aktienfonds = 30.0
+#"Exchange Traded Fund (ETF)" = 30.0
 
 # --- View: accounts ---
 
@@ -94,6 +105,12 @@ CONFIG_TEMPLATE = """\
 # Minimum sale amount per position (must be > 0).
 #min-amount = 500
 
+# --- News ---
+
+#[commands.news]
+# RSS or Atom feeds the "news" command reads, newest articles first.
+#feeds = ["https://www.onvista.de/news/feed/rss.xml"]
+
 # --- Validate: account rules ---
 # One [[...rules]] block per rule. Types: balance-limit,
 # balance-limit-from-attribute, date-passed-from-attribute, vap-liquidity.
@@ -104,7 +121,7 @@ CONFIG_TEMPLATE = """\
 # severity: "error" (default) or "warning".
 #severity = "warning"
 # applies-to: restrict the rule to specific account UUIDs (optional).
-#applies-to = ["c9c57e01-7ea0-4e70-bed9-4656941f7687"]
+#applies-to = ["11111111-2222-3333-4444-555555555555"]
 
 # --- Validate: security rules ---
 # Types: price-staleness, price-limit, price-limit-from-attribute,
@@ -135,6 +152,7 @@ CONFIG_TEMPLATE = """\
 
 
 @app.command(name="init")
+@command_metadata(is_in_menu=False)
 def init_config() -> None:
     """
     Print a sample configuration file with every option commented out.

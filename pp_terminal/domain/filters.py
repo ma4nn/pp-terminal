@@ -149,3 +149,7 @@ def unstack_column_by_currency(df: pd.DataFrame, column: str, base_currency: str
         df_modified = df_modified.sort_values(by=base_currency)
 
     return df_modified
+
+
+def filter_other_currencies(values: pd.Series, base_currency: str) -> pd.Series:
+    return values[(values.round(2) != 0) & (values.index.get_level_values('currency') != base_currency)]

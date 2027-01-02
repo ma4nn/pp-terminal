@@ -27,16 +27,17 @@ import typer
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.output.column_utils import normalize_columns
-from pp_terminal.data.filters import clean_for_display, unstack_column_by_currency, pivot_taxonomy_columns, retired_row_labels, \
+from pp_terminal.domain.filters import clean_for_display, unstack_column_by_currency, pivot_taxonomy_columns, retired_row_labels, \
     filter_not_retired
-from pp_terminal.utils.helper import footer
+from pp_terminal.utils.helper import footer, now_if_unset
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType
-from pp_terminal.output.table_decorator import TableOptions, attribute_value_formatter, percent_attribute_columns
+from pp_terminal.output.table_decorator import TableOptions, attribute_units
 from pp_terminal.commands.message_column import messages_renderer
 from pp_terminal.validation.engine import validate_accounts
 from pp_terminal.utils.config import Config, ConfigModel, command_config
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -70,12 +71,7 @@ def _prepare_df_for_display(
         elif col in df.columns:
             selected_fields.append(col)
 
-    df = df[selected_fields]
-
-    if 'accountId' in df.columns:
-        df = df.set_index('accountId')
-
-    return df
+    return df.set_index('accountId')[[field for field in selected_fields if field != 'accountId']]  # identifies the row also if not shown
 
 
 def _pad_accounts_without_entries(sums: pd.Series, accounts: pd.DataFrame, base_currency: str) -> pd.Series:
@@ -125,7 +121,8 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
     output: OutputStrategy,
     by: datetime,
     account_type: AccountType | None = None,
-    include_inactive: bool = False
+    include_inactive: bool = False,
+    with_balance_only: bool = False
 ) -> pd.DataFrame:
     snapshot = PortfolioSnapshot(portfolio, by)
 
@@ -138,10 +135,14 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
         df2 = calculate_securities_accounts_sum(snapshot, include_inactive)
 
     df = pd.concat([df1, df2])
+    if with_balance_only:
+        df = df[df['balance'].round(2) != 0]
 
     validation_results = validate_accounts(portfolio, snapshot, config)
-    account_ids = df.index.get_level_values('accountId')
-    df['messages'] = account_ids.map(messages_renderer(validation_results, output))
+    render = messages_renderer(validation_results, output)
+    attribute_columns = {uuid: attribute.column for uuid, attribute in portfolio.account_attributes.items()}
+    df['messages'] = [render(account_id, {**attribute_columns, 'balance': currency})
+                      for account_id, currency in zip(df.index.get_level_values('accountId'), df.index.get_level_values('currency'))]
 
     # currency exists both as index level (from balances) and column (from accounts); drop the column
     if 'currency' in df.columns:
@@ -151,17 +152,28 @@ def prepare_accounts_df(  # pylint: disable=too-many-arguments,too-many-position
     return df.pipe(clean_for_display, portfolio.account_attributes)
 
 
+def available_fields(portfolio: Portfolio, config: Config, output: OutputStrategy) -> list[str]:
+    return ['accountId', *prepare_accounts_df(portfolio, config, output, datetime.now(), include_inactive=True).columns]
+
+
+def _configured_fields(ctx: typer.Context, param: typer.CallbackParam, value: str | None) -> str | None:  # pylint: disable=unused-argument
+    return value if value is not None else ','.join(command_config(ctx.obj.config, ViewAccountsConfig).fields or []) or None
+
+
 @app.command(name="accounts")
-def print_accounts(  # pylint: disable=too-many-locals
+@command_metadata(mnemonic='ACCT', title='Accounts', menu_position=0, available_fields=available_fields)
+def print_accounts(  # pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
     ctx: typer.Context,
     type: AccountType | None = None,  # pylint: disable=redefined-builtin
-    by: datetime = datetime.now(),
+    by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the balances (defaults to today)", show_default=False)] = None,
     inactive: Annotated[bool, typer.Option("--inactive", help="Include retired (inactive) accounts")] = False,
-    fields: str | None = None
+    with_balance: Annotated[bool, typer.Option("--with-balance", help="Only show accounts with a balance (hides empty accounts, keeps overdrawn ones)")] = False,
+    fields: Annotated[str | None, typer.Option(callback=_configured_fields)] = None
 ) -> None:
     """
     Show a detailed table with the current balance per deposit account.
     """
+    by = now_if_unset(by)
 
     portfolio = cast(Portfolio, ctx.obj.portfolio)
     output = cast(OutputStrategy, ctx.obj.output)
@@ -169,11 +181,9 @@ def print_accounts(  # pylint: disable=too-many-locals
 
     requested_by_user = fields is not None
     if fields is None:
-        config_fields = command_config(config, ViewAccountsConfig).fields
-        requested_by_user = bool(config_fields)
-        fields = ','.join(config_fields) if config_fields else 'AccountId,Name,Type,Balance,Messages'
+        fields = 'AccountId,Name,Type,Balance,Messages'
 
-    df = prepare_accounts_df(portfolio, config, output, by, type, inactive)
+    df = prepare_accounts_df(portfolio, config, output, by, type, inactive, with_balance)
     snapshot = PortfolioSnapshot(portfolio, by)
 
     uuid_to_name = {uuid: attr.column for uuid, attr in portfolio.account_attributes.items()}
@@ -198,10 +208,9 @@ def print_accounts(  # pylint: disable=too-many-locals
             title=f"Balances on {'All ' if inactive else 'Active '}Accounts",
             caption=f"{len(df)} entries per {by.strftime("%Y-%m-%d")}",
             keep_columns=tuple(df.columns) if requested_by_user else (),
-            show_index=df.index.name == 'accountId',
+            show_index='accountId' in selected_columns_preunstack,
             table_hidden_columns=() if requested_by_user else ('accountId',),
-            value_formatter=attribute_value_formatter(portfolio.account_attributes),
-            non_summable_columns=percent_attribute_columns(portfolio.account_attributes),
+            units=attribute_units(portfolio.account_attributes),
             dimmed_rows=retired_ids
         )
     ))

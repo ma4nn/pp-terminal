@@ -22,18 +22,21 @@ from datetime import datetime
 import pandas as pd
 import pytest
 
-from pp_terminal.commands.simulate_pmt import WithdrawalBase, prepare_pmt_result
+from pp_terminal.commands.simulate_pmt import WithdrawalBase, prepare_pmt_result, withdrawal_base
 from pp_terminal.commands.simulate_pmt_outlook import prepare_pmt_outlook_per_year, prepare_pmt_outlook_result
 from pp_terminal.domain.amortization import MarketAssumption, TaxAssumption
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.utils.config import empty_config
 
+from tests.commands.test_simulate_pmt import _savings_plan_portfolio
+from tests.helpers import held_lots
+
 _DATE = datetime(2025, 1, 1)
 _END_DATE = datetime(2055, 1, 1)
 _YEARS = (_END_DATE - _DATE).days / 365.25
-_BASE = WithdrawalBase(start_capital=100000.0, taxable_gain=40000.0)
-_TAX = TaxAssumption(rate=26.375, allowance=1000.0, taxable_gain=40000.0)
+_BASE = WithdrawalBase(start_capital=100000.0, lots=held_lots((100000.0, 40000.0)))
+_TAX = TaxAssumption(rate=26.375, allowance=1000.0, lots=_BASE.lots)
 _MARKET = MarketAssumption(expected_return=4.0, volatility=17.0)
 
 
@@ -47,6 +50,7 @@ def test_outlook_compares_one_row_per_assumed_return() -> None:
     assert high['shortfallRate'] > low['shortfallRate']
     assert (result['netP10'] < result['netMedian']).all()
     assert (result['netMedian'] < result['netP90']).all()
+    assert (result['worstNetChangeP10'] < 0).all()
 
 
 def test_outlook_omits_the_shortfall_rate_without_a_minimum() -> None:
@@ -76,8 +80,19 @@ def test_first_year_of_the_outlook_matches_simulate_pmt() -> None:
 
     pmt = prepare_pmt_result(portfolio, empty_config(), _DATE, 26.375, [4.0], _END_DATE, allowance=1000.0)
     outlook = prepare_pmt_outlook_result(
-        WithdrawalBase(100000.0, 0.0), _YEARS, [4.0], _MARKET, TaxAssumption(26.375, 1000.0, 0.0), paths=100
+        WithdrawalBase(100000.0, held_lots()), _YEARS, [4.0], _MARKET, TaxAssumption(26.375, 1000.0, held_lots()), paths=100
     )
 
     # the outlook counts 30 whole withdrawals, simulate pmt 10957 days / 365.25 = 29.9986 years
     assert outlook.iloc[0]['netFirstYear'] == pytest.approx(pmt.iloc[0]['netPerYear'], rel=1e-4)
+
+
+def test_first_year_of_the_outlook_taxes_the_same_lots_as_simulate_pmt() -> None:
+    portfolio, end_date = _savings_plan_portfolio({'etf-x': 90.0, 'etf-y': 100.0}), datetime(2045, 1, 1)  # exactly 20 years
+
+    pmt = prepare_pmt_result(portfolio, empty_config(), _DATE, 26.375, [3.0], end_date, allowance=0.0)
+    base = withdrawal_base(portfolio, empty_config(), _DATE, 26.375)
+    outlook = prepare_pmt_outlook_result(base, 20, [3.0], _MARKET, TaxAssumption(26.375, 0.0, base.lots), paths=100)
+
+    assert pmt.iloc[0]['netPerYear'] < pmt.iloc[0]['grossPerYear']
+    assert outlook.iloc[0]['netFirstYear'] == pytest.approx(pmt.iloc[0]['netPerYear'])

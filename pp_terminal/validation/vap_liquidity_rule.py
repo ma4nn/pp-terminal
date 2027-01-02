@@ -18,12 +18,13 @@
 """
 
 import math
-from datetime import datetime
 from typing import Any, cast
 import logging
 import pandas as pd
 
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
+from pp_terminal.data.tax import fund_exempt_rates
 from pp_terminal.domain.vap import calculate_vap_by_account
 from pp_terminal.utils.config import Config, empty_config
 from pp_terminal.validation.base import ValidationRule
@@ -34,13 +35,11 @@ log = logging.getLogger(__name__)
 class VapLiquidityRule(ValidationRule):
     """Validates that deposit account has sufficient balance to cover VAP liability."""
 
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=too-many-locals
-        is_error, message = super().validate(entity, entity_id, context)
-        if not self._should_apply(context):
-            return is_error, message
+    column = 'balance'
 
-        now = datetime.now()
-        vap_year = now.year if now.month == 12 else now.year - 1
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:  # pylint: disable=too-many-locals
+        date = cast(PortfolioSnapshot, context['snapshot']).date
+        vap_year = date.year if date.month == 12 else date.year - 1
 
         portfolio = cast(Portfolio, context.get('portfolio'))
         config = cast(Config, context.get('config') or empty_config())
@@ -48,28 +47,22 @@ class VapLiquidityRule(ValidationRule):
 
         if not portfolio:
             log.debug('VAP liquidity check skipped: no portfolio in context')
-            return False, None
+            return None
 
         vap_totals = calculate_vap_by_account(
             portfolio,
             vap_year,
             config.tax.rate,
-            config.tax.exemption_rate,
-            config.tax.exemption_rate_attribute
+            fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
         )
-
-        if vap_totals is None:
-            log.debug('VAP liquidity check skipped for account %s: no VAP calculated', entity_id)
-            return False, None
 
         vap_liability = vap_totals.get(entity_id, 0.0)
         if math.isclose(vap_liability, 0.0):
             log.debug('VAP liquidity check skipped for account %s: no VAP liability', entity_id)
-            return False, None
+            return None
 
         if balance < vap_liability:
             currency = entity.get('currency', 'EUR')
-            message = f'insufficient balance ({balance:.2f} {currency}) to cover estimated VAP liability ({vap_liability:.2f} {currency}) for {vap_year}'
-            return self.is_error(), message
+            return f'insufficient balance ({balance:.2f} {currency}) to cover estimated VAP liability ({vap_liability:.2f} {currency}) for {vap_year}'
 
-        return False, None
+        return None

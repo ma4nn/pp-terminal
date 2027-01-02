@@ -16,6 +16,14 @@
             <string>sustainable</string>
             <boolean>true</boolean>
           </entry>
+          <entry>
+            <string>aum</string>
+            <long>50000000000</long>
+          </entry>
+          <entry>
+            <string>price-limit</string>
+            <long>1250000000</long>
+          </entry>
         </map>
       </attributes>
       <events/>
@@ -197,6 +205,14 @@
         <target>name.abuchen.portfolio.model.Security</target>
         <type>java.lang.Long</type>
         <converterClass>name.abuchen.portfolio.model.AttributeType$AmountPlainConverter</converterClass>
+      </attribute-type>
+      <attribute-type>
+        <id>price-limit</id>
+        <name>Price Limit</name>
+        <columnLabel>Price Limit</columnLabel>
+        <target>name.abuchen.portfolio.model.Security</target>
+        <type>java.lang.Long</type>
+        <converterClass>name.abuchen.portfolio.model.AttributeType$QuoteConverter</converterClass>
       </attribute-type>
       <attribute-type>
         <id>vendor</id>

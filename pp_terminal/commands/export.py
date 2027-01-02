@@ -27,6 +27,7 @@ import typer
 
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy
+from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -34,6 +35,7 @@ log = logging.getLogger(__name__)
 
 
 @app.command(name="export")
+@command_metadata(is_in_menu=False)
 def export_file(
     ctx: typer.Context,
     output_file: Path = typer.Argument(

@@ -19,15 +19,14 @@
 
 from datetime import datetime
 from pathlib import Path
-import tempfile
 
 import pandas as pd
 import pytest
-from pp_terminal.domain.cost_basis import SellContext
+from pp_terminal.domain.cost_basis import SellContext, calculate_prepaid_tax_per_lot
 
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import SecurityPriceSchema, TransactionSchema
-from pp_terminal.data.tax import calculate_prepaid_tax_per_lot, load_prepaid_tax_data_from_csv
+from pp_terminal.data.tax import load_prepaid_tax_data_from_csv
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from tests.conftest import TAX_RATE, account_security, fifo_sell
@@ -196,7 +195,7 @@ def test_vorabpauschale_csv_missing_data(partial_sell_portfolio: Portfolio) -> N
     assert abs(credit - 37.9147) < 0.01
 
 
-def test_exempt_rate_applied_to_total_capital_gain() -> None:
+def test_exempt_rate_applied_to_total_capital_gain(tmp_path: Path) -> None:
     """
     Test simplified tax formula where exemption rate is applied once to adjusted capital gain.
 
@@ -256,9 +255,8 @@ def test_exempt_rate_applied_to_total_capital_gain() -> None:
     })
 
     # Load CSV and apply exemption rate (simulating what happens with real portfolio)
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False) as f:
-        csv_data.to_csv(f.name, sep=';', index=False)
-        csv_path = Path(f.name)
+    csv_path = tmp_path / 'tax.csv'
+    csv_data.to_csv(csv_path, sep=';', index=False)
 
     csv_data = load_prepaid_tax_data_from_csv(csv_path, portfolio)
 

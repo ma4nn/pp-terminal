@@ -17,14 +17,17 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 import random
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 from typing import Any
 
 import lxml.etree as ET  # pylint: disable=c-extension-no-member
 from faker import Faker
+
+from pp_terminal.exceptions import InputError
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +37,7 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
 
     # Tags that should not be anonymized
     SKIP_TAGS = {
-        'uuid', 'isin', 'wkn', 'tickerSymbol', 'feed', 'feedURL',
+        'uuid', 'isin', 'wkn', 'tickerSymbol', 'feed',
         'currencyCode', 'targetCurrencyCode', 'calendar', 'type',
         'isRetired', 'updatedAt', 'version', 'baseCurrency'
     }
@@ -46,6 +49,13 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
         'portfolioTransaction', 'accountTransaction',
         'transactionFrom', 'transactionTo',
     }
+
+    ATTRIBUTE_VALUE_PARSERS: dict[str, Callable[[str], object]] = {
+        'double': float, 'long': int, 'int': int, 'local-date': date.fromisoformat, 'boolean': {'true': True, 'false': False}.__getitem__
+    }
+
+    # Names that are needed to read the results and to refer to in the config; any other name is chosen by the user
+    KEPT_NAME_PARENT_TAGS = {'security', 'taxonomy', 'root', 'classification', 'attribute-type'}
 
     def __init__(
         self,
@@ -100,8 +110,12 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
 
         if tag == 'name':
             element.text = self._generate_name(element)
+        elif tag == 'dashboard' and 'name' in element.attrib:
+            element.set('name', self.faker.word().capitalize())
         elif tag in ('note', 'details'):
             element.text = self.faker.sentence() if element.text else None
+        elif tag in ('feedURL', 'latestFeedURL'):
+            element.text = None  # may carry an API token
         elif tag == 'date':
             element.text = self._shift_date(element.text)
         elif tag in ('amount', 'forex'):
@@ -114,7 +128,7 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
                 )
         elif tag == 'shares':
             element.text = self._randomize_amount(element.text, element)
-        elif tag == 'price':
+        elif tag in ('price', 'latest'):
             # Price element has 't' (date) and 'v' (value) attributes
             if 't' in element.attrib:
                 element.attrib['t'] = self._shift_date(element.attrib['t'])
@@ -122,6 +136,9 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
                 element.attrib['v'] = self._randomize_amount(
                     element.attrib['v'], element
                 )
+        elif tag in ('high', 'low') and element.getparent() is not None and element.getparent().tag == 'latest':
+            if element.text and element.text != '-1':  # -1 marks a missing value
+                element.text = self._randomize_amount(element.text, element)
         elif tag == 'source':
             element.text = self.faker.file_name(extension="pdf") if element.text else None
         elif tag == 'entry' and element.getparent() is not None and element.getparent().tag == 'map':
@@ -139,12 +156,14 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
             return self.faker.company()
 
         parent_tag = parent.tag
+        if parent_tag in self.KEPT_NAME_PARENT_TAGS:
+            return str(element.text)
         if 'account' in parent_tag.lower():
             return f"{self.faker.word().capitalize()} Account"
         if 'portfolio' in parent_tag.lower():
             return f"{self.faker.word().capitalize()} Portfolio"
 
-        return str(element.text)
+        return self.faker.word().capitalize()  # e.g. of an investment plan or a watchlist
 
     def _shift_date(self, date_str: str | None) -> str:
         """Shift date by random offset."""
@@ -181,6 +200,8 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
             parent = element.getparent()
             parent_tag = parent.tag if parent is not None else ''
             context = f"{element.tag}_{'transaction' if parent_tag in self.TRANSACTION_TAGS else parent_tag}"
+            if element.tag == 'latest' or parent_tag == 'latest':
+                context = 'price_prices'  # the latest quote continues the historical prices
 
             # Get or generate factor
             if context not in self.amount_factors:
@@ -197,26 +218,21 @@ class XmlAnonymizer:  # pylint: disable=too-many-instance-attributes,too-few-pub
             return amount_str
 
     def _anonymize_attribute_entry(self, entry: ET.Element) -> None:  # pylint: disable=c-extension-no-member
-        strings = entry.findall('string')
-        if len(strings) < 2:
+        anonymization = self.config.get(entry[0].text or '') if len(entry) == 2 else None
+        if not anonymization:
             return
 
-        attr_type_uuid = strings[0].text
-        current_value = strings[1].text
+        value = entry[1]
+        if len(value):
+            log.warning('Attribute %s is not anonymized, a value of the type "%s" is not supported', entry[0].text, value.tag)
+        elif value.text:
+            try:
+                generated = self._call_faker_provider(anonymization['provider'], anonymization.get('args', {}))
+                self.ATTRIBUTE_VALUE_PARSERS.get(value.tag, str)(generated)
+            except (AttributeError, TypeError, ValueError, KeyError) as error:  # Portfolio Performance could not open the file
+                raise InputError(f'The provider "{anonymization["provider"]}" of attribute {entry[0].text} does not return a value of the type "{value.tag}": {error}') from error
+            value.text = generated
 
-        if not attr_type_uuid or not current_value:
-            return
-
-        if attr_type_uuid in self.config:
-            config = self.config[attr_type_uuid]
-            provider = config.get('provider')
-            args = config.get('args', {})
-
-            if provider:
-                new_value = self._call_faker_provider(provider, args)
-                if new_value is not None:
-                    strings[1].text = new_value
-
-    def _call_faker_provider(self, provider: str, args: dict[str, Any]) -> str | None:
-        method = getattr(self.faker, provider)
-        return str(method(**args))
+    def _call_faker_provider(self, provider: str, args: dict[str, Any]) -> str:
+        generated = getattr(self.faker, provider)(**args)
+        return str(generated).lower() if isinstance(generated, bool) else str(generated)  # like Portfolio Performance writes it

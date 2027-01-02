@@ -23,7 +23,7 @@
       <attributes>
         <map>
           <entry>
-            <string>bef9d57e-0502-44ff-99c7-f26554d1e9a1</string>
+            <string>33333333-3333-3333-3333-333333333333</string>
             <string>DE00 1234 5678</string>
           </entry>
           <entry>
@@ -145,7 +145,7 @@
         <converterClass>name.abuchen.portfolio.model.AttributeType$DateConverter</converterClass>
       </attribute-type>
       <attribute-type>
-        <id>bef9d57e-0502-44ff-99c7-f26554d1e9a1</id>
+        <id>33333333-3333-3333-3333-333333333333</id>
         <name>IBAN</name>
         <columnLabel>IBAN</columnLabel>
         <target>name.abuchen.portfolio.model.Account</target>

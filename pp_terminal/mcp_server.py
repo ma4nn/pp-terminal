@@ -17,32 +17,34 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import functools
+import hashlib
 import json
 import logging
 import math
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pandas as pd
-import typer
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
-from pp_terminal.commands.view_prices import prepare_prices_df, resolve_security
+from pp_terminal.commands.view_prices import prepare_prices_df
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
-from pp_terminal.data.filters import clean_for_display
-from pp_terminal.data.tax import load_prepaid_tax_data
-from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.filters import clean_for_display
+from pp_terminal.data.tax import category_exempt_rates, fund_exempt_rates, load_prepaid_tax_data
+from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.domain.schemas import AccountType
-from pp_terminal.data.pp_portfolio_builder import CachedPpPortfolioBuilder
+from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
+from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import JsonOutputStrategy, iso_dates
-from pp_terminal.utils.cache import checksum
-from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.vap import calculate_vap, get_base_rate_for_year, add_account_balances
+from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates
 from pp_terminal.utils.config import Config
 
 log = logging.getLogger(__name__)
@@ -66,17 +68,20 @@ Tool selection guide:
 - "Show historical prices for X" / "Price history of X" → query_security_prices
 - "Calculate Vorabpauschale" / "VAP for year X" → simulate_vap
 
-The sell/FIFO tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
+The sell/FIFO/price tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
 or an internal securityId UUID. Prefer ISIN when available.
 
 All dates are ISO format strings (e.g. '2025-06-15'). All monetary amounts are in the security's
 native currency. Tax rates are in percent (e.g. 26.375 for German Abgeltungssteuer + Soli).
 """
 
-_DEFAULT_PRICE_LIMIT = 250
 _SUMMARY_COLUMNS = ['securityName', 'account', 'currency', 'shares', 'salePrice', 'costBasis',
                     'fees', 'grossProceeds', 'capitalGain', 'deemedIncome',
                     'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
+
+
+def _parse_date(date: str) -> datetime:
+    return datetime.fromisoformat(date).replace(tzinfo=None)  # as written, the bookings have no time zone either
 
 
 def _is_empty(value: Any) -> bool:
@@ -95,25 +100,44 @@ def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     ]
 
 
-def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: disable=too-many-locals,too-many-statements
-    builder = CachedPpPortfolioBuilder()
+def _report_input_errors[**P, R](reported_as: type[ToolError | ResourceError]) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """MCPServer hides the message of any exception other than ToolError/ResourceError from the client."""
+    def decorator(handler: Callable[P, R]) -> Callable[P, R]:
+        @functools.wraps(handler)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            try:
+                return handler(*args, **kwargs)
+            except (InputError, ValueError) as error:
+                raise reported_as(str(error)) from error
+        return wrapper
+    return decorator
+
+
+def _checksum(file_path: Path) -> str:
+    with file_path.open('rb') as file:
+        return hashlib.file_digest(file, 'sha256').hexdigest()
+
+
+def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfolio] | None = None) -> MCPServer:  # pylint: disable=too-many-locals,too-many-statements
+    load = load or functools.partial(PpPortfolioBuilder().construct, file_path)
     output = JsonOutputStrategy()  # plain (icon-free) validation messages for MCP records
     state: dict[str, Any] = {
-        'portfolio': builder.construct(file_path),
-        'checksum': checksum(file_path),
+        'checksum': _checksum(file_path),  # before loading, so a save meanwhile is loaded again
+        'portfolio': load(),
     }
 
-    mcp = FastMCP(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
+    mcp = MCPServer(_MCP_NAME, instructions=_MCP_INSTRUCTIONS)
 
     def _ensure_fresh_portfolio() -> Portfolio:
-        current_checksum = checksum(file_path)
+        current_checksum = _checksum(file_path)
         if current_checksum != state['checksum']:
             log.info("XML file changed, rebuilding portfolio")
-            state['portfolio'] = builder.construct(file_path)
+            state['portfolio'] = load()
             state['checksum'] = current_checksum
         return cast(Portfolio, state['portfolio'])
 
     @mcp.resource("portfolio://accounts", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def accounts_resource() -> str:
         """All portfolio accounts (deposit and securities) with their metadata."""
         portfolio = _ensure_fresh_portfolio()
@@ -123,6 +147,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.resource("portfolio://securities", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def securities_resource() -> str:
         """All portfolio securities with their metadata."""
         portfolio = _ensure_fresh_portfolio()
@@ -131,13 +156,18 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return json.dumps(_clean_records(df))
 
     @mcp.resource("portfolio://taxonomies", mime_type="application/json")
+    @_report_input_errors(ResourceError)
     def taxonomies_resource() -> str:
-        """All taxonomies with their categories and assignment counts."""
+        """All taxonomies with their categories, assignment counts, market value and allocation (share of the total value in the base currency, unconverted without an exchange rate) against the target
+        allocation, and the exempt rate (Teilfreistellung) in percent of the categories of funds."""
         portfolio = _ensure_fresh_portfolio()
-        df = prepare_taxonomies_df(portfolio)
+        fund_taxonomy = config.tax.fund_taxonomy
+        exempt_rates = category_exempt_rates(portfolio, fund_taxonomy, config.tax.exemption_rates) if fund_taxonomy is not None else None
+        df = prepare_taxonomies_df(portfolio, exempt_rates=exempt_rates)
         return json.dumps(_clean_records(df))
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_securities(
         date: str | None = None,
         include_inactive: bool = False,
@@ -156,43 +186,42 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             in_stock_only: If true, only show securities with shares > 0
         """
         portfolio = _ensure_fresh_portfolio()
-        by_date = datetime.fromisoformat(date) if date else datetime.now()
+        by_date = _parse_date(date) if date else datetime.now()
         df = prepare_securities_df(portfolio, config, output, by_date, include_inactive, in_stock_only)
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_security_prices(
         security: str,
         from_date: str | None = None,
         to_date: str | None = None,
-        limit: int | None = _DEFAULT_PRICE_LIMIT,
+        limit: int | None = 250,
     ) -> list[dict[str, Any]]:
-        """List historical prices for a security in chronological order.
+        """List the historical prices of a security from oldest to newest.
 
-        Returns up to `limit` most recent entries, still ordered chronologically (oldest to newest).
-        Defaults to 250 entries (approx. one trading year) to keep responses concise; pass `null` to
-        return all matching prices. Each row shows: date (ISO string 'YYYY-MM-DD'), price (in the
-        security's native currency), and currency (when set on the security).
-        Use query_securities first to discover ISINs or securityId UUIDs.
+        Each row shows: date, price (in the currency of the security) and currency (if set).
 
         Args:
             security: ISIN (e.g. 'IE00B4L5Y983'), WKN, or securityId UUID (required)
             from_date: Inclusive start date as ISO string, e.g. '2024-01-01' (defaults to earliest available)
             to_date: Inclusive end date as ISO string, e.g. '2025-12-31' (defaults to latest available)
-            limit: Maximum number of most recent entries to return in chronological order (defaults to 250; pass null for all)
+            limit: Number of the most recent prices to return (defaults to 250, about one trading year; pass null for all)
         """
         portfolio = _ensure_fresh_portfolio()
         security_id = resolve_security(portfolio, security)
-        parsed_from = datetime.fromisoformat(from_date) if from_date else None
-        parsed_to = datetime.fromisoformat(to_date) if to_date else None
+        parsed_from = _parse_date(from_date) if from_date else None
+        parsed_to = _parse_date(to_date) if to_date else None
         df = prepare_prices_df(portfolio, security_id, parsed_from, parsed_to, limit)
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_accounts(
         date: str | None = None,
-        account_type: str | None = None,
+        account_type: Literal['DEPOSIT', 'SECURITIES'] | None = None,
         include_inactive: bool = False,
+        with_balance_only: bool = False,
     ) -> list[dict[str, Any]]:
         """List all accounts with balances and validation warnings.
 
@@ -203,14 +232,16 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             date: Valuation date as ISO string (defaults to today)
             account_type: Filter by type: 'DEPOSIT' (= cash) or 'SECURITIES' (= portfolio)
             include_inactive: If true, also list retired accounts, which are hidden by default
+            with_balance_only: If true, only show accounts with a non-zero balance (overdrawn ones included)
         """
         portfolio = _ensure_fresh_portfolio()
-        by_date = datetime.fromisoformat(date) if date else datetime.now()
+        by_date = _parse_date(date) if date else datetime.now()
         parsed_type = AccountType[account_type] if account_type else None
-        df = prepare_accounts_df(portfolio, config, output, by_date, parsed_type, include_inactive)
+        df = prepare_accounts_df(portfolio, config, output, by_date, parsed_type, include_inactive, with_balance_only)
         return _clean_records(df.reset_index())
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_cash_flows(
         date: str | None = None,
         account_id: str | None = None,
@@ -244,21 +275,23 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
                 together with account_id.
         """
         portfolio = _ensure_fresh_portfolio()
-        by_date = datetime.fromisoformat(date) if date else datetime.now()
+        by_date = _parse_date(date) if date else datetime.now()
         resolved_account_id = resolve_deposit_account(portfolio, account_id) if account_id else None
         df = prepare_cash_flows_df(portfolio, by_date, resolved_account_id, include_transfers)
         return _clean_records(df)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_vap(
         year: int | None = None,
         tax_rate: float | None = None,
     ) -> list[dict[str, Any]]:
         """Calculate German preliminary lump-sum tax (Vorabpauschale/VAP) per security for a given year (section 18 InvStG).
 
-        Each row is one security showing: securityId, name, WKN, currency, and one column per
-        securities account with the VAP amount. A 'Related Account Balance' row shows whether
-        the linked deposit account has sufficient funds to cover the tax.
+        Each row is one security showing: securityId, name, WKN, currency, exemptRate (Teilfreistellung in
+        percent) and one column per securities account with the VAP amount. A 'Related Account Balance' row shows whether
+        the linked deposit account has sufficient funds to cover the tax. The Sparerpauschbetrag is not applied,
+        so the amounts are an upper bound.
 
         Args:
             year: Tax year (defaults to last year)
@@ -270,26 +303,24 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         base_rate_pct = get_base_rate_for_year(effective_year)
         tax_rate_pct = tax_rate if tax_rate is not None else config.tax.rate
 
-        snapshot_begin = PortfolioSnapshot(portfolio, datetime(effective_year, 1, 2))
-        snapshot_end = PortfolioSnapshot(portfolio, datetime(effective_year, 12, 31))
+        snapshot_begin, snapshot_end = vap_period_snapshots(portfolio, effective_year)
 
-        result = calculate_vap(
-            snapshot_begin, snapshot_end,
-            base_rate_pct, tax_rate_pct, exempt_rate_percent=config.tax.exemption_rate, exempt_rate_attr_uuid=config.tax.exemption_rate_attribute
-        )
+        exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
+        result = calculate_vap(snapshot_begin, snapshot_end, base_rate_pct, tax_rate_pct, exempt_rates)
 
         if result.empty:
             return []
 
-        result = add_account_balances(result, portfolio, snapshot_end)
+        result = add_account_balances(add_exempt_rates(result, exempt_rates), portfolio, snapshot_end)
         return _clean_records(result)
 
     def _sell_defaults(date: str | None, tax_rate: float | None) -> tuple[datetime, float]:
-        sell_date = datetime.fromisoformat(date) if date else datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        sell_date = _parse_date(date) if date else datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         effective_tax_rate = tax_rate if tax_rate is not None else config.tax.rate
         return sell_date, effective_tax_rate
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def query_fifo_lots(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         security: str | None = None,
         account_id: str | None = None,
@@ -320,9 +351,10 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             portfolio, config, sell_date, effective_tax_rate,
             security_id, account_id, price=price, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_all(
         date: str | None = None,
         tax_rate: float | None = None,
@@ -353,6 +385,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         return _clean_records(summarize_sell_plan(lots)[_SUMMARY_COLUMNS])
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_shares(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         security: str,
         shares: float | None = None,
@@ -386,9 +419,10 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             portfolio, config, sell_date, effective_tax_rate,
             security_id, account_id, shares=shares, price=price, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_target_net(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         target_net: float,
         security: str | None = None,
@@ -409,7 +443,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         consolidates within a class onto the most tax-efficient securities (so redundant holdings of
         the same class need not all be sold). Answers 'get X EUR net without changing my allocation'.
         With a taxonomy, pass min_amount to skip asset classes whose gross sale would fall below it
-        (avoids dust trades); the remaining classes still reach the full target.
+        (avoids dust trades); the total may then miss the target, so compare the summed proceeds.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
         capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
@@ -423,7 +457,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             date: Sale date as ISO string, e.g. '2025-06-15' (defaults to today)
             tax_rate: Personal tax rate in percent (defaults to config or 26.375%)
             taxonomy: Preserve the current asset allocation using this taxonomy's classes (defaults to pure tax minimization)
-            min_amount: Minimum gross sale per asset class; smaller classes are skipped (requires taxonomy)
+            min_amount: Minimum gross size per sell order; asset classes too small for one stay unsold (requires taxonomy)
         """
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
@@ -435,9 +469,10 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             security_id, account_id, target_net=target_net,
             taxonomy=taxonomy, min_amount=min_amount, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     @mcp.tool()
+    @_report_input_errors(ToolError)
     def simulate_sell_target_gross(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         target_gross: float,
         security: str | None = None,
@@ -456,7 +491,8 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
         Pass a taxonomy to instead preserve the current asset allocation while realizing the target: each asset
         class of that Portfolio Performance taxonomy sheds the same fraction of its market value (drawing the most
         tax-efficient securities within each class first). With a taxonomy, pass min_amount to skip asset classes
-        whose gross sale would fall below it (avoids dust trades); the remaining classes still reach the full target.
+        whose gross sale would fall below it (avoids dust trades); the total may then miss the target, so compare
+        the summed proceeds.
         Uses latest known prices. Each row is one FIFO lot showing: securityName, isin, purchase date,
         shares to sell, currency, purchasePrice, costBasis, fees, salePrice, grossProceeds,
         capitalGain, deemedIncome (Vorabpauschale), exemptRate (Teilfreistellung in percent), taxableGain, totalTax,
@@ -470,7 +506,7 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             date: Sale date as ISO string, e.g. '2025-06-15' (defaults to today)
             tax_rate: Personal tax rate in percent (defaults to config or 26.375%)
             taxonomy: Preserve the current asset allocation using this taxonomy's classes (defaults to pure tax minimization)
-            min_amount: Minimum gross sale per asset class; smaller classes are skipped (requires taxonomy)
+            min_amount: Minimum gross size per sell order; asset classes too small for one stay unsold (requires taxonomy)
         """
         portfolio = _ensure_fresh_portfolio()
         sell_date, effective_tax_rate = _sell_defaults(date, tax_rate)
@@ -482,15 +518,6 @@ def create_mcp_server(file_path: Path, config: Config) -> FastMCP:  # pylint: di
             security_id, account_id, target_gross=target_gross,
             taxonomy=taxonomy, min_amount=min_amount, tax_csv_data=tax_csv_data
         )
-        return _clean_records(result) if not result.empty else []
+        return _clean_records(result)
 
     return mcp
-
-
-def start_mcp(ctx: typer.Context) -> None:
-    """Start MCP server for AI client access to portfolio data."""
-    file_path = cast(Path, ctx.obj.source_file)
-    config = cast(Config, ctx.obj.config)
-
-    mcp = create_mcp_server(file_path, config)
-    mcp.run(transport='stdio')

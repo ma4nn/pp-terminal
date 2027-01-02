@@ -19,7 +19,7 @@
 
 import pytest
 
-from pp_terminal.utils.helper import format_money
+from pp_terminal.utils.helper import format_money, format_percent
 from pp_terminal.domain.schemas import Money
 
 
@@ -54,3 +54,13 @@ def test_format_money(expected: str, money: Money, currency: str, locale_value: 
 ])
 def test_format_money_as_whole_amount(expected: str, money: Money, currency: str, locale_value: str) -> None:
     assert format_money(money, currency, locale_value, whole=True) == expected
+
+
+@pytest.mark.parametrize('expected, percent, locale_value', [
+    ('5,16%', 0.0516, 'de_DE'),
+    ('-5.16%', -0.0516, 'en_US'),
+    ('5.16%', 0.0516, None),
+    ('', float('nan'), 'de_DE'),
+])
+def test_format_percent(expected: str, percent: float, locale_value: str | None) -> None:
+    assert format_percent(percent, locale_value) == expected

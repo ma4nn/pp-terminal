@@ -159,12 +159,12 @@ def test_cli_reports_cash_flows_for_one_account(request: TopRequest) -> None:
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
     result = CliRunner().invoke(app, [
-        '--file', str(xml_file), '--output', 'json', '--no-cache',
+        '--file', str(xml_file), '--output', 'json',
         'view', 'cash-flows', '--account', 'Tagesgeld',
     ])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert json.loads(result.output) == [
+    assert json.loads(result.stdout) == [
         {'currency': 'EUR', 'totalDeposits': 500.0, 'totalWithdrawals': 0.0, 'netContributions': 500.0, 'transactionCount': 1},
     ]
 
@@ -173,7 +173,7 @@ def test_cli_rejects_an_unknown_account(request: TopRequest) -> None:
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
     result = CliRunner().invoke(app, [
-        '--file', str(xml_file), '--output', 'json', '--no-cache',
+        '--file', str(xml_file), '--output', 'json',
         'view', 'cash-flows', '--account', 'Nope',
     ])
 

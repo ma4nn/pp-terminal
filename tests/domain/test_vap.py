@@ -28,7 +28,7 @@ import pytest
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import TransactionType, AccountType, Percent, Money, VapResultSchema, SecuritySchema
-from pp_terminal.domain.vap import calculate_vap, apply_allowance_to_vap, get_base_rate_for_year
+from pp_terminal.domain.vap import calculate_vap, calculate_vap_by_account, calculate_vap_by_security, get_base_rate_for_year, vap_period_snapshots
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from tests.conftest import TAX_RATE
 
@@ -48,6 +48,11 @@ def provide_sample_prices() -> pd.DataFrame:
         [datetime(2018, 1, 10), '1234567890', 246.66],
     ], columns=['date', 'securityId', 'price'])
             .set_index(['date', 'securityId']))
+
+
+def _exempt_rates(portfolio: Portfolio, exempt_rate: Percent) -> pd.Series:
+    """Every security of the portfolio as a fund with the given exempt rate."""
+    return pd.Series(exempt_rate, index=portfolio.securities.index)
 
 
 def test_calculate_empty_if_no_security_prices(sample_accounts: pd.DataFrame, sample_transactions: pd.DataFrame, sample_securities: pd.DataFrame, sample_prices: pd.DataFrame) -> None:
@@ -73,7 +78,7 @@ def test_inyear_buy(sample_accounts: pd.DataFrame, sample_transactions: pd.DataF
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, 2.29, TAX_RATE, exempt_rate_percent=0.0)
+    result = calculate_vap(snapshot_begin, snapshot_end, 2.29, TAX_RATE)
 
     assert not result.empty
     assert_frame_equal(expected_df, result.round(2))
@@ -97,7 +102,7 @@ def _vap_2024(portfolio: Portfolio) -> DataFrame[VapResultSchema]:
         PortfolioSnapshot(portfolio, datetime(2024, 12, 31)),
         base_rate_percent=2.29,
         tax_rate_percent=TAX_RATE,
-        exempt_rate_percent=30)
+        exempt_rates=_exempt_rates(portfolio, 30.0))
 
 
 def test_buy_on_january_first_is_not_double_counted(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
@@ -112,6 +117,22 @@ def test_december_buy_counts_one_twelfth(sample_accounts: pd.DataFrame, sample_s
     result = _vap_2024(_single_buy_portfolio(sample_accounts, sample_securities, datetime(2024, 12, 6)))
 
     assert result.loc['1234567890', 'Testdepot'] == pytest.approx(295.95 / 12, abs=0.01)
+
+
+@pytest.mark.parametrize('first_price_date, warned', [(datetime(2024, 1, 2), False), (datetime(2024, 6, 3), True)])
+def test_fund_without_price_at_the_beginning_of_the_year_is_based_on_its_first_price_with_a_warning(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        sample_accounts: pd.DataFrame, sample_transactions: pd.DataFrame, sample_securities: pd.DataFrame, caplog: pytest.LogCaptureFixture, first_price_date: datetime, warned: bool
+) -> None:
+    prices = pd.DataFrame([
+        [first_price_date, '1234567890', 200.0],
+        [datetime(2024, 12, 30), '1234567890', 250.0],
+    ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = Portfolio(sample_accounts, sample_transactions, sample_securities, prices)
+
+    result = calculate_vap(*vap_period_snapshots(portfolio, 2024), base_rate_percent=2.29, tax_rate_percent=100)
+
+    assert result.loc['1234567890', 'Testdepot'] == pytest.approx(5 * 200 * 0.7 * 0.0229)
+    assert ('No price of Some Share at the beginning of 2024' in caplog.text) is warned
 
 
 # @see https://github.com/MStrecke/vorabpauschale/blob/master/test.ini
@@ -174,13 +195,19 @@ def test_single_security_buy_only(   # pylint: disable=too-many-arguments,too-ma
         snapshot_end,
         base_rate_percent=base_rate_percent,
         tax_rate_percent=tax_rate_percent,
-        exempt_rate_percent=30)
+        exempt_rates=_exempt_rates(snapshot_end.portfolio, 30.0))
 
     if expected_tax_value == 0:
         assert result.empty
     else:
         assert not result.empty
         assert_frame_equal(expected_df, round(result, 2))
+
+
+def _kommer_exempt_rates(portfolio: Portfolio) -> pd.Series:
+    """The funds of the demo portfolio by its "Teilfreistellung" attribute, where 100% marks the stocks."""
+    rates = (portfolio.securities['2baac2d0-459b-4b41-a0ef-d7dad0866892'].astype(float) * 100).round(6).fillna(30.0)
+    return rates[rates < 100]
 
 
 def test_kommer_2023(request: TopRequest) -> None:
@@ -198,7 +225,7 @@ def test_kommer_2023(request: TopRequest) -> None:
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2023), TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
+    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2023), TAX_RATE, _kommer_exempt_rates(portfolio))
 
     assert not result.empty
     assert_frame_equal(expected_df, result.round(5))
@@ -227,7 +254,7 @@ def test_kommer_2024(request: TopRequest) -> None:
     expected_df.index.name = 'securityId'
     expected_df = VapResultSchema.validate(expected_df)
 
-    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2024), TAX_RATE, 30.0, '2baac2d0-459b-4b41-a0ef-d7dad0866892')
+    result = calculate_vap(snapshot_begin, snapshot_end, get_base_rate_for_year(2024), TAX_RATE, _kommer_exempt_rates(portfolio))
 
     assert_frame_equal(expected_df, result.round(5))
 
@@ -260,40 +287,15 @@ def test_full_exempt_rate(request: TopRequest) -> None:
     snapshot_begin = PortfolioSnapshot(portfolio, datetime(2021, 1, 2))
     snapshot_end = PortfolioSnapshot(portfolio, datetime(2021, 12, 31))
 
-    result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rate_percent=100.0)
+    result = calculate_vap(snapshot_begin, snapshot_end, base_rate_percent=2.0, tax_rate_percent=TAX_RATE, exempt_rates=_exempt_rates(portfolio, 100.0))
 
     assert result.empty
 
 
-def _vap_table() -> DataFrame[VapResultSchema]:
-    """Two securities in one account, VAP tax 100 and 300 (grand total 400)."""
-    frame = pd.DataFrame({
-        'wkn': ['W1', 'W2'], 'name': ['ETF A', 'ETF B'], 'currency': ['EUR', 'EUR'], 'Depot': [100.0, 300.0],
-    })
-    return VapResultSchema.validate(frame)
-
-
-def test_apply_allowance_to_vap_reduces_total_by_allowance_times_rate() -> None:
-    relieved = apply_allowance_to_vap(_vap_table(), allowance=1000.0, tax_rate=26.375)
-
-    # total VAP tax 400 - 1000*0.26375 (263.75) = 136.25, split proportionally 1:3
-    assert relieved['Depot'].sum() == pytest.approx(400.0 - 263.75)
-    assert relieved.loc[0, 'Depot'] == pytest.approx(relieved.loc[1, 'Depot'] / 3)
-
-
-def test_apply_allowance_to_vap_never_goes_negative() -> None:
-    relieved = apply_allowance_to_vap(_vap_table(), allowance=1_000_000.0, tax_rate=26.375)
-
-    assert relieved['Depot'].sum() == pytest.approx(0.0)  # allowance dwarfs the VAP -> no tax owed
-
-
-def test_apply_allowance_to_vap_zero_is_noop() -> None:
-    relieved = apply_allowance_to_vap(_vap_table(), allowance=0.0, tax_rate=26.375)
-
-    assert relieved['Depot'].sum() == pytest.approx(400.0)
-
-
-def _distribution_portfolio(sample_securities: pd.DataFrame, end_price: float, depot_shares: dict[str, float], payouts: list[tuple[datetime, str, str, float]], buy_dates: dict[str, datetime] | None = None) -> Portfolio:
+def _distribution_portfolio(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        sample_securities: pd.DataFrame, end_price: float, depot_shares: dict[str, float], payouts: list[tuple[datetime, str, str, float]],
+        buy_dates: dict[str, datetime] | None = None, reference_accounts: dict[str, str] | None = None
+) -> Portfolio:
     accounts = pd.DataFrame([
         ['Depot A', AccountType.SECURITIES.value, 'EUR'],
         ['Depot B', AccountType.SECURITIES.value, 'EUR'],
@@ -301,19 +303,23 @@ def _distribution_portfolio(sample_securities: pd.DataFrame, end_price: float, d
         ['Konto L', AccountType.DEPOSIT.value, 'EUR'],
     ], columns=['name', 'type', 'currency'], index=['A', 'B', 'K', 'L'])
     accounts.index.name = 'accountId'
+    if reference_accounts is not None:
+        accounts['referenceAccount'] = accounts.index.map(reference_accounts)
     prices = pd.DataFrame([
         [datetime(2023, 12, 5), '1234567890', 50.0],
         [datetime(2024, 12, 31), '1234567890', end_price],
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
-    # Portfolio Performance books a 0.25 per share gross distribution on the deposit account with the entitled shares;
-    # in a foreign currency the amount is the gross value, otherwise the net value next to the taxes
+    # Portfolio Performance books a 0.25 per share gross distribution on the deposit account with the entitled shares:
+    # the amount is the net value next to the taxes and fees, a foreign currency payout also carries its gross value (here at 0.8 EUR)
     transactions = pd.DataFrame([
-        [(buy_dates or {}).get(depot, datetime(2023, 12, 6)), TransactionType.BUY.value, shares * 50.0, shares, '1234567890', depot, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]
+        [(buy_dates or {}).get(depot, datetime(2023, 12, 6)), TransactionType.BUY.value, shares * 50.0, shares, '1234567890', depot, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None, None]
         for depot, shares in depot_shares.items()
     ] + [
-        [date, TransactionType.DIVIDENDS.value, shares * (0.25 if currency != 'EUR' else 0.1875), shares, '1234567890', deposit, AccountType.DEPOSIT.value, currency, shares * 0.0625, 0.0]
+        [date, TransactionType.DIVIDENDS.value, shares * (0.125 if currency != 'EUR' else 0.175), shares, '1234567890', deposit, AccountType.DEPOSIT.value, 'EUR',
+         shares * 0.0625, shares * 0.0125, shares * 0.25 if currency != 'EUR' else None, currency if currency != 'EUR' else None]
         for date, deposit, currency, shares in payouts
-    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+    ], columns=['date', 'type', 'amount', 'shares', 'securityId', 'accountId', 'accountType', 'currency', 'taxes', 'fees', 'forexGrossValue', 'forexCurrency']
+    ).set_index(['date', 'accountId', 'securityId'])
 
     return Portfolio(accounts, transactions, sample_securities, prices)
 
@@ -404,9 +410,9 @@ def test_distribution_without_share_count_is_ignored(sample_accounts: pd.DataFra
 
 
 def test_distribution_fees_are_part_of_the_gross_distribution(sample_accounts: pd.DataFrame, sample_securities: pd.DataFrame) -> None:
-    # 500 gross = 365 credited + 125 taxes + 10 fees, PpPortfolioBuilder deducts the fees from the credited amount once more
+    # 500 gross = 365 credited + 125 taxes + 10 fees
     result = _vap_2024(_single_buy_portfolio(sample_accounts, sample_securities, datetime(2023, 12, 6), [
-        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, 355.0, 2000.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 125.0, 10.0],
+        [datetime(2024, 6, 4), TransactionType.DIVIDENDS.value, 365.0, 2000.0, '1234567890', '2', AccountType.DEPOSIT.value, 'EUR', 125.0, 10.0],
     ]))
 
     assert result.loc['1234567890', 'Testdepot'] == pytest.approx(203.64, abs=0.01)
@@ -461,3 +467,42 @@ def test_distribution_on_december_31_with_time_of_day_is_deducted(sample_securit
     result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 2000.0}, [(datetime(2024, 12, 31, 10), 'K', 'EUR', 2000.0)]))
 
     assert result.loc['1234567890', 'Depot A'] == pytest.approx(203.64, abs=0.01)
+
+
+def test_distribution_for_a_single_share_has_a_share_count_and_is_deducted(sample_securities: pd.DataFrame) -> None:
+    result = _vap_2024(_distribution_portfolio(sample_securities, 62.5, {'A': 1.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 1.0)]))
+
+    assert result.loc['1234567890', 'Depot A'] == pytest.approx(0.1018, abs=0.0001)
+
+
+@pytest.mark.parametrize('year, first_trading_day', [(2024, datetime(2024, 1, 2)), (2027, datetime(2027, 1, 4))])
+def test_vap_period_begins_with_the_first_trading_day_of_the_year(sample_securities: pd.DataFrame, year: int, first_trading_day: datetime) -> None:
+    snapshot_begin, snapshot_end = vap_period_snapshots(_distribution_portfolio(sample_securities, 62.5, {'A': 1.0}, []), year)
+
+    assert snapshot_begin.date == first_trading_day
+    assert snapshot_end.date == datetime(year, 12, 31)
+
+
+def test_vap_by_security_sums_up_the_securities_accounts(sample_securities: pd.DataFrame) -> None:
+    portfolio = _distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)])
+
+    assert calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).to_dict() == {'1234567890': pytest.approx(152.73 + 50.91, abs=0.01)}
+
+
+@pytest.mark.parametrize('reference_accounts, expected', [
+    ({'A': 'K', 'B': 'K'}, {'K': 152.73 + 50.91}),
+    ({'A': 'K', 'B': 'L'}, {'K': 152.73, 'L': 50.91}),
+    ({'A': 'K'}, {'K': 152.73}),
+    (None, {}),
+])
+def test_vap_by_account_is_charged_to_the_reference_account(sample_securities: pd.DataFrame, reference_accounts: dict[str, str] | None, expected: dict[str, float]) -> None:
+    portfolio = _distribution_portfolio(sample_securities, 62.5, {'A': 1500.0, 'B': 500.0}, [(datetime(2024, 6, 4), 'K', 'EUR', 2000.0)], reference_accounts=reference_accounts)
+
+    assert calculate_vap_by_account(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).to_dict() == pytest.approx(expected, abs=0.01)
+
+
+def test_vap_by_security_and_by_account_are_empty_without_holdings(sample_securities: pd.DataFrame) -> None:
+    portfolio = _distribution_portfolio(sample_securities, 62.5, {}, [], reference_accounts={'A': 'K'})
+
+    assert calculate_vap_by_security(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).empty
+    assert calculate_vap_by_account(portfolio, 2024, TAX_RATE, _exempt_rates(portfolio, 30.0)).empty

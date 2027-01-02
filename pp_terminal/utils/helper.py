@@ -17,14 +17,14 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import List, Any
 
 import babel.numbers
 import pandas as pd
 from babel import Locale
-from babel.numbers import format_currency
+from babel.numbers import format_currency, format_decimal
 
 from pp_terminal.domain.schemas import Money
 
@@ -65,19 +65,38 @@ def format_shares(value: float) -> str:
     return f"{float(value):.{_PRECISION}f}"
 
 
-def format_percent(value: float) -> str:
+def format_percent(value: float, locale: str | None = babel.numbers.LC_NUMERIC) -> str:
     if pd.isna(value) or not isinstance(value, float):
         return ''
 
-    return f"{float(value) * 100:.2f}%"
+    try:
+        return f"{format_decimal(value * 100, '0.00', locale=locale)}%"
+    except Exception:  # pylint: disable=broad-exception-caught
+        return f"{value * 100:.2f}%"  # e.g. if the system locale is not set
+
+
+def format_exempt_rate(value: float, is_fund: bool) -> str:  # tables blank out zeros, but a fund without exemption is worth showing
+    if not is_fund:
+        return ''
+
+    return f'{0 if pd.isna(value) else value:g}%'
 
 
 def enum_list_to_values(enum_list: List[Any]) -> List[Any]:
     return [item.value for item in enum_list]
 
 
+def now_if_unset(value: datetime | None) -> datetime:
+    return value if value is not None else datetime.now()
+
+
 def get_last_year() -> str:
     return str(date.today().year - 1)
+
+
+FUND_TAXONOMY_HINT = ('Every security is treated as a fund without partial exemption (Teilfreistellung), so the tax is an upper bound: '
+                      'classify the funds in a taxonomy in Portfolio Performance and configure it as [command]fund-taxonomy[/command] '
+                      'with its [command]exemption-rates[/command].')
 
 
 def footer() -> str:

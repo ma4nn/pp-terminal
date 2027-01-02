@@ -23,34 +23,16 @@ from typing import Annotated, cast
 import pandas as pd
 import typer
 
-from pp_terminal.data.filters import filter_by_security, filter_earlier_than, filter_later_than
-from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.commands.metadata import command_metadata
+from pp_terminal.domain.filters import filter_by_security
+from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import Console, OutputStrategy
-from pp_terminal.output.table_decorator import TableOptions
+from pp_terminal.output.table_decorator import TableOptions, Unit
 from pp_terminal.utils.helper import footer
 
 app = typer.Typer()
 console = Console()
-
-
-def resolve_security(portfolio: Portfolio, security: str) -> str:
-    if security in portfolio.securities.index:
-        return security
-
-    isin_matches = portfolio.securities.index[portfolio.securities['isin'] == security]
-    if len(isin_matches) == 1:
-        return str(isin_matches[0])
-    if len(isin_matches) > 1:
-        raise InputError(f"ISIN '{security}' matches multiple securities: {list(isin_matches)}")
-
-    wkn_matches = portfolio.securities.index[portfolio.securities['wkn'] == security]
-    if len(wkn_matches) == 1:
-        return str(wkn_matches[0])
-    if len(wkn_matches) > 1:
-        raise InputError(f"WKN '{security}' matches multiple securities: {list(wkn_matches)}")
-
-    raise InputError(f"Security '{security}' not found by ID or ISIN or WKN")
 
 
 def prepare_prices_df(
@@ -60,36 +42,27 @@ def prepare_prices_df(
     to_date: datetime | None = None,
     limit: int | None = None,
 ) -> pd.DataFrame:
-    """Return historical prices for `security_id` in chronological order, optionally limited to the N most recent entries."""
-    if from_date is not None and to_date is not None and from_date.date() > to_date.date():
-        raise InputError("from_date must not be after to_date")
+    if from_date is not None and to_date is not None and from_date > to_date:
+        raise InputError("The start date must not be after the end date")
     if limit is not None and limit < 1:
-        raise InputError("limit must be at least 1")
+        raise InputError("The limit must be at least 1")
 
-    prices = portfolio.prices.pipe(filter_by_security, security_id=security_id)
-    if from_date is not None:
-        prices = prices.pipe(filter_later_than, target_date=from_date.replace(hour=0, minute=0, second=0, microsecond=0))
-    if to_date is not None:
-        prices = prices.pipe(filter_earlier_than, target_date=to_date.replace(hour=23, minute=59, second=59, microsecond=999999))
-
-    df = prices.reset_index()[['date', 'price']].sort_values('date')
+    prices = (portfolio.prices.pipe(filter_by_security, security_id=security_id)
+              .reset_index('securityId', drop=True).sort_index().loc[from_date:to_date])
     if limit is not None:
-        df = df.tail(limit)
+        prices = prices.tail(limit)
 
-    raw_currency = portfolio.securities.loc[security_id, 'currency']
-    currency = str(raw_currency).strip() if raw_currency is not None and not pd.isna(raw_currency) else ''
-    df['currency'] = currency
-    df['date'] = df['date'].dt.strftime('%Y-%m-%d')
-    return df.reset_index(drop=True)
+    return prices.reset_index().assign(currency=portfolio.securities.loc[security_id, 'currency'])
 
 
 @app.command(name="prices")
+@command_metadata(title='Prices', is_in_menu=False)  # needs a security
 def print_prices(
     ctx: typer.Context,
-    security: Annotated[str, typer.Argument(help="Security ID, ISIN, or WKN")],
-    from_date: Annotated[datetime | None, typer.Option("--from", help="Inclusive start date (YYYY-MM-DD)")] = None,
-    to_date: Annotated[datetime | None, typer.Option("--to", help="Inclusive end date (YYYY-MM-DD)")] = None,
-    limit: Annotated[int | None, typer.Option("--limit", help="Show only the N most recent entries in chronological order")] = None,
+    security: Annotated[str, typer.Argument(help="Security ID, ISIN or WKN")],
+    from_date: Annotated[datetime | None, typer.Option("--from", formats=["%Y-%m-%d"], help="First day (defaults to the first price)")] = None,
+    to_date: Annotated[datetime | None, typer.Option("--to", formats=["%Y-%m-%d"], help="Last day (defaults to the latest price)")] = None,
+    limit: Annotated[int | None, typer.Option(min=1, help="Show only this many of the most recent prices")] = None,
 ) -> None:
     """Show historical prices for a security."""
     portfolio = cast(Portfolio, ctx.obj.portfolio)
@@ -105,6 +78,7 @@ def print_prices(
             caption=f"{len(df)} entries",
             show_index=False,
             show_total=False,
+            units={'price': Unit.PRICE, 'date': Unit.DATE}
         )
     ))
     console.print(output.text(footer()), style="dim")

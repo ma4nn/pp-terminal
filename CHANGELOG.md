@@ -9,18 +9,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `view prices` and the MCP tool `query_security_prices` for the historical prices of a security
+
+### Fixed
+
+- `--output json` of the simulations printing nothing instead of `[]` without a result
+
+## [0.15.0] - 2027-01-02
+
+### Added
+
+- Other currencies are converted with the exchange rates of the European Central Bank in `view taxonomies`, `simulate pmt`,
+  `simulate pmt-outlook` and `simulate share-sell`, which also taxes the currency gain (turn off with `--no-exchange-rates`)
+- `simulate share-sell` accepts the ISIN or WKN of a security and warns if the plan misses its target due to `--min-amount`
+- `simulate pmt-outlook` reports the largest yearly cut of the net withdrawal in bad markets
+
+### Changed
+
+- Files load several times faster and commands start about a third faster
+- `simulate pmt-outlook` shows the course over the years for a single return
+- The paid tax CSV files are expected in the base currency
+- `view securities` shows a total only if all listed securities have the same currency
+- `simulate pmt` and `simulate pmt-outlook` show their rates with a percent sign
+- Plugins declare columns that are not money in the `units` of their `TableOptions` (instead of `non_summable_columns`), a
+  `value_formatter` gets the unit as fourth argument
+
+### Removed
+
+- `--allowance` of `simulate vap`, which does not apply the Sparerpauschbetrag anymore
+- `--per-year` of `simulate pmt-outlook`, as a single return shows the course over the years anyway
+- `--cache`/`--no-cache`; leftover `.*.pp-terminal.db` files next to the XML can be deleted
+
+### Fixed
+
+- Foreign currency transactions booked in the wrong currency or without converted fees and taxes
+- `simulate interest` accruing over the wrong days and leaving out accounts without a booking in the year
+- FIFO matching bookings of the same time in another order than Portfolio Performance
+- Smallest holdings (e.g. of a coin) missing, and completely sold ones still counting as held
+- `validate` ignoring a second rule of the same type, reporting a value equal to its limit and crashing on incomplete rules
+- Amount, quote and share attributes read in the wrong unit
+- `--anonymize` keeping feed URLs, names of investment plans, watchlists and dashboards, and attributes other than text
+- `--output csv` rounding to two decimals
+- `--output excel` showing shares and percentages in €, and `simulate share-sell` the exempt rate
+- Percentages ignoring the decimal comma of the locale
+- Crash on start with a locale that is not installed
+
+## [0.14.0] - 2026-12-29
+
+### Added
+
+- Interactive terminal user interface (TUI) when started without a command, reloading the file once Portfolio Performance saved it
+- `news` for the latest stock market news from RSS and Atom feeds
+- `view taxonomies` as a tree with allocation, target allocation and exempt rates
+- `view securities` marks outdated prices and offers the `priceTrend` field
+- `view accounts --with-balance`, `simulate share-sell --fields`
+
+### Changed
+
+- Funds and their exempt rates are configured per taxonomy category (`fund-taxonomy`, `[tax.exemption-rates]`);
+  `exemption-rate`, `exemption-rate-attribute` and `simulate vap --exempt-rate` are removed
+- `simulate share-sell` shows one order per account and security (`--lots` for every lot) and nets gains and losses within an order
+- `simulate pmt` and `simulate pmt-outlook` tax the lots a withdrawal sells instead of the average gain of all lots
+- Vorabpauschale is based on the first price of the year, also for funds without a price at its beginning
+- Validation rules and the cost basis refer to the reporting date (e.g. `--by`) instead of today
+- CSV and JSON output: camelCase columns in `view taxonomies`, only the requested fields in `view securities`, ISO dates
+- The MCP server requires `mcp` 2.x
+
+### Fixed
+
+- Vorabpauschale of securities accounts with the same name counted twice
+- Brackets in values vanishing from the output
+- `--anonymize` not randomizing the latest price
+
+## [0.13.0] - 2026-12-10
+
+### Added
+
 - `simulate pmt-outlook` to simulate the yearly recomputed amortization withdrawal over random market paths,
   with `expected-return`, `volatility` and `minimum-net` in `[commands.simulate.pmt]`
-- A colored dot after the latest price in `view securities` and `simulate share-sell` shows whether the price is
-  up-to-date; the CSV and JSON output contain the price date (`latestPriceDate`, `salePriceDate`) instead
 
 ### Changed
 
 - An invalid portfolio (schema violation) aborts with an error instead of only logging it and continuing without the data
 - `validate` compares the paid tax CSV values against the Vorabpauschale per share after deducting distributions
-- `price-staleness` and `price-limit` check the latest price as of the reporting date (e.g. `--by`) instead of the
-  latest price overall, and `price-staleness` measures its age from that date instead of today
-- `valid-months` and `date-passed-from-attribute` refer to the reporting date (e.g. `--by`) instead of today
 
 ### Fixed
 

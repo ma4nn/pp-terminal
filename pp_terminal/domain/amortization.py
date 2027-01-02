@@ -22,8 +22,9 @@ import math
 
 import numpy as np
 import pandas as pd
+from pandera.typing import DataFrame
 
-from pp_terminal.domain.schemas import Money, Percent
+from pp_terminal.domain.schemas import Money, Percent, TaxLotSellSchema
 
 LOW_QUANTILE = 0.1
 HIGH_QUANTILE = 0.9
@@ -39,8 +40,7 @@ class MarketAssumption:
 class TaxAssumption:
     rate: Percent
     allowance: Money
-    taxable_gain: Money  # taxable gain contained in the start capital, after the partial exemption
-    exemption_rate: Percent = 0.0  # Teilfreistellung, applied to future gains as well
+    lots: DataFrame[TaxLotSellSchema]  # held at the start, their exempt rate applies to future gains as well
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,32 @@ def amortization_factor(rate: float, years: float) -> float:
     return rate / (1 - math.pow(1 + rate, -years)) / (1 + rate)
 
 
+def taxable_gains(lots: DataFrame[TaxLotSellSchema], start_capital: Money, sold: np.ndarray, gross: np.ndarray) -> np.ndarray:
+    """Taxable gain of each withdrawal (a row of `gross` with a column per market path). A withdrawal sells the same
+    fraction of every holding (securities account and security), oldest lots first; `sold` is the fraction of the
+    holdings sold after each withdrawal. Gains and losses are netted within a holding only, like in a sale order.
+    The rest of the start capital is cash, whose growth is taxed in full."""
+    sold = np.concatenate([[0.0], sold])
+    lots = lots.sort_index(level='date')
+    lots = lots.assign(adjustedCostBasis=lots['grossProceeds'] - lots['capitalGain'] + lots['deemedIncome'])
+    cash = start_capital - lots['grossProceeds'].sum()
+    holdings = [(cash, 1.0, cash * np.diff(sold))]
+    for _, holding in lots.groupby(level=['accountId', 'securityId'], sort=False):
+        market_value = holding['grossProceeds'].sum()
+        if market_value > 0:
+            lot_ends = np.concatenate([[0.0], holding['grossProceeds'].cumsum() / market_value])
+            cost = np.diff(np.interp(sold, lot_ends, np.concatenate([[0.0], holding['adjustedCostBasis'].cumsum()])))
+            holdings.append((market_value, 1 - holding['exemptRate'].iloc[0] / 100, cost))
+
+    taxable = np.zeros(gross.shape)
+    for market_value, taxable_share, cost in holdings:
+        if market_value > 0:
+            gain = gross * (market_value / start_capital) - cost[:, None]
+            taxable += np.maximum(gain, 0, out=gain) * taxable_share
+
+    return taxable
+
+
 def _annual_growth(market: MarketAssumption, shape: tuple[int, int], seed: int) -> np.ndarray:
     # lognormal, with the arithmetic mean and standard deviation of the market assumption
     mean_growth = 1 + market.expected_return / 100
@@ -67,7 +93,7 @@ def _annual_growth(market: MarketAssumption, shape: tuple[int, int], seed: int) 
     return np.exp(math.log(mean_growth) - log_variance / 2 + math.sqrt(log_variance) * shocks)
 
 
-def simulate_amortization(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+def simulate_amortization(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         start_capital: Money,
         years: float,
         amortization_rate: Percent,
@@ -77,31 +103,30 @@ def simulate_amortization(  # pylint: disable=too-many-arguments,too-many-positi
         seed: int = 0,
 ) -> AmortizationPaths:
     withdrawals = max(math.floor(years + 0.5), 1)  # the horizon is rounded to whole withdrawals
-    taxable_share = 1 - tax.exemption_rate / 100
-    gain = min(tax.taxable_gain / taxable_share, start_capital) if taxable_share > 0 else 0.0
     growth = _annual_growth(market, (withdrawals, paths), seed)
+    factors = np.array([amortization_factor(amortization_rate / 100, withdrawals - year) for year in range(withdrawals)])
 
     capital = np.full(paths, float(start_capital))
-    cost_basis = np.full(paths, float(start_capital - gain))
-    result = AmortizationPaths(np.empty(withdrawals), np.empty((withdrawals, paths)), np.empty((withdrawals, paths)))
-
+    result = AmortizationPaths(factors * 100, np.empty((withdrawals, paths)), np.empty((withdrawals, paths)))
+    gross = np.empty((withdrawals, paths))
     for year in range(withdrawals):
-        factor = amortization_factor(amortization_rate / 100, withdrawals - year)
-        gross = capital * factor
-        gain_share = np.divide(capital - cost_basis, capital, out=np.zeros(paths), where=capital > 0).clip(0, 1)
-
-        result.gross_rate[year] = factor * 100
         result.capital[year] = capital
-        result.net[year] = gross - np.maximum(gross * gain_share * taxable_share - tax.allowance, 0) * tax.rate / 100
+        gross[year] = capital * factors[year]
+        capital = (capital - gross[year]) * growth[year]
 
-        cost_basis = np.maximum(cost_basis - gross * (1 - gain_share), 0)
-        capital = (capital - gross) * growth[year]
-
+    taxable = taxable_gains(tax.lots, start_capital, 1 - np.cumprod(1 - factors), gross)
+    result.net[:] = gross - np.maximum(taxable - tax.allowance, 0) * tax.rate / 100
     return result
 
 
 def shortfall_rate(net: np.ndarray, minimum_net: Money) -> Percent:
     return Percent(float((net < minimum_net).mean() * 100))
+
+
+def worst_net_change(net: np.ndarray) -> np.ndarray:
+    """Largest cut of the net withdrawal from one year to the next on each market path, in percent."""
+    changes: np.ndarray = (net[1:] / net[:-1] - 1).min(axis=0, initial=0) * 100
+    return changes
 
 
 def summarize_paths_per_year(simulation: AmortizationPaths, minimum_net: Money | None = None) -> pd.DataFrame:

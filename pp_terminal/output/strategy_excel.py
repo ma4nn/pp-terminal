@@ -26,10 +26,11 @@ from openpyxl.styles import Font, PatternFill, numbers
 from openpyxl.utils import get_column_letter
 
 from .strategy import OutputStrategy
-from .table_decorator import TOTAL_LABEL, TableOptions, camel_case_to_title, total_row
-from ..domain.schemas import Money
+from .table_decorator import TOTAL_LABEL, TableOptions, Unit, camel_case_to_title, sequence_columns, total_row
 
 _HEADER_BG_COLOR = 'D3D3D3'
+_NUMBER_FORMATS: dict[Unit | None, str] = {Unit.SHARES: '0.0000####', Unit.FRACTION: '0.00%', Unit.PERCENT: '0.00"%"', Unit.COUNT: '0'}
+
 
 class ExcelOutputStrategy(OutputStrategy):
     def __init__(self) -> None:
@@ -75,6 +76,7 @@ class ExcelOutputStrategy(OutputStrategy):
     @staticmethod
     def _prepare_dataframe(df: pd.DataFrame, options: TableOptions) -> pd.DataFrame:
         """Prepare DataFrame by adding totals row if needed."""
+        df = df.drop(columns=sequence_columns(df))
         formatted_df = df.copy()
 
         if options.show_total:
@@ -113,14 +115,13 @@ class ExcelOutputStrategy(OutputStrategy):
             )
             worksheet.column_dimensions[column_letter].width = min(max_length + 2, 50)
 
-            # Apply currency formatting to Money columns
             if column in original_df.columns and len(original_df) > 0:
                 sample_value = original_df[column].iloc[0]
-                if isinstance(sample_value, Money):
-                    # Apply currency format to data cells (skip header)
+                if isinstance(sample_value, float):
+                    number_format = _NUMBER_FORMATS.get(options.units.get(column), numbers.FORMAT_CURRENCY_EUR_SIMPLE)
                     for row_idx in range(2, len(formatted_df) + 2):
                         cell = worksheet[f"{column_letter}{row_idx}"]
-                        cell.number_format = numbers.FORMAT_CURRENCY_EUR_SIMPLE
+                        cell.number_format = number_format
 
         # Bold totals row if present
         if options.show_total and len(formatted_df) > 0:

@@ -22,7 +22,7 @@ from typing import Any
 
 import pandas as pd
 
-from pp_terminal.data.filters import filter_not_retired
+from pp_terminal.domain.filters import filter_not_retired
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.utils.config import Config, command_config
@@ -33,7 +33,6 @@ from pp_terminal.validation.rules import ValidateConfig, create_built_in_securit
 @dataclass
 class ValidationResult:
     """Container for validation results of a single entity."""
-    entity_id: str
     violations: list[tuple[ValidationRule, str]]  # (rule, message)
 
     @property
@@ -42,9 +41,12 @@ class ValidationResult:
         return [msg for _, msg in self.violations]
 
     @property
-    def messages(self) -> str:
-        """Returns semicolon-separated violation messages (plain, no icons)."""
-        return '; '.join(self.violation_messages)
+    def columns(self) -> dict[str, bool]:
+        columns: dict[str, bool] = {}
+        for rule, _ in self.violations:
+            if rule.column is not None:
+                columns[rule.column] = columns.get(rule.column, False) or rule.is_error()
+        return columns
 
     @property
     def has_errors(self) -> bool:
@@ -52,9 +54,8 @@ class ValidationResult:
         return any(rule.is_error() for rule, _ in self.violations)
 
     @classmethod
-    def empty(cls, entity_id: str = '') -> 'ValidationResult':
-        """Returns empty result with no violations."""
-        return cls(entity_id=entity_id, violations=[])
+    def empty(cls) -> 'ValidationResult':
+        return cls(violations=[])
 
 
 def configured_rule_types(config: Config) -> set[str]:
@@ -77,14 +78,14 @@ def _validate_entity(
     context: dict[str, Any]
 ) -> ValidationResult:
     """Validates single entity against applicable rules."""
-    violations = {}
+    violations: dict[tuple[str, str | None], tuple[ValidationRule, str]] = {}
 
-    for rule in get_applicable_rules(entity_id, entity, rules):
-        _, message = rule.validate(entity, entity_id, context)
-        if message and str(rule) not in violations:  # record only first occurrence for each violation
-            violations[str(rule)] = (rule, message)
+    # only the most severe one of each check, e.g. the error of a limit and not its warning limit as well
+    for rule in sorted(get_applicable_rules(entity_id, entity, rules), key=ValidationRule.is_error, reverse=True):
+        if message := rule.check(entity, entity_id, context):
+            violations.setdefault((rule.rule_type, rule.column), (rule, message))
 
-    return ValidationResult(entity_id=entity_id, violations=list(violations.values()))
+    return ValidationResult(violations=list(violations.values()))
 
 
 def validate_accounts(
@@ -129,7 +130,8 @@ def validate_securities(
     portfolio: Portfolio,
     snapshot: PortfolioSnapshot,
     config: Config,
-    rule_types: set[str] | None = None
+    rule_types: set[str] | None = None,
+    context: dict[str, Any] | None = None
 ) -> dict[str, ValidationResult]:
     user_rules = [create_rule(rule_config) for rule_config in command_config(config, ValidateConfig).securities.rules]
     configured_types = {rule.rule_type for rule in user_rules}
@@ -145,12 +147,9 @@ def validate_securities(
         'config': config,
     }
 
-    for rule in rules:
-        base_context.update(rule.__class__.provide_context(portfolio, snapshot, config))
+    for rule_class in dict.fromkeys(type(rule) for rule in rules):  # once, however often the rule is configured
+        base_context.update(rule_class.provide_context(portfolio, snapshot, config))
+    base_context.update(context or {})
 
-    results = {}
-    for security_id, security in securities_with_prices.iterrows():
-        result = _validate_entity(str(security_id), security, rules, base_context)
-        results[str(security_id)] = result
-
-    return results
+    return {str(security_id): _validate_entity(str(security_id), security, rules, base_context)
+            for security_id, security in securities_with_prices.iterrows()}

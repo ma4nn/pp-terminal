@@ -38,27 +38,8 @@ def tax_rate_callback(ctx: typer.Context, param: typer.CallbackParam, value: Per
     if 'rate' in tax.model_fields_set:
         return Percent(tax.rate)
 
-    # 3. Prompt user with 4. hard-coded default
-    return Percent(typer.prompt(
-        "Tax Rate (%)",
-        type=float,
-        default=0.25 * (1 + 0.055) * 100
-    ))
-
-
-def exempt_rate_callback(ctx: typer.Context, param: typer.CallbackParam, value: Percent | None) -> Percent:  # pylint: disable=unused-argument
-    # 1. If provided via CLI, use it
-    if value is not None:
-        return value
-
-    # 2. Use the config value only if the user set it explicitly (a bare default should still prompt)
-    tax = ctx.obj.config.tax
-    if 'exemption_rate' in tax.model_fields_set:
-        return Percent(tax.exemption_rate)
-
-    # 3. Prompt user with 4. hard-coded default
-    return Percent(typer.prompt(
-        "Default Exemption Rate (%)",
-        type=float,
-        default=30
-    ))
+    # 3. Prompt user with 4. hard-coded default, never while the command line is only parsed (e.g. by the tui)
+    default = 0.25 * (1 + 0.055) * 100
+    if ctx.resilient_parsing:
+        return Percent(default)
+    return Percent(typer.prompt("Tax Rate (%)", type=float, default=default))

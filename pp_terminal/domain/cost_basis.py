@@ -25,9 +25,9 @@ from typing import Any, cast
 import pandas as pd
 from pandera.typing import DataFrame
 
-from pp_terminal.data.filters import filter_by_security, filter_by_type
-from pp_terminal.data.tax import calculate_prepaid_tax_per_lot
-from pp_terminal.domain.schemas import TransactionType, Money, TransactionSchema, TaxPaidSchema, TaxLotSchema, TaxLotSellSchema, Percent
+from pp_terminal.domain.filters import filter_by_security, filter_by_type
+from pp_terminal.domain.exchange_rates import conversion_factors
+from pp_terminal.domain.schemas import SHARE_DECIMALS, ExchangeRateSchema, TransactionType, Money, TransactionSchema, TaxPaidSchema, TaxLotSchema, TaxLotSellSchema, Percent
 
 log = logging.getLogger(__name__)
 
@@ -66,15 +66,19 @@ def _consume_lots_fifo(
         target_account: str | None,
 ) -> tuple[float, list[dict[str, Any]]]:
     transferred_lots: list[dict[str, Any]] = []
+    tolerance = shares_to_match * 1e-12  # floats do not hold all decimals of a position of millions of shares
     for lot in remaining_lots:
         if shares_to_match <= 0:
             break
         if lot['accountId'] != account_id or lot['securityId'] != security_id:
             continue
         lot_shares = lot['shares']
+        if abs(shares_to_match - lot_shares) <= tolerance:
+            shares_to_match = lot_shares
         shares_from_lot = min(shares_to_match, lot_shares)
-        new_shares = lot_shares - shares_from_lot
-        shares_to_match -= shares_from_lot
+        # rounded as Portfolio Performance stores shares, so that no residue of the floats adds up
+        new_shares = round(lot_shares - shares_from_lot, SHARE_DECIMALS)
+        shares_to_match = round(shares_to_match - shares_from_lot, SHARE_DECIMALS)
 
         if target_account and lot_shares > 0:
             # costBasis is left un-prorated here (still the source lot's full amount); every consumer
@@ -117,12 +121,11 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
     """
     lots = _filter_purchase_transactions(transactions)
     lots['purchasePrice'] = lots['amount'].abs() / lots['shares']  # save actual market price per share
-    lots['fees'] = lots['fees'].fillna(0)
     lots = lots.rename(columns={'amount': 'costBasis'})
 
-    outgoing = transactions.pipe(
-        filter_by_type, transaction_types=[TransactionType.SELL, TransactionType.DELIVERY_OUTBOUND, TransactionType.TRANSFER_OUT]
-    ).sort_index(level='date')
+    outgoing = transactions.pipe(filter_by_type, transaction_types=[TransactionType.SELL, TransactionType.DELIVERY_OUTBOUND, TransactionType.TRANSFER_OUT])
+    # at the same time transfers come before sales, as in Portfolio Performance (CalculationLineItemComparator)
+    outgoing = outgoing.sort_values('type', key=lambda kind: kind != TransactionType.TRANSFER_OUT.name, kind='stable').sort_values('date', kind='stable')
     if outgoing.empty:
         return TaxLotSchema.validate(lots)
 
@@ -158,7 +161,7 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
                 unmatched, security_id, txn_date.date(), account_id
             )
 
-    remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0.0001]
+    remaining_lots = [lot for lot in remaining_lots if lot['shares'] > 0]
     if not remaining_lots:
         return TaxLotSchema.empty()
 
@@ -167,7 +170,7 @@ def get_remaining_lots_after_fifo_matching(transactions: DataFrame[TransactionSc
 
 def _calculate_cost_basis(df: DataFrame[TaxLotSchema]) -> DataFrame[TaxLotSchema]:
     df = df.copy()
-    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees'].fillna(0)
+    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees']
     return TaxLotSchema.validate(df)
 
 
@@ -182,12 +185,11 @@ def _apply_tax(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
 
 
 def _compute_sell_metrics(df: DataFrame[TaxLotSellSchema]) -> DataFrame[TaxLotSellSchema]:
-    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees'].fillna(0)
+    df['costBasis'] = df['purchasePrice'] * df['shares'] + df['fees']
     df['grossProceeds'] = df['shares'] * df['salePrice']
     df['capitalGain'] = df['grossProceeds'] - df['costBasis']
 
-    adjusted_gain = (df['capitalGain'] - df['deemedIncome']).clip(lower=0)
-    df['taxableGain'] = (adjusted_gain * (1 - df['exemptRate'] / 100)).clip(lower=0)
+    df['taxableGain'] = signed_taxable_gain(df).clip(lower=0)
     return _apply_tax(df)
 
 
@@ -208,20 +210,107 @@ def _net_taxable_gain_per_order(df: DataFrame[TaxLotSellSchema]) -> DataFrame[Ta
     return _apply_tax(df)
 
 
+def calculate_prepaid_tax_per_lot(
+    lots: DataFrame[TaxLotSchema],
+    current_date: datetime,
+    tax_csv_data: DataFrame[TaxPaidSchema] | None
+) -> pd.Series:
+    """
+    Calculate prepaid deemed income base per lot (e.g. Vorabpauschale deemed income).
+
+    Args:
+        lots: Current FIFO lots DataFrame (after matching sales)
+        current_date: Evaluation date (for year range calculation)
+        tax_csv_data: CSV data with deemed income base per share, indexed by (year, security_id)
+
+    Returns:
+        Series of prepaid deemed income base amounts, indexed to match the input lots dataframe.
+    """
+    if lots.empty or tax_csv_data is None or tax_csv_data.empty:
+        return pd.Series(0.0, index=lots.index)
+
+    # Track each lot by position: depot transfers can leave two lots sharing one
+    # (date, accountId, securityId) key, so that key is not a safe per-lot identity
+    lots_with_years = lots.copy().reset_index()
+    lots_with_years['lotId'] = range(len(lots_with_years))
+    lots_with_years['first_year'] = lots_with_years['date'].dt.year
+    lots_with_years['last_year'] = current_date.year - 1
+
+    # Filter out current year purchases (no prepaid deemed income yet)
+    lots_with_years = lots_with_years[lots_with_years['last_year'] >= lots_with_years['first_year']]
+
+    if lots_with_years.empty:
+        return pd.Series(0.0, index=lots.index)
+
+    # Create year range for each lot
+    lots_with_years['year_range'] = lots_with_years.apply(
+        lambda row: list(range(row['first_year'], row['last_year'] + 1)),
+        axis=1
+    )
+
+    # Explode into lot-year pairs
+    lot_years = lots_with_years.explode('year_range').rename(columns={'year_range': 'year'})
+
+    # Calculate month_factor (prorate for purchase year)
+    lot_years['month_factor'] = 1.0
+    is_first_year = lot_years['year'] == lot_years['first_year']
+    lot_years.loc[is_first_year, 'month_factor'] = (
+        (13 - lot_years.loc[is_first_year, 'date'].dt.month) / 12.0
+    )
+
+    tax_csv_data = tax_csv_data.reset_index().rename(columns={'security_id': 'securityId'})
+    lot_years = lot_years.merge(
+        tax_csv_data,
+        on=['year', 'securityId'],
+        how='inner'
+    )
+
+    if lot_years.empty:
+        return pd.Series(0.0, index=lots.index)
+
+    lot_years['deemed_income_total'] = (
+        lot_years['shares'] * lot_years['deemed_income'] * lot_years['month_factor']
+    )
+
+    # Group by the positional lot id (not the non-unique index key) to sum deemed income across all years
+    per_lot_deemed_income = lot_years.groupby('lotId')['deemed_income_total'].sum()
+
+    # Realign to the original lots positionally, filling lots without deemed income with 0
+    aligned = per_lot_deemed_income.reindex(range(len(lots)), fill_value=0.0)
+    return pd.Series(aligned.to_numpy(), index=lots.index)
+
+
 def enrich_fifo_lots(transactions: DataFrame[TransactionSchema], ctx: SellContext) -> DataFrame[TaxLotSellSchema]:
     """Compute all sell metrics for remaining FIFO lots assuming full lot sale."""
     df = get_remaining_lots_after_fifo_matching(transactions)
     if df.empty:
         return TaxLotSellSchema.empty()
 
-    df = TaxLotSchema.validate(df)
     df['salePrice'] = ctx.sell_price
     df['taxRate'] = ctx.tax_rate
     df['exemptRate'] = ctx.exempt_rate
     df['deemedIncome'] = calculate_prepaid_tax_per_lot(df, ctx.sell_date, ctx.tax_csv_data).values
 
-    df['feePerShare'] = df['fees'].fillna(0) / df['shares']
+    df['feePerShare'] = df['fees'] / df['shares']
     df['deemedIncomePerShare'] = df['deemedIncome'] / df['shares']
+
+    return _compute_sell_metrics(df)
+
+
+def lots_to_currency(lots: DataFrame[TaxLotSellSchema], exchange_rates: DataFrame[ExchangeRateSchema], currency: str, sell_date: datetime) -> DataFrame[TaxLotSellSchema]:
+    """Converts the purchase of each lot with the exchange rate the bank booked or else the one of its day, and the sale
+    with the one of the sell date, so the capital gain includes the currency gain; a lot without an exchange rate keeps its currency."""
+    booked = lots.reindex(columns=['exchangeRate', 'accountCurrency'])
+    purchase = booked['exchangeRate'].where(booked['accountCurrency'] == currency).fillna(
+        conversion_factors(exchange_rates, currency, lots['currency'], lots.index.get_level_values('date')))
+    sale = conversion_factors(exchange_rates, currency, lots['currency'], sell_date)
+    is_convertible = purchase.notna() & sale.notna()
+    purchase, sale = purchase.where(is_convertible, 1.0), sale.where(is_convertible, 1.0)
+
+    df = lots.copy()
+    df[['purchasePrice', 'fees', 'feePerShare']] = df[['purchasePrice', 'fees', 'feePerShare']].mul(purchase, axis=0)
+    df['salePrice'] = df['salePrice'] * sale  # the deemed income is taken as given, the bank states it in the base currency
+    df['currency'] = df['currency'].where(~is_convertible, currency)
 
     return _compute_sell_metrics(df)
 
@@ -245,12 +334,8 @@ def finalize_sell_lots(lots: pd.DataFrame) -> DataFrame[TaxLotSellSchema]:
     return _net_taxable_gain_per_order(_compute_sell_metrics(df))
 
 
-def calculate_total_cost_basis(transactions: DataFrame[TransactionSchema]) -> Money:
-    """
-    Calculate the cost basis of currently held shares for a security, i.e. what did I originally pay for the shares I currently hold?
-    @link https://www.investopedia.com/terms/c/costbasis.asp
-    """
-    df = get_remaining_lots_after_fifo_matching(transactions)
-    df = _calculate_cost_basis(df)
+def calculate_cost_basis_by_security(transactions: DataFrame[TransactionSchema]) -> pd.Series:
+    """The cost basis of the currently held shares of each security, with a single FIFO matching for all of them."""
+    df = _calculate_cost_basis(get_remaining_lots_after_fifo_matching(transactions))
 
-    return Money(df['costBasis'].abs().sum())
+    return df['costBasis'].abs().groupby(level='securityId').sum()

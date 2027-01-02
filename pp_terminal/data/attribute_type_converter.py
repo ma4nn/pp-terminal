@@ -17,8 +17,9 @@
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
 
+import functools
 import logging
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
@@ -27,13 +28,11 @@ from pp_terminal.domain.schemas import Attribute
 
 log = logging.getLogger(__name__)
 
-def _percent_plain_converter(value: Any) -> float:
-    """Convert percent value stored as plain number (divide by 100)."""
-    return float(value) / 100
+_AMOUNT_SCALE = 100
+_QUOTE_SCALE = 100000000  # shares as well
 
 
 def _boolean_converter(value: Any) -> bool:
-    """Convert the "true"/"false" XStream writes for a java.lang.Boolean attribute."""
     booleans = {'true': True, 'false': False}
     try:
         return booleans[str(value).strip().lower()]
@@ -41,108 +40,40 @@ def _boolean_converter(value: Any) -> bool:
         raise ValueError(f'"{value}" is neither "true" nor "false"') from e
 
 
-CONVERTER_DISPATCH: Dict[str, Callable[[Any], Any]] = {
+def _scaled_converter(scale: int) -> Callable[[Any], float]:
+    """Portfolio Performance stores amounts, quotes and shares as integers multiplied by the scale of their kind."""
+    return lambda value: int(value) / scale
+
+
+_CONVERTERS: dict[str, Callable[[Any], Any]] = {
     'DateConverter': pd.to_datetime,
-    'PercentPlainConverter': _percent_plain_converter,
+    'PercentPlainConverter': lambda value: float(value) / 100,
     'PercentConverter': float,
-    'LongConverter': float,
-    'AmountConverter': float,
+    'AmountConverter': _scaled_converter(_AMOUNT_SCALE),
+    'AmountPlainConverter': _scaled_converter(_AMOUNT_SCALE),
+    'QuoteConverter': _scaled_converter(_QUOTE_SCALE),
+    'ShareConverter': _scaled_converter(_QUOTE_SCALE),
     'StringConverter': str,
-    'AmountPlainConverter': int,
     'BooleanConverter': _boolean_converter,
 }
 
 
-def _get_converter_function(converter: str) -> Optional[Callable[[Any], Any]]:
-    """Get the conversion function for a given converter class name."""
-    for key, func in CONVERTER_DISPATCH.items():
-        if key in converter:
-            return func
-    return None
-
-
-def _convert_single_value(value: Any, converter: Any, attr_name: str, attr_uuid: str, idx: Any) -> Any:
-    """
-    Convert a single attribute value based on its converter type.
-
-    Args:
-        value: The raw attribute value to convert
-        converter: The converter class name
-        attr_name: Friendly name of the attribute (for logging)
-        attr_uuid: UUID of the attribute (for logging)
-        idx: Row index (for logging)
-
-    Returns:
-        Converted value or np.nan if conversion fails
-    """
-    if pd.isna(value):
-        return value
-
-    if pd.isna(converter):
-        log.warning(
-            "Missing converter type for attribute '%s' (%s) of entity at index %s. Ignoring value.",
-            attr_name, attr_uuid, idx
-        )
-        return np.nan
-
-    converter_str = str(converter)
-    convert_func = _get_converter_function(converter_str)
-
-    if convert_func is None:
-        log.debug(
-            "Unknown converter type '%s' for attribute '%s' (%s), keeping raw value \"%s\"",
-            converter_str, attr_name, attr_uuid, value
-        )
-        return value
-
+def _convert_value(value: Any, convert: Callable[[Any], Any], attribute: Attribute) -> Any:
     try:
-        return convert_func(value)
+        return convert(value)
     except (ValueError, TypeError) as e:
-        log.warning(
-            "Failed to parse attribute '%s' (%s) value '%s': %s. Ignoring value.",
-            attr_name, attr_uuid, value, str(e)
-        )
+        log.warning("Failed to parse attribute '%s' (%s) value '%s': %s. Ignoring value.", attribute.name, attribute.uuid, value, e)
         return np.nan
 
 
-def convert_attribute_types(df: pd.DataFrame, attributes: Dict[str, Attribute]) -> pd.DataFrame:
-    """
-    Convert attribute values based on their converterClass types.
-
-    Portfolio Performance stores attribute metadata including a converterClass that indicates
-    how to interpret the stored string value. This function transforms those string values
-    into their proper Python types (float, datetime, etc.).
-
-    Args:
-        df: DataFrame containing attribute columns (as UUIDs) and corresponding
-            {uuid}_converter columns with converter class names
-        attributes: Dictionary mapping attribute UUIDs to Attribute objects
-
-    Returns:
-        DataFrame with converted attribute values and converter columns removed
-    """
-    for attr_uuid, attr in attributes.items():
-        value_col = attr_uuid
-        converter_col = get_converter_column_name(attr_uuid)
-
-        if value_col not in df.columns:
+def convert_attribute_types(df: pd.DataFrame, attributes: dict[str, Attribute]) -> pd.DataFrame:
+    """Portfolio Performance stores every attribute value as text, the converter class of the attribute tells how to read it."""
+    for uuid, attribute in attributes.items():
+        convert = _CONVERTERS.get(attribute.converter.rpartition('$')[2])
+        if convert is None:
+            log.debug("Unknown converter type '%s' for attribute '%s' (%s), keeping the raw values", attribute.converter, attribute.name, uuid)
             continue
 
-        df[value_col] = df.apply(
-            lambda row, value_column=value_col, converter_column=converter_col, attribute_name=attr.name, attribute_uuid=attr_uuid: _convert_single_value(
-                row.get(value_column),
-                row.get(converter_column),
-                attribute_name,
-                attribute_uuid,
-                row.name
-            ),
-            axis=1
-        )
-
-        if converter_col in df.columns:
-            df = df.drop(columns=[converter_col])
+        df[uuid] = df[uuid].map(functools.partial(_convert_value, convert=convert, attribute=attribute), na_action='ignore')
 
     return df
-
-def get_converter_column_name(attr_uuid: str) -> str:
-    return f"_{attr_uuid}_converter"

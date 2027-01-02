@@ -18,52 +18,58 @@
 """
 
 import logging
-from datetime import datetime
+from collections.abc import Mapping
 from pathlib import Path
 
 import pandas as pd
-import typer
 from pandera.typing import DataFrame
 
 from pp_terminal.exceptions import InputError
-from pp_terminal.output.strategy import Console
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TaxPaidSchema, Percent, TaxLotSchema
+from pp_terminal.domain.schemas import TaxPaidSchema
 
-app = typer.Typer()
-console = Console()
 log = logging.getLogger(__name__)
 
 
-def get_exempt_rate_per_security(
+def category_exempt_rates(portfolio: Portfolio, fund_taxonomy: str, exempt_rates_by_category: Mapping[str, float]) -> pd.Series:
+    """Exempt rate (Teilfreistellung) in percent per category of the fund taxonomy, its own or the one of the closest parent."""
+    categories = portfolio.taxonomy_categories
+    categories = categories if categories.empty else categories[categories['taxonomyName'] == fund_taxonomy]
+    if categories.empty:
+        raise InputError(f'the fund taxonomy "{fund_taxonomy}" does not exist in the Portfolio Performance file')
+
+    rates = exempt_rates_by_category
+    if unknown := sorted(set(rates) - set(categories['name'])):
+        raise InputError(f'the taxonomy "{fund_taxonomy}" has no category "{'", "'.join(unknown)}"')
+
+    def inherited_rate(category_id: str) -> float | None:
+        while category_id in categories.index:
+            if (name := categories.at[category_id, 'name']) in rates:
+                return rates[name]
+            category_id = categories.at[category_id, 'parent']
+        return None
+
+    return categories.index.to_series().map(inherited_rate).dropna().astype(float).rename('exemptRate').rename_axis('categoryId')
+
+
+def fund_exempt_rates(
     portfolio: Portfolio,
-    default_exempt_rate_percent: Percent,
-    exempt_rate_attr_uuid: str | None = None
+    fund_taxonomy: str | None,
+    exempt_rates_by_category: Mapping[str, float]
 ) -> pd.Series:
-    """Exempt rate (Teilfreistellung) in percent per security: its attribute if set, the default otherwise."""
-    default = pd.Series(float(default_exempt_rate_percent), index=portfolio.securities.index, name='exemptRate')
-    if not exempt_rate_attr_uuid or exempt_rate_attr_uuid not in portfolio.securities.columns:
-        return default
+    """Exempt rate (Teilfreistellung) in percent per fund; without a fund taxonomy every security is a fund without exemption."""
+    if fund_taxonomy is None:
+        return pd.Series(0.0, index=portfolio.securities.index, name='exemptRate')
 
-    # the attribute holds a fraction, rounded to drop the binary noise of its conversion to percent
-    return (portfolio.securities[exempt_rate_attr_uuid].astype(float) * 100).round(6).fillna(default).rename('exemptRate')
+    rates = category_exempt_rates(portfolio, fund_taxonomy, exempt_rates_by_category)
 
+    assignments = portfolio.taxonomy_assignments
+    assignments = assignments[(assignments['taxonomyName'] == fund_taxonomy) & (assignments['itemType'] == 'security')]
+    if (split := assignments.loc[assignments['itemId'].duplicated(), 'itemId'].unique()).size:
+        names = ', '.join(portfolio.securities.loc[split, 'name'].astype(str))
+        raise InputError(f'assign each security to only one category of "{fund_taxonomy}" in Portfolio Performance: {names}')
 
-def get_exempt_multiplier_per_security(
-    portfolio: Portfolio,
-    default_exempt_rate_percent: Percent,
-    exempt_rate_attr_uuid: str | None = None
-) -> pd.Series:
-    """
-    Calculate exemption multiplier (1 - exempt_rate) for each security.
-
-    Returns:
-        Series indexed by securityId with multiplier values (e.g., 0.70 for 30% exemption)
-    """
-    if portfolio.securities.empty:
-        return pd.Series(dtype=float)
-
-    return (1 - get_exempt_rate_per_security(portfolio, default_exempt_rate_percent, exempt_rate_attr_uuid) / 100).rename('multiplier')
+    return assignments.set_index('itemId')['categoryId'].map(rates).dropna().rename('exemptRate').rename_axis('securityId')
 
 
 def load_prepaid_tax_data_from_csv(
@@ -144,73 +150,3 @@ def load_prepaid_tax_data(
     combined = combined[~combined.index.duplicated(keep='last')]
 
     return TaxPaidSchema.validate(combined)
-
-
-def calculate_prepaid_tax_per_lot(
-    lots: DataFrame[TaxLotSchema],
-    current_date: datetime,
-    tax_csv_data: DataFrame[TaxPaidSchema] | None
-) -> pd.Series:
-    """
-    Calculate prepaid deemed income base per lot (e.g. Vorabpauschale deemed income).
-
-    Args:
-        lots: Current FIFO lots DataFrame (after matching sales)
-        current_date: Evaluation date (for year range calculation)
-        tax_csv_data: CSV data with deemed income base per share, indexed by (year, security_id)
-
-    Returns:
-        Series of prepaid deemed income base amounts, indexed to match the input lots dataframe.
-    """
-    if lots.empty or tax_csv_data is None or tax_csv_data.empty:
-        return pd.Series(0.0, index=lots.index)
-
-    # Track each lot by position: depot transfers can leave two lots sharing one
-    # (date, accountId, securityId) key, so that key is not a safe per-lot identity
-    lots_with_years = lots.copy().reset_index()
-    lots_with_years['lotId'] = range(len(lots_with_years))
-    lots_with_years['first_year'] = lots_with_years['date'].dt.year
-    lots_with_years['last_year'] = current_date.year - 1
-
-    # Filter out current year purchases (no prepaid deemed income yet)
-    lots_with_years = lots_with_years[lots_with_years['last_year'] >= lots_with_years['first_year']]
-
-    if lots_with_years.empty:
-        return pd.Series(0.0, index=lots.index)
-
-    # Create year range for each lot
-    lots_with_years['year_range'] = lots_with_years.apply(
-        lambda row: list(range(row['first_year'], row['last_year'] + 1)),
-        axis=1
-    )
-
-    # Explode into lot-year pairs
-    lot_years = lots_with_years.explode('year_range').rename(columns={'year_range': 'year'})
-
-    # Calculate month_factor (prorate for purchase year)
-    lot_years['month_factor'] = 1.0
-    is_first_year = lot_years['year'] == lot_years['first_year']
-    lot_years.loc[is_first_year, 'month_factor'] = (
-        (13 - lot_years.loc[is_first_year, 'date'].dt.month) / 12.0
-    )
-
-    tax_csv_data = tax_csv_data.reset_index().rename(columns={'security_id': 'securityId'})
-    lot_years = lot_years.merge(
-        tax_csv_data,
-        on=['year', 'securityId'],
-        how='inner'
-    )
-
-    if lot_years.empty:
-        return pd.Series(0.0, index=lots.index)
-
-    lot_years['deemed_income_total'] = (
-        lot_years['shares'] * lot_years['deemed_income'] * lot_years['month_factor']
-    )
-
-    # Group by the positional lot id (not the non-unique index key) to sum deemed income across all years
-    per_lot_deemed_income = lot_years.groupby('lotId')['deemed_income_total'].sum()
-
-    # Realign to the original lots positionally, filling lots without deemed income with 0
-    aligned = per_lot_deemed_income.reindex(range(len(lots)), fill_value=0.0)
-    return pd.Series(aligned.to_numpy(), index=lots.index)

@@ -23,9 +23,9 @@ import pandas as pd
 import pytest
 from rich.console import Console
 
-from pp_terminal.output.strategy import THEME
+from pp_terminal.output.strategy import THEME, RichOutputStrategy
 from pp_terminal.domain.schemas import Attribute, PriceFreshness
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions, total_row, attribute_value_formatter, format_value, price_freshness_formatter
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, Unit, total_row, attribute_units, price_freshness_formatter, sort_tree, tree_labels
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -74,10 +74,10 @@ def test_footer_shows_correct_total_for_money_column() -> None:
 
     out = _render(table)
 
-    assert re.search(r'111[.,]00', out)
-    assert re.search(r'222[.,]00', out)
+    assert '111.00' in out
+    assert '222.00' in out
     total_line = _line_with(out, 'TOTAL')
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
 
 
 def test_footer_skips_price_column_total() -> None:
@@ -87,23 +87,23 @@ def test_footer_skips_price_column_total() -> None:
         'purchasePrice': [400.0, 500.0],
         'currency': ['EUR', 'EUR'],
     }, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table = TableDecorator(TableOptions(show_index=False, units={'purchasePrice': Unit.PRICE}, show_total=True))
     table.add_df(df)
 
     total_line = _line_with(_render(table), 'TOTAL')
 
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '900' not in total_line
 
 
 def test_footer_skips_price_column_total_without_a_text_column() -> None:
     df = pd.DataFrame({'purchasePrice': [400.0, 500.0], 'balance': [111.0, 222.0], 'currency': ['EUR', 'EUR']}, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table = TableDecorator(TableOptions(show_index=False, units={'purchasePrice': Unit.PRICE}, show_total=True))
     table.add_df(df)
 
     total_line = _render(table).splitlines()[-1]
 
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '900' not in total_line
 
 
@@ -114,13 +114,13 @@ def test_footer_skips_non_summable_columns() -> None:
         'ter': [0.1, 0.2],
         'currency': ['EUR', 'EUR'],
     }, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True, non_summable_columns=('ter',)))
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, units={'ter': Unit.PERCENT}))
     table.add_df(df)
 
     out = _render(table)
     total_line = _line_with(out, 'TOTAL')
 
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '0.3' not in total_line
     assert '0.1' in out  # the column itself is still rendered, only its total is dropped
 
@@ -144,12 +144,12 @@ def test_ratio_column_total_stays_empty_without_denominator() -> None:
 def test_non_summable_columns_stay_right_justified() -> None:
     """Dropping a column from the total must not turn it into a left-justified text column."""
     df = pd.DataFrame({'name': ['Alpha'], 'ter': [0.1]}, index=['a'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True, non_summable_columns=('ter',)))
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, units={'ter': Unit.PERCENT}))
     table.add_df(df)
 
-    value_line = _line_with(re.sub(r'\x1b\[[0-9;]*m', '', _render(table)), '0.10')
+    value_line = _line_with(re.sub(r'\x1b\[[0-9;]*m', '', _render(table)), '0.10%')
 
-    assert value_line.endswith('0.10 ')
+    assert value_line.endswith('0.10% ')
 
 
 def test_total_excludes_footer_lines_and_precedes_them() -> None:
@@ -164,7 +164,7 @@ def test_total_excludes_footer_lines_and_precedes_them() -> None:
     out = _render(table)
 
     total_line = _line_with(out, 'TOTAL')
-    assert re.search(r'333[.,]00', total_line)
+    assert '333.00' in total_line
     assert '332' not in out  # 111 + 222 + 999 = 1332 would include the footer line
     assert out.find('TOTAL') < out.find('Later')
 
@@ -193,7 +193,7 @@ def test_hidden_index_is_not_rendered() -> None:
 
 
 def test_camel_case_headers_are_upper_cased_words() -> None:
-    df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z']})
+    df = pd.DataFrame({'meanBalance': ['x'], 'accountId': ['y'], 'wkn': ['z'], 'expectedReturn1': ['a'], 'capitalP10': ['b']})
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
     table.add_df(df)
 
@@ -202,6 +202,8 @@ def test_camel_case_headers_are_upper_cased_words() -> None:
     assert 'MEAN BALANCE' in out
     assert 'ACCOUNT ID' in out
     assert 'WKN' in out
+    assert 'EXPECTED RETURN 1' in out
+    assert 'CAPITAL P10' in out
     assert 'meanBalance' not in out
     assert 'accountId' not in out
 
@@ -211,7 +213,30 @@ def test_money_value_renders_with_currency_formatting() -> None:
     table = TableDecorator(TableOptions(show_index=False, show_total=False))
     table.add_df(df)
 
-    assert re.search(r'210[.,]50', _render(table))
+    assert '210.50' in _render(table)
+
+
+def test_text_with_brackets_renders_as_it_is() -> None:
+    df = pd.DataFrame({'name': ['Fund [dist]', 'Fund [/]']}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert 'Fund [dist]' in out
+    assert 'Fund [/]' in out
+
+
+def test_messages_keep_their_markup_but_not_the_one_of_their_text() -> None:
+    messages = RichOutputStrategy().render_violations(['[dist] has passed [/]'], True, {})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(pd.DataFrame({'name': ['Alpha'], 'messages': [messages]}, index=['a']))
+
+    out = _render(table)
+
+    assert ' ERR ' in out
+    assert '[dist] has passed [/]' in out
+    assert 'tag.error' not in out
 
 
 def test_nan_money_value_renders_blank() -> None:
@@ -235,10 +260,21 @@ def test_missing_date_renders_blank() -> None:
 
 def test_shares_column_renders_with_share_precision() -> None:
     df = pd.DataFrame({'name': ['Alpha'], 'shares': [70.0]}, index=['a'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table = TableDecorator(TableOptions(show_index=False, units={'shares': Unit.SHARES}, show_total=False))
     table.add_df(df)
 
     assert '70.0000' in _render(table)
+
+
+def test_every_column_is_shown_in_its_unit() -> None:
+    df = pd.DataFrame({'name': ['Alpha', 'Beta'], 'price': [0.25, -0.5], 'share': [0.25, -0.5], 'rate': [0.25, -0.5], 'count': [3.0, None], 'currency': ['EUR', 'EUR']})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, units={'share': Unit.FRACTION, 'rate': Unit.PERCENT, 'count': Unit.COUNT}))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert re.sub(r'\x1b\[[0-9;]*m', '', _line_with(out, 'Alpha')).split() == ['Alpha', '€', '0.25', '25.00%', '0.25%', '3']
+    assert '\x1b[31m-50.00%' in out and '\x1b[31m-0.50%' in out  # red
 
 
 def test_all_zero_column_is_dropped() -> None:
@@ -263,7 +299,7 @@ def test_dataframe_with_only_empty_values_renders_nothing() -> None:
 
 def test_all_empty_kept_currency_column_still_renders_total() -> None:
     df = pd.DataFrame({'name': ['Index A', 'Index B'], 'currency': [None, None], 'shares': [1.0, 2.0]}, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, keep_columns=tuple(df.columns)))
+    table = TableDecorator(TableOptions(show_index=False, units={'shares': Unit.SHARES}, keep_columns=tuple(df.columns)))
     table.add_df(df)
 
     assert 'TOTAL' in _line_with(_render(table), '3.0000')
@@ -312,7 +348,7 @@ def test_title_wider_than_the_columns_stays_on_one_line() -> None:
 
 def test_total_label_skips_a_leading_numeric_column() -> None:
     df = pd.DataFrame({'latestPrice': [5.0], 'balance': [1.0], 'name': ['Alpha'], 'currency': ['EUR']}, index=['a'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table = TableDecorator(TableOptions(show_index=False, units={'latestPrice': Unit.PRICE}, show_total=True))
     table.add_df(df)
 
     total_line = _line_with(_render(table), 'TOTAL')
@@ -334,7 +370,7 @@ def test_total_is_separated_by_a_rule() -> None:
 def test_prices_are_marked_with_their_freshness() -> None:
     df = pd.DataFrame({'name': ['Fresh', 'Stale', 'Unpriced'], 'latestPrice': [10.0, 20.0, None], 'shares': [1.0, 2.0, 3.0]}, index=['a', 'b', 'c'])
     freshness = pd.Series([PriceFreshness.CURRENT, PriceFreshness.OUTDATED, PriceFreshness.OUTDATED], index=['a', 'b', 'c'])
-    formatter = price_freshness_formatter(format_value, {'latestPrice': freshness})
+    formatter = price_freshness_formatter({'latestPrice': freshness})
     table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
     table.add_df(df)
 
@@ -347,13 +383,162 @@ def test_prices_are_marked_with_their_freshness() -> None:
     assert re.search(r'10\.00\S* \S*●', _line_with(out, 'Fresh'))  # after the price, so the prices stay aligned
 
 
+def test_a_series_of_values_renders_as_sparkline_colored_by_its_direction() -> None:
+    df = pd.DataFrame({'name': ['Rising', 'Falling', 'Flat'], 'priceTrend': [(1.0, 2.0, 3.0), (3.0, 1.0, 2.0), (5.0, 5.0)]}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '\x1b[32m▁▅█' in _line_with(out, 'Rising')  # green
+    assert '\x1b[31m█▁▅' in _line_with(out, 'Falling')  # red
+    assert '▄▄' in _line_with(out, 'Flat')  # at half height
+
+
+def test_bar_columns_draw_a_bar_scaled_to_the_largest_value_after_it() -> None:
+    df = pd.DataFrame({'name': ['Large', 'Half', 'Small'], 'share': [0.5, 0.25, 0.0125]}, index=['a', 'b', 'c'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, bars=('share',)))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '█' * 10 in _line_with(out, 'Large')
+    assert '█' * 5 + '⠀' * 5 in _line_with(out, 'Half')
+    assert '▎' in _line_with(out, 'Small')  # an eighth of a cell at least
+    plain = re.sub(r'\x1b\[[0-9;]*m', '', out)
+    assert len({len(_line_with(plain, name).rstrip()) for name in ('Large', 'Half', 'Small')}) == 1  # padded, so the values stay aligned
+
+
+def test_columns_without_bars_stay_plain() -> None:
+    df = pd.DataFrame({'name': ['One'], 'share': [0.5]}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table.add_df(df)
+
+    assert '█' not in _render(table)
+
+
+def test_bars_are_left_out_of_a_table_too_narrow_for_them() -> None:
+    df = pd.DataFrame({'name': ['Large'], 'share': [0.5]}, index=['a'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, bars=('share',)))
+    table.add_df(df)
+
+    console = Console(force_terminal=True, width=14, theme=THEME)
+    with console.capture() as capture:
+        console.print(table)
+
+    assert '0.50' in capture.get()
+    assert '█' not in capture.get()
+
+
+_TREE_DF = pd.DataFrame({
+    'name': ['World', 'America', 'USA', 'Canada', 'Europe', 'Germany'],
+    'depth': [0, 1, 2, 2, 1, 2],
+    'value': [100.0, 70.0, 60.0, 10.0, 30.0, 30.0],
+})
+
+
+def test_tree_labels_draw_the_branches_to_each_row() -> None:
+    assert list(tree_labels(_TREE_DF, Tree('name', 'depth'))) == [
+        'World',
+        '├─ America',
+        '│  ├─ USA',
+        '│  └─ Canada',
+        '└─ Europe',
+        '   └─ Germany',
+    ]
+
+
+def test_tree_labels_are_cut_instead_of_wrapped_apart_from_their_branches() -> None:
+    df = pd.DataFrame({'name': ['World', 'North America and the Caribbean'], 'depth': [0, 1], 'value': [100.0, 70.0]})
+    tree = Tree('name', 'depth')
+    console = Console(force_terminal=True, width=30, theme=THEME)
+
+    with console.capture() as capture:
+        console.print(TableDecorator(TableOptions(show_index=False, show_total=False, tree=tree)).add_df(df.assign(name=tree_labels(df, tree)).drop(columns='depth')))
+
+    lines = capture.get().splitlines()
+    assert len(lines) == 4  # header, rule and one line per row
+    assert '└─ North America' in lines[-1] and '…' in lines[-1] and '70.00' in lines[-1]
+
+
+_DEEP_TREE_DF = pd.DataFrame({'name': ['Industries', 'Financials', 'Banks', 'Diversified Banks', 'Regional Banks', 'Thrifts and Mortgages'],
+                              'depth': [0, 1, 2, 3, 4, 4], 'value': [100.0, 90.0, 80.0, 70.0, 40.0, 30.0]})
+
+
+def _render_tree(df: pd.DataFrame, width: int, bars: tuple[str, ...] = ()) -> str:
+    tree = Tree('name', 'depth')
+    console = Console(force_terminal=True, width=width, theme=THEME)
+    with console.capture() as capture:
+        console.print(TableDecorator(TableOptions(show_index=False, show_total=False, tree=tree, bars=bars)).add_df(df.assign(name=tree_labels(df, tree)).drop(columns='depth')))
+    return capture.get()
+
+
+def test_deeply_nested_tree_labels_keep_a_part_of_their_name() -> None:
+    output = _render_tree(_DEEP_TREE_DF, 30)
+
+    assert '├─ Regiona' in output
+    assert '└─ Thrifts' in output and '…' in output
+    assert len(output.splitlines()) == 8
+
+
+def test_tree_labels_are_wrapped_if_too_little_of_them_would_be_left() -> None:
+    output = _render_tree(_DEEP_TREE_DF, 24)
+
+    assert 'Mortgages' in output  # on a line of its own
+    assert all(f'{value:.2f}' in output for value in _DEEP_TREE_DF['value'])  # instead of cutting the values
+
+
+def test_bars_are_left_out_before_tree_labels_are_cut() -> None:
+    assert '█' in _render_tree(_DEEP_TREE_DF, 60, bars=('value',))
+
+    output = _render_tree(_DEEP_TREE_DF, 44, bars=('value',))
+
+    assert '█' not in output
+    assert 'Thrifts and Mortgages' in output
+
+
+def test_sorting_a_tree_sorts_the_subcategories_among_themselves() -> None:
+    ascending = sort_tree(_TREE_DF, Tree('name', 'depth'), 'value', ascending=True)
+
+    assert list(ascending['name']) == ['World', 'Europe', 'Germany', 'America', 'Canada', 'USA']
+
+
+def test_rows_without_a_value_are_sorted_last_in_both_directions() -> None:
+    df = _TREE_DF.assign(value=[100.0, None, 60.0, 10.0, 30.0, 30.0])
+
+    for ascending in (True, False):
+        assert list(sort_tree(df, Tree('name', 'depth'), 'value', ascending)['name'])[1:3] == ['Europe', 'Germany']
+
+
+def test_share_attributes_are_shown_as_shares_and_quote_attributes_stay_out_of_the_total() -> None:
+    converter = 'name.abuchen.portfolio.model.AttributeType$'
+    attributes = {'s': Attribute(uuid='s', name='Target Shares', converter=converter + 'ShareConverter'),
+                  'q': Attribute(uuid='q', name='Price Limit', converter=converter + 'QuoteConverter')}
+    df = pd.DataFrame({'name': ['ETF A', 'ETF B'], 'Target Shares': [1.5, 2.25], 'Price Limit': [12.5, 20.0]}, index=['a', 'b'])
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, units=attribute_units(attributes)))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert '1.5000' in _line_with(out, 'ETF A')
+    assert '3.7500' in _line_with(out, 'TOTAL')
+    assert '32.50' not in out
+
+
 def test_date_attributes_are_shown_without_time() -> None:
     df = pd.DataFrame({'name': ['Tagesgeld', 'Depot'], 'Gültig Bis': [pd.Timestamp('2025-12-31'), pd.NaT]}, index=['a', 'b'])
-    formatter = attribute_value_formatter({'u': Attribute(uuid='u', name='Gültig Bis', converter='name.abuchen.portfolio.model.AttributeType$DateConverter')})
-    table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
+    units = attribute_units({'u': Attribute(uuid='u', name='Gültig Bis', converter='name.abuchen.portfolio.model.AttributeType$DateConverter')})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, units=units))
     table.add_df(df)
 
     out = _render(table)
 
     assert '2025-12-31' in _line_with(out, 'Tagesgeld')
     assert '00:00' not in out
+
+
+def test_title_with_brackets_is_shown_as_it_is() -> None:
+    table = TableDecorator(TableOptions(title='Prices: ETF [acc]', show_index=False, show_total=False))
+    table.add_df(pd.DataFrame({'name': ['Alpha']}))
+
+    assert 'ETF [acc]' in _render(table)

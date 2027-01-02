@@ -1,0 +1,6 @@
+# the funds of the kommer sample, all without partial exemption
+[tax]
+fund-taxonomy = "Wertpapierart"
+
+[tax.exemption-rates]
+"Exchange Traded Fund (ETF)" = 0

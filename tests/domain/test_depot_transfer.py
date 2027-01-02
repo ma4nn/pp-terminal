@@ -26,7 +26,8 @@ import pytest
 from _pytest.logging import LogCaptureFixture
 
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df
-from pp_terminal.domain.cost_basis import SellContext, calculate_total_cost_basis, enrich_fifo_lots
+from pp_terminal.domain.filters import filter_by_security
+from pp_terminal.domain.cost_basis import SellContext, calculate_cost_basis_by_security, enrich_fifo_lots
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType, TaxPaidSchema
@@ -86,7 +87,7 @@ def test_full_transfer_preserves_cost_basis() -> None:
         [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
     ])
 
-    assert calculate_total_cost_basis(portfolio.securities_account_transactions) == pytest.approx(1010.0)  # 10 x 100 + 10 fees
+    assert calculate_cost_basis_by_security(portfolio.securities_account_transactions).sum() == pytest.approx(1010.0)  # 10 x 100 + 10 fees
 
     lots = remaining_lots(portfolio)
     assert len(lots) == 1
@@ -97,6 +98,20 @@ def test_full_transfer_preserves_cost_basis() -> None:
     assert lots.iloc[0]['fees'] == pytest.approx(10.0)
 
 
+def test_transfer_of_whole_shares_moves_the_fractional_lots_of_a_savings_plan() -> None:
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -50.0, 0.5, AccountType.SECURITIES.value, 'EUR', 0.0, 1.0, None],
+        [datetime(2020, 2, 15), 'depot1', 'sec1', TransactionType.BUY.value, -60.0, 0.5, AccountType.SECURITIES.value, 'EUR', 0.0, 1.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert remaining_lots(portfolio)[['accountId', 'shares', 'purchasePrice', 'fees']].to_dict('records') == [
+        {'accountId': 'depot2', 'shares': 0.5, 'purchasePrice': 100.0, 'fees': 1.0},
+        {'accountId': 'depot2', 'shares': 0.5, 'purchasePrice': 120.0, 'fees': 1.0},
+    ]
+
+
 def test_transfer_pairs_via_cross_entry_regardless_of_leg_dates() -> None:
     """Pairing uses the authoritative cross-entry link, so transfer legs booked on different days still pair."""
     portfolio = build_portfolio([
@@ -105,7 +120,7 @@ def test_transfer_pairs_via_cross_entry_regardless_of_leg_dates() -> None:
         [datetime(2023, 1, 2), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
     ])
 
-    assert calculate_total_cost_basis(portfolio.securities_account_transactions) == pytest.approx(1000.0)
+    assert calculate_cost_basis_by_security(portfolio.securities_account_transactions).sum() == pytest.approx(1000.0)
 
     lots = remaining_lots(portfolio)
     assert len(lots) == 1
@@ -129,7 +144,7 @@ def test_partial_transfer_splits_lot_and_prorates_fees() -> None:
     assert lots.loc['depot1', 'purchasePrice'] == pytest.approx(100.0)
     assert lots.loc['depot2', 'purchasePrice'] == pytest.approx(100.0)
 
-    assert calculate_total_cost_basis(portfolio.securities_account_transactions) == pytest.approx(1010.0)
+    assert calculate_cost_basis_by_security(portfolio.securities_account_transactions).sum() == pytest.approx(1010.0)
 
 
 def test_sell_after_transfer_consumes_transferred_lot_first() -> None:
@@ -147,6 +162,35 @@ def test_sell_after_transfer_consumes_transferred_lot_first() -> None:
     assert lots.iloc[0]['date'] == datetime(2023, 5, 1)  # the transferred 2020 lot was consumed first
     assert lots.iloc[0]['purchasePrice'] == pytest.approx(200.0)
     assert lots.iloc[0]['shares'] == pytest.approx(10.0)
+
+
+def test_transfer_comes_before_a_sale_of_the_same_time() -> None:
+    """The fraction left behind by a transfer of whole shares is sold from the youngest lot, as in Portfolio Performance."""
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2021, 3, 1), 'depot1', 'sec1', TransactionType.BUY.value, -1470.0, 10.5, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.SELL.value, 80.0, 0.5, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 20.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 20.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    lots = remaining_lots(portfolio)
+
+    assert lots['accountId'].tolist() == ['depot2', 'depot2']
+    assert lots['purchasePrice'].tolist() == pytest.approx([100.0, 140.0])
+    assert lots['shares'].tolist() == pytest.approx([10.0, 10.0])
+
+
+def test_purchases_of_the_same_time_are_sold_in_the_order_they_are_booked() -> None:
+    """Portfolio Performance stores a booking without a time at 00:00, so the purchases of a day often share their timestamp."""
+    purchases: list[list[object]] = [[datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -(100.0 + number), 1.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None]
+                 for number in range(40)]  # an unstable sort only mixes up more than 16 rows
+    portfolio = build_portfolio([
+        *purchases,
+        [datetime(2024, 1, 10), 'depot1', 'sec1', TransactionType.SELL.value, 3000.0, 15.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ])
+
+    assert remaining_lots(portfolio)['purchasePrice'].tolist() == pytest.approx([100.0 + number for number in range(15, 40)])
 
 
 def test_sell_in_source_account_after_transfer() -> None:
@@ -191,6 +235,41 @@ def test_fifo_matching_is_scoped_per_security_within_an_account() -> None:
     assert lots.iloc[0]['purchasePrice'] == pytest.approx(100.0)
 
 
+def test_cost_basis_by_security_equals_the_one_of_each_security_alone() -> None:
+    securities = pd.DataFrame(
+        [['ETF One', 'IE00B4L5Y983', 'EUR'], ['ETF Two', 'IE00B4L5YC18', 'EUR'], ['ETF Three', 'IE00B4L5YX21', 'EUR']],
+        columns=['name', 'wkn', 'currency'], index=['sec1', 'sec2', 'sec3'])
+    securities.index.name = 'securityId'
+
+    portfolio = build_portfolio([
+        [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 10.0, None],
+        [datetime(2021, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1500.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2022, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 15.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, 'depot2'],
+        [datetime(2022, 1, 15), 'depot2', 'sec1', TransactionType.TRANSFER_IN.value, 0.0, 15.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 1, 15), 'depot2', 'sec1', TransactionType.SELL.value, 1200.0, 12.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2020, 6, 15), 'depot1', 'sec2', TransactionType.BUY.value, -5000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2020, 7, 15), 'depot2', 'sec2', TransactionType.DELIVERY_INBOUND.value, -600.0, 2.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2024, 1, 10), 'depot1', 'sec2', TransactionType.SELL.value, 3000.0, 4.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2020, 2, 15), 'depot1', 'sec3', TransactionType.BUY.value, -800.0, 8.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+        [datetime(2023, 2, 15), 'depot1', 'sec3', TransactionType.SELL.value, 900.0, 8.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
+    ], securities=securities)
+    transactions = portfolio.securities_account_transactions
+
+    cost_basis = calculate_cost_basis_by_security(transactions)
+
+    # sec1: the transfer moves the first lot and 5 of the second, the sell in depot2 consumes the first lot and 2 more,
+    # depot1 keeps 5 @ 150 (750), depot2 keeps 3 @ 150 (450)
+    # sec2: depot1 keeps 6 of 10 @ 500 (3000), depot2 keeps its delivery (600); sec3 is sold off
+    assert cost_basis.to_dict() == pytest.approx({'sec1': 1200.0, 'sec2': 3600.0})
+    for security_id in securities.index:
+        alone = calculate_cost_basis_by_security(transactions.pipe(filter_by_security, security_id=security_id)).sum()
+        assert cost_basis.get(security_id, 0.0) == pytest.approx(alone)
+
+
+def test_cost_basis_by_security_of_no_transactions_is_empty() -> None:
+    assert calculate_cost_basis_by_security(build_portfolio([]).securities_account_transactions).empty
+
+
 def test_same_day_transfers_between_distinct_pairs_do_not_collide() -> None:
     """Two same-day, equal-size transfers of the same security route to their own destinations (no key collision)."""
     portfolio = build_portfolio([
@@ -212,14 +291,14 @@ def test_same_day_transfers_between_distinct_pairs_do_not_collide() -> None:
 
 @pytest.mark.parametrize('target', [None, ''])
 def test_transfer_out_without_cross_entry_link_keeps_lots_in_source(target: str | None, caplog: LogCaptureFixture) -> None:
-    """A TRANSFER_OUT with no linked destination (corrupt or stale-cache data) keeps the lots in the source account."""
+    """A TRANSFER_OUT with no linked destination (corrupt data) keeps the lots in the source account."""
     portfolio = build_portfolio([
         [datetime(2020, 1, 15), 'depot1', 'sec1', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, None],
         [datetime(2023, 1, 15), 'depot1', 'sec1', TransactionType.TRANSFER_OUT.value, 0.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0, target],
     ])
 
     with caplog.at_level(logging.WARNING):
-        cost_basis = calculate_total_cost_basis(portfolio.securities_account_transactions)
+        cost_basis = calculate_cost_basis_by_security(portfolio.securities_account_transactions).sum()
 
     assert cost_basis == pytest.approx(1000.0)  # lot preserved, only account attribution is stale
     assert 'keeping lots in the source account' in caplog.text

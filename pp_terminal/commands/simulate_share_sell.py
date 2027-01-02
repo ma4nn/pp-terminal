@@ -20,31 +20,32 @@
 from datetime import datetime
 import logging
 from pathlib import Path
-from typing import cast, Any
-from typing_extensions import Annotated
+from typing import cast, Annotated
 
 import pandas as pd
 import typer
 from pandera.typing import DataFrame
 from pydantic import Field
 
-from pp_terminal.data.filters import filter_by_security, filter_by_account
-from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, signed_taxable_gain
-from pp_terminal.data.tax import load_prepaid_tax_data, get_exempt_rate_per_security
+from pp_terminal.domain.filters import filter_by_security, filter_by_account
+from pp_terminal.domain.cost_basis import SellContext, enrich_fifo_lots_per_security, finalize_sell_lots, lots_to_currency, signed_taxable_gain
+from pp_terminal.data.tax import load_prepaid_tax_data, fund_exempt_rates
 from pp_terminal.domain.sell_strategy import (
     SellStrategy, FixedSharesStrategy, MinTaxStrategy, TargetGrossStrategy, AllocationPreservingStrategy
 )
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import footer, format_percent, format_money
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_money
 from pp_terminal.utils.options import tax_rate_callback
+from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.output.strategy import OutputStrategy, Console
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
-from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
+from pp_terminal.domain.portfolio import Portfolio, get_security_by_id, resolve_security
 from pp_terminal.domain.schemas import Percent, Money, TaxPaidSchema
 from pp_terminal.domain.price_freshness import price_freshness
-from pp_terminal.output.table_decorator import TableOptions, format_value, price_freshness_formatter
+from pp_terminal.output.table_decorator import TableOptions, Unit, price_freshness_formatter
+from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
 console = Console()
@@ -64,13 +65,16 @@ _PLAN_SUM_COLUMNS = ['shares', 'costBasis', 'fees', 'grossProceeds', 'capitalGai
                      'taxableGain', 'totalTax', 'netProceeds']
 _PLAN_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'purchasePrice', 'costBasis',
                  'fees', 'salePrice', 'salePriceDate', 'grossProceeds', 'capitalGain', 'deemedIncome',
-                 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds']
+                 'taxableGain', 'totalTax', 'taxRatio', 'netProceeds', 'accountId', 'securityId']
 
 # lean plan for the CLI: identity + order + gain/tax outcome; the cost-basis/tax mechanics stay in the per-lot detail
 _PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'salePrice', 'salePriceDate',
-                         'grossProceeds', 'capitalGain', 'totalTax', 'taxRatio', 'netProceeds']
+                         'grossProceeds', 'capitalGain', 'totalTax', 'taxRatio', 'netProceeds', 'accountId', 'securityId']
 
+_UNITS = {'shares': Unit.SHARES, 'purchasePrice': Unit.PRICE, 'salePrice': Unit.PRICE, 'exemptRate': Unit.PERCENT,
+          'taxRatio': Unit.FRACTION, 'classShare': Unit.FRACTION}
 _TAX_RATIO = ('totalTax', 'grossProceeds')
+_TABLE_HIDDEN_COLUMNS = ('salePriceDate', 'exemptRate', 'accountId', 'securityId')
 
 
 def tax_ratio(df: pd.DataFrame) -> pd.Series:
@@ -83,7 +87,7 @@ def summarize_sell_plan(lots: pd.DataFrame) -> pd.DataFrame:
     with_share = 'classShare' in lots.columns
     group = ['assetClass', *_PLAN_GROUP] if with_class else _PLAN_GROUP
     columns = ['assetClass', *_PLAN_COLUMNS] if with_class else list(_PLAN_COLUMNS)
-    aggregations: dict[str, str] = {column: 'sum' for column in _PLAN_SUM_COLUMNS}
+    aggregations: dict[str, str] = dict.fromkeys(_PLAN_SUM_COLUMNS, 'sum')
     for column in ('securityName', 'isin', 'account', 'currency', 'salePrice', 'salePriceDate'):
         aggregations[column] = 'first'  # constant across the lots of an order
     if with_share:
@@ -120,22 +124,31 @@ def _loss_offset_hint(lots: pd.DataFrame, tax_rate: Percent) -> str | None:
             "as your bank's loss pot would do (stock losses only against stock gains).")
 
 
+def select_fields(result: pd.DataFrame, fields: str) -> list[str]:
+    return normalize_columns(fields.split(','), list(result.columns))
+
+
 def get_today() -> datetime:
     return datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name in ('classShare', 'taxRatio'):
-        return format_percent(value) if isinstance(value, float) else ''
-    return format_value(value, column_name, row)
-
-
-def _validate_sell_arguments(
-        target_net: Money | None, target_gross: Money | None, taxonomy: str | None, min_amount: Money | None
+def _validate_sell_arguments(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        security_id: str | None,
+        shares: float | None,
+        price: Money | None,
+        target_net: Money | None,
+        target_gross: Money | None,
+        taxonomy: str | None,
+        min_amount: Money | None
 ) -> None:
     """Guard the shared entry point (used by CLI and MCP) against incompatible argument combinations."""
-    if target_gross is not None and target_net is not None:
-        raise InputError("target gross and target net are mutually exclusive")
+    targets = [name for name, value in (("shares", shares), ("target net", target_net), ("target gross", target_gross)) if value is not None]
+    if len(targets) > 1:
+        raise InputError(f"{' and '.join(targets)} are mutually exclusive")
+    if shares is not None and security_id is None:
+        raise InputError("shares require a security")
+    if price is not None and security_id is None:
+        raise InputError("a price requires a security")
     if taxonomy is not None and target_net is None and target_gross is None:
         raise InputError("preserve-allocation requires a target net or gross proceeds amount")
     if min_amount is not None and taxonomy is None:
@@ -157,7 +170,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
         min_amount: Money | None = None,
         tax_csv_data: DataFrame[TaxPaidSchema] | None = None,
 ) -> pd.DataFrame:
-    _validate_sell_arguments(target_net, target_gross, taxonomy, min_amount)
+    _validate_sell_arguments(security_id, shares, price, target_net, target_gross, taxonomy, min_amount)
 
     snapshot = PortfolioSnapshot(portfolio, date)
     holdings = snapshot.shares
@@ -183,13 +196,14 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     if missing_prices:
         raise InputError(f"No price data for: {', '.join(missing_prices)}")
 
-    exempt_rates = get_exempt_rate_per_security(portfolio, Percent(config.tax.exemption_rate), config.tax.exemption_rate_attribute)
+    exempt_rates = fund_exempt_rates(portfolio, config.tax.fund_taxonomy, config.tax.exemption_rates)
     result = enrich_fifo_lots_per_security(all_transactions, {
-        sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, Percent(exempt_rates[sec_id]), tax_csv_data)
+        sec_id: SellContext(snapshot.date, price if price else latest_prices.loc[sec_id], tax_rate, Percent(exempt_rates.get(sec_id, 0.0)), tax_csv_data)
         for sec_id in security_ids
     })
     if result.empty:
         return pd.DataFrame()
+    result = lots_to_currency(result, portfolio.exchange_rates, portfolio.base_currency, snapshot.date)
 
     # enrichment spans all accounts to resolve transfers; keep only lots residing in the requested account
     if account_id:
@@ -205,6 +219,10 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
             "Asset classes whose entire sale would fall below the %.2f minimum order were left unsold: %s",
             min_amount, ', '.join(strategy.excluded_groups)
         )
+    target, proceeds = (target_net, 'netProceeds') if target_net is not None else (target_gross, 'grossProceeds')
+    if min_amount and abs(result[proceeds].sum() - target) > 0.05:
+        log.warning("With a minimum of %.2f per order the plan yields %.2f instead of the target of %.2f, change the target or the minimum",
+                    min_amount, result[proceeds].sum(), target)
 
     result = result.reset_index()
     result['taxRatio'] = tax_ratio(result)
@@ -308,10 +326,41 @@ def _sell_introduction(  # pylint: disable=too-many-arguments,too-many-positiona
     )
 
 
+def _drill_down(drill_down: DrillDown) -> list[str] | None:
+    if drill_down.source_path == 'simulate share-sell':
+        return _lots_drill_down(drill_down)
+    if drill_down.security_id is not None:
+        if drill_down.source_path == 'simulate vap':  # the shares held at the end of the year are the ones taxed
+            return [drill_down.security_id, '--date', f"{drill_down.source_params['year'].year}-12-31"]
+        return [drill_down.security_id]
+
+    is_securities_account = drill_down.account_id in drill_down.portfolio.securities_accounts.index
+    return ['--account-id', str(drill_down.account_id)] if is_securities_account else None
+
+
+def _lots_drill_down(drill_down: DrillDown) -> list[str] | None:
+    params = drill_down.source_params
+    if not params['summary']:
+        return None
+
+    args = [arg for arg in drill_down.source_args if arg != '--summary']  # a flag, it takes no value along
+    # a target spreads over all securities, so their lots only add up to it together
+    is_targeted = params['target_net'] is not None or params['target_gross'] is not None
+    if drill_down.security_id is not None and not is_targeted:
+        if params['security_id'] is None:
+            args = [drill_down.security_id, *args]
+        account_id = drill_down.row.get('accountId')
+        # a number of shares is taken from all accounts, so only their lots together add up to it
+        if pd.notna(account_id) and params['account_id'] is None and params['shares'] is None:
+            args += ['--account-id', str(account_id)]
+    return [*args, '--lots']
+
+
 @app.command(name="share-sell")
+@command_metadata(mnemonic='SELL', title='Share sale', menu_position=6, drill_down=_drill_down)
 def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
         ctx: typer.Context,
-        security_id: Annotated[str | None, typer.Argument(help="Security ID (defaults to all securities)")] = None,
+        security_id: Annotated[str | None, typer.Argument(help="Security ID, ISIN or WKN (defaults to all securities)")] = None,
         account_id: Annotated[str | None, typer.Option("--account-id", "-a", help="Securities account ID (defaults to all accounts)")] = None,
         date: Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"], help="Sale date (defaults to today)")] = None,
         tax_rate: Annotated[Percent, typer.Option(help="Your personal tax rate", min=0, max=100, callback=tax_rate_callback)] = None,  # type: ignore
@@ -321,8 +370,9 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         target_gross: Annotated[Money | None, typer.Option("--target-gross", help="Target gross proceeds to realize (matches 'simulate pmt' grossPerYear); least-taxed lots first, or allocation-preserving with a taxonomy", min=0.01)] = None,
         taxonomy: Annotated[str | None, typer.Option("--preserve-allocation", metavar="TAXONOMY", help="Preserve the asset allocation while reaching --target-net/--target-gross using this taxonomy's classes; defaults to config")] = None,
         min_amount: Annotated[Money | None, typer.Option("--min-amount", help="Minimum gross size per sell order; small holdings consolidate within their class or stay unsold (preserve-allocation only); defaults to config", min=0.01)] = None,
-        summary: Annotated[bool, typer.Option("--summary", help="Aggregate the FIFO lots into one row per security (an actionable sell plan)")] = False,
-        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with paid tax per share data")] = None
+        summary: Annotated[bool, typer.Option("--summary/--lots", help="Aggregate the FIFO lots into one order per account and security (an actionable sell plan) or list every lot")] = True,
+        fields: Annotated[str | None, typer.Option(help="Comma-separated columns to show, an unknown one lists all available")] = None,
+        tax_csv: Annotated[Path | None, typer.Option(help="CSV file with the Vorabpauschale already taxed per share, in the base currency")] = None
 ) -> None:
     """
     Simulate selling shares: calculate fees, taxes and net proceeds.
@@ -340,7 +390,8 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
     if min_amount is None and taxonomy is not None:
         min_amount = command_config(config, ShareSellConfig).min_amount
 
-    _validate_options(security_id, shares, price, target_net, target_gross, taxonomy, min_amount)
+    if security_id:
+        security_id = resolve_security(portfolio, security_id)
 
     if date is None:
         date = get_today()
@@ -357,10 +408,6 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         console.print(output.empty_result())
         return
 
-    console.print(output.introduction(_sell_introduction(
-        _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount, tax_rate
-    )))
-
     loss_offset_hint = _loss_offset_hint(result, tax_rate)
 
     if summary:
@@ -370,41 +417,33 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         result = result[lead + _PLAN_DISPLAY_COLUMNS + trail]
 
     title = "Share Sale Plan" if summary else "Share Sale Simulation"
+    key = [column for column in ('securityId', 'accountId', 'date') if column in result.columns]
+    result.index = pd.Index(list(result[key].itertuples(index=False, name=None)), tupleize_cols=False)  # identifies the rows also without these fields
     freshness = {} if price else {'salePrice': price_freshness(result['salePriceDate'], date)}  # a given price is not stale
+    requested = [column.strip().lower() for column in fields.split(',')] if fields is not None else []
+    if fields is not None:
+        result = result[select_fields(result, fields)]
+
+    console.print(output.introduction(_sell_introduction(
+        _sell_scope(portfolio, security_id, account_id), price, shares, target_net, target_gross, taxonomy, min_amount, tax_rate
+    )))
     console.print(*output.result_table(
         result,
-        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True, table_hidden_columns=('salePriceDate', 'exemptRate', 'accountId', 'securityId'),
-                     value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
-                     non_summable_columns=('classShare',), ratio_columns={'taxRatio': _TAX_RATIO})
+        TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True,
+                     keep_columns=tuple(result.columns) if fields is not None else (),
+                     table_hidden_columns=tuple(column for column in _TABLE_HIDDEN_COLUMNS if column.lower() not in requested),
+                     units=_UNITS, value_formatter=price_freshness_formatter(freshness),
+                     ratio_columns={'taxRatio': _TAX_RATIO} if set(_TAX_RATIO) <= set(result.columns) else {})
     ))
 
     if loss_offset_hint:
         console.print(output.hint(loss_offset_hint))
-    console.print(output.warning('Multi-currency totals are not meaningful.'))
+    if config.tax.fund_taxonomy is None:
+        console.print(output.hint(FUND_TAXONOMY_HINT))
+    if len(currencies := set(result['currency'])) > 1:
+        console.print(output.warning(f"Values in other currencies than {portfolio.base_currency} are added up without conversion: "
+                                     f"{', '.join(sorted(currencies - {portfolio.base_currency}))}"))
     console.print(output.text(footer()), style="dim")
-
-
-def _validate_options(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        security_id: str | None,
-        shares: float | None,
-        price: Money | None,
-        target_net: Money | None,
-        target_gross: Money | None,
-        taxonomy: str | None,
-        min_amount: Money | None
-) -> None:
-    targets = [name for name, value in
-               (("--shares", shares), ("--target-net", target_net), ("--target-gross", target_gross)) if value is not None]
-    if len(targets) > 1:
-        raise InputError(f"{' and '.join(targets)} are mutually exclusive")
-    if shares is not None and security_id is None:
-        raise InputError("--shares requires --security-id")
-    if price is not None and security_id is None:
-        raise InputError("--price requires --security-id")
-    if taxonomy is not None and target_net is None and target_gross is None:
-        raise InputError("--preserve-allocation requires --target-net or --target-gross")
-    if min_amount is not None and taxonomy is None:
-        raise InputError("--min-amount requires --preserve-allocation")
 
 
 def _build_strategy(  # pylint: disable=too-many-arguments,too-many-positional-arguments

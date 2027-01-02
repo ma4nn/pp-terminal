@@ -23,11 +23,12 @@ import logging
 import pandas as pd
 import pytest
 
-from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, split_return_scenario, _format_value, _next_step_hint, resolve_return_scenarios
+from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, withdrawal_base, split_return_scenario, _next_step_hint, resolve_return_scenarios
+from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df
 from pp_terminal.domain.amortization import amortization_factor
-from pp_terminal.utils.config import empty_config
+from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType, Money, Percent, TransactionType
+from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.exceptions import InputError
 
 
@@ -101,7 +102,8 @@ def test_prepare_pmt_result_taxes_the_drawn_gain(portfolio_with_prices: Portfoli
 
     row = result.iloc[0]
     gross = 9000.0 * amortization_factor(0.05, _HORIZON_YEARS)
-    gain_per_euro = 4500.0 * (1 - 0.30) / 9000.0  # default 30% Teilfreistellung
+    # the same share of acc-1 (8000, oldest lot bought at 100) and acc-2 (1000, a gift) is sold; no Teilfreistellung without a fund taxonomy
+    gain_per_euro = (8000.0 * 0.5 + 1000.0) / 9000.0
     expected_tax = gross * gain_per_euro * _TAX_RATE / 100
 
     assert row['grossPerYear'] == pytest.approx(gross)
@@ -111,6 +113,61 @@ def test_prepare_pmt_result_taxes_the_drawn_gain(portfolio_with_prices: Portfoli
     assert row['netPerMonth'] == pytest.approx(row['netPerYear'] / 12)
     assert row['netRate'] == pytest.approx(row['netPerYear'] / 9000.0 * 100)
     assert row['netRate'] <= row['grossRate']
+
+
+def test_prepare_pmt_result_applies_the_exempt_rate_of_the_funds(portfolio_with_prices: Portfolio) -> None:
+    security_ids = list(portfolio_with_prices.securities.index)
+    categories = pd.DataFrame([['Fondsart', 'Aktienfonds', None]], columns=['taxonomyName', 'name', 'parent'], index=['equity'])
+    assignments = pd.DataFrame({'taxonomyName': 'Fondsart', 'itemId': security_ids, 'itemType': 'security', 'categoryName': 'Aktienfonds', 'categoryId': 'equity'})
+    portfolio = Portfolio(accounts=portfolio_with_prices.securities_accounts, transactions=portfolio_with_prices.securities_account_transactions,
+                          securities=portfolio_with_prices.securities, prices=portfolio_with_prices.prices,
+                          taxonomy_categories=categories, taxonomy_assignments=assignments)
+    config = load_config({'tax': {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Aktienfonds': 30.0}}})
+
+    row = prepare_pmt_result(portfolio, config, _DATE, _TAX_RATE, [5.0], _END_DATE, allowance=0.0).iloc[0]
+
+    gross = 9000.0 * amortization_factor(0.05, _HORIZON_YEARS)
+    assert row['netPerYear'] == pytest.approx(gross - gross * 5000.0 * (1 - 0.30) / 9000.0 * _TAX_RATE / 100)
+    assert set(withdrawal_base(portfolio, config, _DATE, _TAX_RATE).lots['exemptRate']) == {30.0}  # passed on to the outlook
+
+
+def _savings_plan_portfolio(prices: dict[str, float]) -> Portfolio:
+    """Each security was bought twice in one securities account: 100 shares at 50 in 2015 and, where its price is below 150, 100 at 150 in 2024."""
+    accounts = pd.DataFrame([['Depot', AccountType.SECURITIES.value, None, False, 'EUR']],
+                            columns=['name', 'type', 'referenceAccount', 'isRetired', 'currency'], index=pd.Index(['depot'], name='accountId'))
+    buys = [[datetime(2015, 1, 15), 'depot', security_id, TransactionType.BUY.value, -5000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]
+            for security_id in prices]
+    buys += [[datetime(2024, 1, 15), 'depot', 'etf-x', TransactionType.BUY.value, -15000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0]]
+    transactions = pd.DataFrame(buys, columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees'])
+    securities = pd.DataFrame([[security_id.upper(), security_id, 'EUR'] for security_id in prices], columns=['name', 'wkn', 'currency'],
+                              index=pd.Index(list(prices), name='securityId'))
+    quotes = pd.DataFrame([[datetime(2024, 12, 31), security_id, price] for security_id, price in prices.items()], columns=['date', 'securityId', 'price'])
+    return Portfolio(accounts=accounts, transactions=transactions.set_index(['date', 'accountId', 'securityId']),
+                     securities=securities, prices=quotes.set_index(['date', 'securityId']))
+
+
+_SAVINGS_PLANS = [
+    ({'etf-x': 100.0}, 20000.0, 500.0),  # 10 of the shares bought at 50 are sold at 100
+    ({'etf-x': 90.0, 'etf-y': 100.0}, 28000.0, 400.0 + 250.0),  # 10 shares of etf-x at 90 and 5 of etf-y at 100, all bought at 50
+]
+
+
+@pytest.mark.parametrize('prices, market_value, expected_taxable_gain', _SAVINGS_PLANS)
+def test_prepare_pmt_result_taxes_the_oldest_lots_which_a_withdrawal_sells(prices: dict[str, float], market_value: float, expected_taxable_gain: float) -> None:
+    """The lots bought at 150 are below their cost, but a withdrawal of 5% does not sell them, so their losses must not lower the tax."""
+    row = prepare_pmt_result(_savings_plan_portfolio(prices), empty_config(), _DATE, _TAX_RATE, [0.0], datetime(2045, 1, 1), allowance=0.0).iloc[0]
+
+    assert row['grossPerYear'] == pytest.approx(market_value / 20)
+    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(expected_taxable_gain * _TAX_RATE / 100)
+
+
+def test_prepare_pmt_result_taxes_a_single_holding_like_the_sale_of_the_same_gross_amount() -> None:
+    portfolio = _savings_plan_portfolio({'etf-x': 100.0})
+
+    row = prepare_pmt_result(portfolio, empty_config(), _DATE, _TAX_RATE, [0.0], datetime(2045, 1, 1), allowance=0.0).iloc[0]
+    sale = prepare_share_sell_df(portfolio, empty_config(), _DATE, _TAX_RATE, target_gross=row['grossPerYear'])
+
+    assert row['grossPerYear'] - row['netPerYear'] == pytest.approx(sale['totalTax'].sum())
 
 
 def test_prepare_pmt_result_allowance_shelters_small_gain(portfolio_with_prices: Portfolio) -> None:
@@ -145,12 +202,65 @@ def test_prepare_pmt_result_labels_amounts_with_the_base_currency(cash_only_port
     assert list(result['currency']) == [cash_only_portfolio.base_currency] * 2
 
 
-def test_percent_columns_are_not_formatted_as_money() -> None:
-    """Money and Percent are both plain floats, so only the column name keeps the currency off the rates."""
-    row = pd.Series({'currency': 'EUR', 'grossRate': Percent(5.73), 'grossPerYear': Money(1338.44)})
+def _portfolio_with_dollars(portfolio_with_prices: Portfolio) -> Portfolio:
+    """Securities worth 9000 USD with a capital gain of 4500 USD, 1000 EUR and 500 USD in cash."""
+    accounts, transactions = _deposit_account(1000.0)
+    accounts.loc['dep-2'] = ['Dollar Account', AccountType.DEPOSIT.value, None, False, 'USD']
+    transactions.loc[(datetime(2020, 1, 1), 'dep-2', None), :] = [TransactionType.DEPOSIT.value, 500.0, 0.0, AccountType.DEPOSIT.value, 'USD', 0.0, 0.0]
+    portfolio = Portfolio(
+        accounts=pd.concat([portfolio_with_prices.securities_accounts, accounts]),
+        transactions=pd.concat([portfolio_with_prices.securities_account_transactions.assign(currency='USD'), transactions]),
+        securities=portfolio_with_prices.securities,
+        prices=portfolio_with_prices.prices,
+    )
+    portfolio.base_currency = 'EUR'
+    return portfolio
 
-    assert '€' not in _format_value(row['grossRate'], 'grossRate', row)
-    assert '€' in _format_value(row['grossPerYear'], 'grossPerYear', row)
+
+def test_withdrawal_base_warns_about_unconverted_currencies(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _portfolio_with_dollars(portfolio_with_prices)
+
+    with caplog.at_level(logging.WARNING):
+        base = withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
+
+    assert base.start_capital == pytest.approx(9000.0 + 1000.0 + 500.0)
+    assert f"Values in other currencies than EUR are added up without conversion: Dollar Account, {portfolio.securities.loc['sec-1', 'name']}" in caplog.text
+
+
+def test_withdrawal_base_converts_other_currencies_with_the_exchange_rates(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _portfolio_with_dollars(portfolio_with_prices)
+    # the dollar was cheaper when the securities were bought than it is at the withdrawal
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2019, 1, 1), 'USD', 2.0], [datetime(2024, 12, 30), 'USD', 1.25],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+
+    with caplog.at_level(logging.WARNING):
+        base = withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
+
+    assert base.start_capital == pytest.approx(7200.0 + 1000.0 + 400.0)
+    assert base.lots['grossProceeds'].sum() == pytest.approx(7200.0)
+    assert base.lots['costBasis'].sum() == pytest.approx(4500.0 / 2.0)
+    assert base.lots['capitalGain'].sum() == pytest.approx(7200.0 - 2250.0)  # with the currency gain
+    assert base.lots['taxableGain'].sum() == pytest.approx(7200.0 - 2250.0)
+    assert set(base.lots['currency']) == {'EUR'}
+    assert 'without conversion' not in caplog.text
+
+
+def test_withdrawal_base_does_not_warn_in_the_base_currency_only(caplog: pytest.LogCaptureFixture) -> None:
+    """The emptied dollar account keeps a float residue of its bookings."""
+    accounts, transactions = _deposit_account(1000.0)
+    accounts.loc['dep-2'] = ['Dollar Account', AccountType.DEPOSIT.value, None, False, 'USD']
+    dollar_transactions = pd.DataFrame([
+        [datetime(2020, 1, day), 'dep-2', None, TransactionType.DEPOSIT.value if amount > 0 else TransactionType.REMOVAL.value, amount, 0.0, AccountType.DEPOSIT.value, 'USD', 0.0, 0.0]
+        for day, amount in enumerate([0.1, 0.2, -0.3], start=1)
+    ], columns=['date', 'accountId', 'securityId', *transactions.columns]).set_index(['date', 'accountId', 'securityId'])
+    portfolio = Portfolio(accounts=accounts, transactions=pd.concat([transactions, dollar_transactions]))
+    portfolio.base_currency = 'EUR'
+
+    with caplog.at_level(logging.WARNING):
+        withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
+
+    assert 'without conversion' not in caplog.text
 
 
 def test_prepare_pmt_result_zero_return_spreads_capital_evenly(cash_only_portfolio: Portfolio) -> None:
@@ -239,6 +349,19 @@ def test_blended_return_uses_class_of_assigned_cash_account(portfolio_with_price
     blended = blended_return_from_allocation(portfolio, _DATE, 'AA', {'Equity': 5.0, 'Cash': 1.0})
 
     assert blended == pytest.approx((9000.0 * 5.0 + 1000.0 * 1.0) / 10000.0)
+
+
+def test_blended_return_warns_about_multiple_categories_of_held_securities_only(portfolio_with_prices: Portfolio, caplog: pytest.LogCaptureFixture) -> None:
+    portfolio = _with_cash_and_taxonomy(portfolio_with_prices, 1000.0, [
+        ['AA', 'sec-1', 'security', 'Equity', 10000],
+        ['AA', 'sec-sold', 'security', 'Equity', 5000],
+        ['AA', 'sec-sold', 'security', 'Bonds', 5000],
+    ])
+
+    with caplog.at_level(logging.WARNING):
+        blended_return_from_allocation(portfolio, _DATE, 'AA', {'Equity': 5.0})
+
+    assert 'span multiple categories' not in caplog.text
 
 
 def test_split_return_scenario_separates_default_from_overrides() -> None:
@@ -381,7 +504,7 @@ def test_prepare_pmt_result_counts_fully_transferred_position() -> None:
 
     row = result.iloc[0]
     gross = 2000.0 * amortization_factor(0.05, _HORIZON_YEARS)
-    gain_per_euro = 1000.0 * (1 - 0.30) / 2000.0  # default 30% Teilfreistellung on the 1000 gain
+    gain_per_euro = 1000.0 / 2000.0
 
     assert row['startCapital'] == pytest.approx(2000.0)
     assert row['grossPerYear'] == pytest.approx(gross)

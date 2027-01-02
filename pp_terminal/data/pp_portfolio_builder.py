@@ -16,24 +16,25 @@
     You should have received a copy of the GNU General Public License
     along with pp-terminal. If not, see <http://www.gnu.org/licenses/>.
 """
+# pylint: disable=c-extension-no-member
 
-import logging
+import functools
+import json
 from pathlib import Path
+from typing import Any, Callable, Iterator
 
+import lxml.etree as ET
 import numpy as np
 import pandas as pd
-from pandera.errors import SchemaError
-from pandera.typing import DataFrame
 
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import TransactionSchema, AccountSchema, SecuritySchema, SecurityPriceSchema, TransactionType, Attribute, Taxonomy
+from pp_terminal.domain.schemas import AccountType, Attribute, Taxonomy, TransactionType
 from pp_terminal.exceptions import InputError
-from pp_terminal.utils.cache import cleanup_old_cache_files, get_cache_path
 from pp_terminal.utils.helper import enum_list_to_values
-from .attribute_type_converter import convert_attribute_types, get_converter_column_name
-from .ppxml2db_wrapper import Ppxml2dbWrapper, DB_NAME_IN_MEMORY
+from pp_terminal.data.attribute_type_converter import convert_attribute_types
 
-log = logging.getLogger(__name__)
+type Element = ET._Element  # pylint: disable=protected-access
+Resolve = Callable[[Element], Element]
 
 _SCALE = 100000000
 _CENTS_PER_EURO = 100
@@ -48,200 +49,228 @@ _NEGATIVE_DEPOSIT_ACCOUNT_TRANSACTION_TYPES = [
 _ATTRIBUTE_TYPE_ACCOUNT = 'name.abuchen.portfolio.model.Account'
 _ATTRIBUTE_TYPE_SECURITY = 'name.abuchen.portfolio.model.Security'
 
+_SECURITY_TAGS = ('onlineId', 'name', 'currencyCode', 'targetCurrencyCode', 'note', 'isin', 'tickerSymbol', 'calendar', 'wkn',
+                  'feedTickerSymbol', 'feed', 'feedURL', 'latestFeed', 'latestFeedURL', 'isRetired', 'updatedAt')
+_ACCOUNT_TAGS = ('name', 'currencyCode', 'note', 'isRetired', 'updatedAt')
+_ACCOUNT_COLUMNS = ('type', 'name', 'referenceAccount', 'currencyCode', 'note', 'isRetired', 'updatedAt')
+_TRANSACTION_COLUMNS = ('currency', 'amount', 'forexGrossValue', 'forexCurrency', 'exchangeRate', 'accountCurrency', 'fees', 'taxes', 'uuid',
+                        'type', 'shares', 'accountType', 'transferTargetAccount')
+_RENAMED_TAGS = {'currencyCode': 'currency', 'targetCurrencyCode': 'targetCurrency'}
+
 
 class PpPortfolioBuilder:  # pylint: disable=too-few-public-methods
-    _db: Ppxml2dbWrapper
-
-    def __init__(self, db: Ppxml2dbWrapper | None = None):
-        self._db = db if db is not None else Ppxml2dbWrapper(dbname=DB_NAME_IN_MEMORY)
-
     def construct(self, file: Path) -> Portfolio:
-        self._db.open(file)
-
-        securities_attrs = self._get_attributes(_ATTRIBUTE_TYPE_SECURITY)
-        account_attrs = self._get_attributes(_ATTRIBUTE_TYPE_ACCOUNT)
-        taxonomies, taxonomy_assignments = self._parse_taxonomies()
-
         try:
+            root = ET.fromstring(file.read_bytes(), ET.XMLParser(resolve_entities=False, no_network=True))
+            if root.tag != 'client':
+                raise ValueError(f'unexpected root element "{root.tag}"')
+
+            resolve = _resolver(root)
+            accounts = {AccountType.DEPOSIT: [resolve(account) for account in root.iterfind('accounts/account')],
+                        AccountType.SECURITIES: [resolve(account) for account in root.iterfind('portfolios/portfolio')]}
+            securities = [resolve(security) for security in root.iterfind('securities/security')]
+            security_attrs = _attributes(root, _ATTRIBUTE_TYPE_SECURITY)
+            account_attrs = _attributes(root, _ATTRIBUTE_TYPE_ACCOUNT)
+            taxonomies, taxonomy_categories, taxonomy_assignments = _taxonomies(root, resolve)
+
             portfolio = Portfolio(
-                accounts = self._parse_accounts(account_attrs),
-                transactions = self._parse_transactions(),
-                securities = self._parse_securities(securities_attrs),
-                prices = self._parse_prices(),
-                attributes = {
-                    'accounts': account_attrs,
-                    'securities': securities_attrs
-                },
-                taxonomies = taxonomies,
-                taxonomy_assignments = taxonomy_assignments
+                accounts=_accounts(accounts, account_attrs, resolve),
+                transactions=_transactions(accounts, resolve),
+                securities=_securities(securities, security_attrs),
+                prices=_prices(securities),
+                attributes={'accounts': account_attrs, 'securities': security_attrs},
+                taxonomies=taxonomies,
+                taxonomy_categories=taxonomy_categories,
+                taxonomy_assignments=taxonomy_assignments,
             )
-        except SchemaError as e:
-            raise InputError(f'invalid data in the Portfolio Performance xml file "{file.name}": {e}') from e
+        except (FileNotFoundError, InputError):
+            raise
+        except Exception as e:
+            raise InputError('unable to import the Portfolio Performance xml file "' + file.name + '"') from e
 
-        base_currency = self._get_property('baseCurrency')
-
-        self._db.close()
-
+        base_currency = root.findtext('baseCurrency')
         if base_currency is None:
             raise InputError('missing baseCurrency property in the Portfolio Performance xml file "' + file.name + '"')
-
         portfolio.base_currency = base_currency
 
         return portfolio
 
-    def _parse_securities(self, security_attrs: dict[str, Attribute]) -> DataFrame[SecuritySchema]:
-        # Build dynamic SQL with CASE statements for each attribute
-        case_statements = []
-        params = []
-        for attr_uuid in security_attrs:
-            case_statements.append(f'MAX(CASE WHEN at.id = ? THEN sa.value END) AS "{attr_uuid}"')
-            params.append(attr_uuid)
-            case_statements.append(f'MAX(CASE WHEN at.id = ? THEN at.converterClass END) AS "{get_converter_column_name(attr_uuid)}"')
-            params.append(attr_uuid)
 
-        # B608 false positive: case_statements contain only column names; values are bound via ? placeholders
-        sql = f"""
-            select s.*,
-                {', '.join(case_statements) if case_statements else '""'}
-            from security as s
-            left join security_attr as sa on sa."security" = s.uuid
-            left join attribute_type as at on sa.attr_uuid = at.id
-            group by s.uuid
-        """  # nosec
+def _resolver(root: Element) -> Resolve:
+    """XStream writes an object once and refers to it afterwards, either by its id or by the relative path to it."""
+    if root.get('id') is not None:
+        targets = {element.get('id'): element for element in root.iterfind('.//*[@id]')}
+        return lambda element: element if element.get('reference') is None else targets[element.get('reference')]
 
-        securities = pd.read_sql_query(sql, self._db.connection, index_col='uuid', params=params).rename_axis('securityId')
-        securities = convert_attribute_types(securities, security_attrs)
+    children: dict[tuple[Element, str], list[Element]] = {}  # looking them up for every reference takes too long in a long list
 
-        return SecuritySchema.validate(securities)
+    def step(current: Element, name: str) -> Element:
+        if name == '..':
+            return current.getparent()
+        tag, _, position = name.partition('[')
+        if (current, tag) not in children:
+            children[(current, tag)] = list(current.iterchildren(tag))
+        return children[(current, tag)][int(position.rstrip(']') or 1) - 1]
 
-    def _parse_prices(self) -> DataFrame[SecurityPriceSchema]:
-        prices = (pd.read_sql_query('select datetime(tstamp) as date, * from price', self._db.connection, index_col=['date', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'value': np.float64})
-                          .rename(columns={'value': 'price'}))[['price']]
-        prices['price'] = prices['price'] / _SCALE
-        prices.index = prices.index.set_names(['date', 'securityId'])
-
-        return SecurityPriceSchema.validate(prices)
-
-    def _parse_transactions(self) -> DataFrame[TransactionSchema]:
-        transactions = (pd.read_sql_query("""
-select datetime(x.date) as date, ifnull(xu.forex_currency, x.currency) as currency, ifnull(xu.forex_amount, x.amount)-x.fees as amount_wo_fees, x.fees, x.taxes, x.uuid, x.account, x.type, x.security, x.shares, x.acctype, ce.to_acc as transferTargetAccount
-from xact as x
-left join xact_unit as xu on xu.xact = x.uuid and xu.type = 'GROSS_VALUE'
-left join xact_cross_entry as ce on ce.from_xact = x.uuid and ce.type = 'portfolio-transfer'
-        """, self._db.connection, index_col=['date', 'account', 'security'], parse_dates={"date": "%Y-%m-%d %H:%M:%S"}, dtype={'amount_wo_fees': np.float64, 'shares': np.float64, 'taxes': np.float64})
-                          .rename(columns={'amount_wo_fees': 'amount', 'acctype': 'accountType'}))
-        transactions['shares'] = transactions['shares'] / _SCALE
-        transactions['type'] = pd.Categorical(transactions['type'])
-        transactions['amount'] = transactions.apply(
-            lambda row: -1 if row['type'] in enum_list_to_values(_NEGATIVE_DEPOSIT_ACCOUNT_TRANSACTION_TYPES) else 1,
-            axis=1
-        ) * transactions['amount'] / _CENTS_PER_EURO
-        transactions['taxes'] = transactions['taxes'] / _CENTS_PER_EURO
-        transactions['fees'] = transactions['fees'] / _CENTS_PER_EURO
-        transactions.index = transactions.index.set_names(['date', 'accountId', 'securityId'])
-
-        return TransactionSchema.validate(transactions)
-
-    def _parse_accounts(self, account_attrs: dict[str, Attribute]) -> DataFrame[AccountSchema]:
-        # Build dynamic SQL with CASE statements for each attribute
-        case_statements = []
-        params = []
-        for attr_uuid in account_attrs:
-            case_statements.append(f'MAX(CASE WHEN at.id = ? THEN aa.value END) AS "{attr_uuid}"')
-            params.append(attr_uuid)
-            case_statements.append(f'MAX(CASE WHEN at.id = ? THEN at.converterClass END) AS "{get_converter_column_name(attr_uuid)}"')
-            params.append(attr_uuid)
-
-        # B608 false positive: case_statements contain only column names; values are bound via ? placeholders
-        sql = f"""
-            select a.*,
-                {', '.join(case_statements) if case_statements else '""'}
-            from account as a
-            left join account_attr as aa on aa."account" = a.uuid
-            left join attribute_type as at on aa.attr_uuid = at.id
-            group by a.uuid
-        """  # nosec
-
-        accounts = (pd.read_sql_query(sql, self._db.connection, index_col='uuid', params=params)
-                          .rename_axis('accountId'))
-
-        # Convert attribute values based on converterClass
-        accounts = convert_attribute_types(accounts, account_attrs)
-
-        return AccountSchema.validate(accounts)
-
-    def _parse_taxonomies(self) -> tuple[dict[str, Taxonomy], pd.DataFrame]:
-        cursor = self._db.connection.cursor()
-        cursor.execute('SELECT uuid, name FROM taxonomy')
-        taxonomies = {str(row[0]): Taxonomy(uuid=str(row[0]), name=str(row[1])) for row in cursor.fetchall()}
-
-        if not taxonomies:
-            return {}, pd.DataFrame()
-
-        assignments = pd.read_sql_query("""
-            SELECT t.name AS taxonomyName, ta.item AS itemId, ta.item_type AS itemType,
-                   tc.name AS categoryName, ta.weight
-            FROM taxonomy_assignment ta
-            JOIN taxonomy t ON t.uuid = ta.taxonomy
-            JOIN taxonomy_category tc ON tc.uuid = ta.category
-        """, self._db.connection)
-
-        return taxonomies, assignments
-
-    def _get_property(self, name: str) -> str | None:
-        cursor = self._db.connection.cursor()
-        cursor.execute('select value from property where name = ?', (name, ))
-
-        result = cursor.fetchone()
-        if result is None:
-            return None
-
-        return str(result[0])
-
-    def _get_attributes(self, entity: str) -> dict[str, Attribute]:
-        cursor = self._db.connection.cursor()
-        cursor.execute("SELECT id, name, converterClass, columnLabel FROM attribute_type WHERE target = ? AND id NOT IN ('logo')", (entity, ))
-
-        return {str(row[0]): Attribute(uuid=str(row[0]), name=str(row[1]), converter=str(row[2]), label=str(row[3])) for row in cursor.fetchall()}
-
-
-class CachedPpPortfolioBuilder:  # pylint: disable=too-few-public-methods
-    def construct(self, file: Path) -> Portfolio:
-        use_cache_file = False
-
+    def resolve(element: Element) -> Element:
+        path = element.get('reference')
+        if path is None:
+            return element
         try:
-            cache_path = get_cache_path(file)
+            target = functools.reduce(step, path.split('/'), element)
+            if target.get('reference') is None:
+                return target
+        except (AttributeError, IndexError, ValueError):
+            pass
+        raise InputError(f'unable to resolve reference "{path}" in line {element.sourceline}')
 
-            if cache_path.exists():
-                log.debug('Using cache database "%s"', cache_path)
-                use_cache_file = True
-            else:
-                log.debug('Cache file not found, will create at "%s"', cache_path)
+    return resolve
 
-            db = Ppxml2dbWrapper(dbname=str(cache_path))
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            log.warning(
-                'Failed to initialize cache database (%s), using in-memory database',
-                str(e)
-            )
-            db = Ppxml2dbWrapper(dbname=DB_NAME_IN_MEMORY)
-            cache_path = None
-            use_cache_file = False
 
-        builder = PpPortfolioBuilder(db)
+def _uuid(element: Element | None, resolve: Resolve) -> str | None:
+    return None if element is None else resolve(element).findtext('uuid')
 
-        # Override the open behavior for cache hits
-        if use_cache_file:
-            # Cache hit: skip XML parsing by replacing open with a no-op
-            original_open = db.open
-            db.open = lambda _: None  # type: ignore
-            portfolio = builder.construct(file)
-            db.open = original_open  # type: ignore
-        else:
-            # Cache miss: normal construction which will call db.open()
-            portfolio = builder.construct(file)
 
-            if cache_path is not None:
-                cleanup_old_cache_files(file)
+def _attributes(root: Element, target: str) -> dict[str, Attribute]:
+    return {
+        attribute_type.findtext('id'): Attribute(uuid=attribute_type.findtext('id'), name=attribute_type.findtext('name'),
+                                                 converter=attribute_type.findtext('converterClass'), label=attribute_type.findtext('columnLabel'))
+        for attribute_type in root.iterfind('settings/attributeTypes/attribute-type')
+        if attribute_type.findtext('target') == target and attribute_type.findtext('id') != 'logo'
+    }
 
-        return portfolio
+
+def _attribute_value(value: Element) -> str | None:
+    if value.tag == 'limitPrice':
+        return f'{value.findtext("operator")} {value.findtext("value")}'
+    if value.tag == 'bookmark':
+        fields = {tag: text for tag in ('label', 'pattern') if (text := value.findtext(tag)) is not None}
+        return json.dumps(fields) if fields else None
+    return str(value.text) if value.text is not None else None
+
+
+def _fields(element: Element, tags: tuple[str, ...], attributes: dict[str, Attribute]) -> dict[str, Any]:
+    values = {key.text: _attribute_value(value) for key, value in element.iterfind('attributes/map/entry')}
+    return {tag: element.findtext(tag) for tag in tags} | {uuid: values.get(uuid) for uuid in attributes}
+
+
+def _entities(rows: dict[str, dict[str, Any]], columns: tuple[str, ...], attributes: dict[str, Attribute]) -> pd.DataFrame:
+    df = pd.DataFrame.from_dict(rows, orient='index', columns=[*columns, *attributes]).sort_index().rename(columns=_RENAMED_TAGS)
+    df['isRetired'] = df['isRetired'] == 'true'
+
+    return convert_attribute_types(df, attributes)
+
+
+def _securities(securities: list[Element], attributes: dict[str, Attribute]) -> pd.DataFrame:
+    rows = {security.findtext('uuid'): _fields(security, _SECURITY_TAGS, attributes) for security in securities}
+
+    return _entities(rows, _SECURITY_TAGS, attributes).rename_axis('securityId')
+
+
+def _accounts(accounts: dict[AccountType, list[Element]], attributes: dict[str, Attribute], resolve: Resolve) -> pd.DataFrame:
+    rows = {
+        account.findtext('uuid'): _fields(account, _ACCOUNT_TAGS, attributes) | {
+            'type': account_type.value, 'referenceAccount': _uuid(account.find('referenceAccount'), resolve)}
+        for account_type, elements in accounts.items() for account in elements
+    }
+
+    return _entities(rows, _ACCOUNT_COLUMNS, attributes).rename_axis('accountId')
+
+
+def _prices(securities: list[Element]) -> pd.DataFrame:
+    ids, counts = [], []
+    dates: list[str] = []
+    values: list[str] = []
+    for security in securities:
+        quotes = {price.get('t'): price.get('v') for price in security.iterfind('prices/price')}
+        # the latest quote overrides the historical price of the same day, unless it is outdated (like in Portfolio Performance)
+        latest = security.find('latest')
+        if latest is not None and latest.get('t') >= max(quotes, default=''):
+            quotes[latest.get('t')] = latest.get('v')
+        ids.append(security.findtext('uuid'))
+        counts.append(len(quotes))
+        dates.extend(quotes)
+        values.extend(quotes.values())
+
+    return pd.DataFrame({'securityId': np.repeat(np.array(ids, dtype=object), counts),
+                         'date': pd.to_datetime(dates, format='ISO8601'),
+                         'price': np.array(values, dtype='float64') / _SCALE}).set_index(['date', 'securityId'])
+
+
+def _transaction(transaction: Element, account_id: str, account_type: str, resolve: Resolve) -> dict[str, Any]:
+    units = [(unit.get('type'), unit.find('amount'), unit.find('forex')) for unit in transaction.iterfind('units/unit')]
+    gross_value, forex = next(((amount, forex) for kind, amount, forex in units if kind == 'GROSS_VALUE'), (None, None))
+
+    transfer_target = None
+    if (cross_entry := transaction.find('crossEntry')) is not None:
+        cross_entry = resolve(cross_entry)
+        if cross_entry.get('class') == 'portfolio-transfer' and resolve(cross_entry.find('transactionFrom')) is transaction:
+            transfer_target = _uuid(cross_entry.find('portfolioTo'), resolve)
+
+    return {
+        'date': transaction.findtext('date'),
+        'accountId': account_id,
+        'securityId': _uuid(transaction.find('security'), resolve),
+        'accountCurrency': transaction.findtext('currencyCode'),
+        'amount': int(transaction.findtext('amount')),
+        'shares': int(transaction.findtext('shares')),
+        'fees': sum(int(amount.get('amount')) for kind, amount, _ in units if kind == 'FEE'),
+        'taxes': sum(int(amount.get('amount')) for kind, amount, _ in units if kind == 'TAX'),
+        'grossValue': None if gross_value is None else int(gross_value.get('amount')),
+        'forexGrossValue': None if forex is None else int(forex.get('amount')),
+        'forexCurrency': None if forex is None else forex.get('currency'),
+        'uuid': transaction.findtext('uuid'),
+        'type': transaction.findtext('type'),
+        'accountType': account_type,
+        'transferTargetAccount': transfer_target,
+    }
+
+
+def _transactions(accounts: dict[AccountType, list[Element]], resolve: Resolve) -> pd.DataFrame:
+    rows = [_transaction(resolve(transaction), account.findtext('uuid'), account_type.value, resolve)
+            for account_type, elements in accounts.items() for account in elements for transaction in account.iterfind('transactions/*')]
+
+    numeric = ['amount', 'shares', 'fees', 'taxes', 'grossValue', 'forexGrossValue']
+    df = pd.DataFrame(rows, columns=['date', 'accountId', 'securityId', 'grossValue', *_TRANSACTION_COLUMNS]).astype(dict.fromkeys(numeric, 'float64'))
+    df['date'] = pd.to_datetime(df['date'], format='ISO8601')
+
+    # a securities account books in the currency of the security, the bank's rate is kept for the cost basis
+    is_securities_account = df['accountType'] == AccountType.SECURITIES.value
+    forex_rate = (df['forexGrossValue'] / df['grossValue']).where(is_securities_account & (df['grossValue'] != 0))
+    factor = forex_rate.fillna(1.0)
+    sign = np.where(df['type'].isin(enum_list_to_values(_NEGATIVE_DEPOSIT_ACCOUNT_TRANSACTION_TYPES)), -1, 1)
+
+    df['currency'] = df['forexCurrency'].where(is_securities_account & df['forexCurrency'].notna(), df['accountCurrency'])
+    df['amount'] = sign * (df['amount'] - df['fees'].where(is_securities_account, 0.0)) * factor / _CENTS_PER_EURO
+    df['exchangeRate'] = 1 / forex_rate
+    df['fees'] = df['fees'] * factor / _CENTS_PER_EURO
+    df['taxes'] = df['taxes'] * factor / _CENTS_PER_EURO
+    df['forexGrossValue'] /= _CENTS_PER_EURO
+    df['shares'] /= _SCALE
+
+    return df.set_index(['date', 'accountId', 'securityId'])[list(_TRANSACTION_COLUMNS)]
+
+
+def _categories(category: Element, parent: str | None = None) -> Iterator[tuple[Element, str | None]]:
+    yield category, parent
+    for child in category.iterfind('children/classification'):
+        yield from _categories(child, category.findtext('id'))
+
+
+def _taxonomies(root: Element, resolve: Resolve) -> tuple[dict[str, Taxonomy], pd.DataFrame, pd.DataFrame]:
+    taxonomies, categories, assignments = {}, [], []
+    for taxonomy in root.iterfind('taxonomies/taxonomy'):
+        name = taxonomy.findtext('name')
+        taxonomies[taxonomy.findtext('id')] = Taxonomy(uuid=taxonomy.findtext('id'), name=name)
+
+        for category, parent in _categories(taxonomy.find('root')):
+            category_id, category_name = category.findtext('id'), category.findtext('name')
+            categories.append((category_id, name, parent, category_name, int(category.findtext('weight')), int(category.findtext('rank'))))
+            for assignment in category.iterfind('assignments/assignment'):
+                vehicle = assignment.find('investmentVehicle')
+                assignments.append((name, _uuid(vehicle, resolve), vehicle.get('class'), category_name,
+                                    int(assignment.findtext('weight')), category_id))
+
+    return (taxonomies,
+            pd.DataFrame(categories, columns=['categoryId', 'taxonomyName', 'parent', 'name', 'weight', 'rank']).set_index('categoryId'),
+            pd.DataFrame(assignments, columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'weight', 'categoryId']))

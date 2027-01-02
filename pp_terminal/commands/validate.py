@@ -23,6 +23,7 @@ from typing import Annotated, Callable, cast
 
 import typer
 
+from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.utils.config import Config
@@ -45,6 +46,7 @@ def _log_violations(results: dict[str, ValidationResult], describe_entity: Calla
 
 
 @app.command(name="validate")
+@command_metadata(is_in_menu=False)  # its results have a panel of their own in the tui
 def run_validations(
         ctx: typer.Context,
         rule: Annotated[list[str] | None, typer.Option('--rule', help='Run only rules of this type (repeatable); defaults to all configured rules.')] = None,

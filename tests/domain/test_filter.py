@@ -22,7 +22,7 @@ from datetime import datetime
 import pandas as pd
 import pytest
 
-from pp_terminal.data.filters import (
+from pp_terminal.domain.filters import (
     clean_for_display,
     drop_empty_values,
     filter_by_account,

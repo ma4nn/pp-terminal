@@ -31,10 +31,14 @@ from _pytest.fixtures import TopRequest
 from typer.testing import CliRunner, Result
 
 from pp_terminal.commands.validate import run_validations
-from pp_terminal.utils.config import load_config
+from pp_terminal.utils.config import Config, empty_config, load_config
 from pp_terminal.domain.portfolio import Portfolio
+from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.main import app
+from pp_terminal.validation.engine import validate_accounts
+from pp_terminal.validation.paid_tax_validation_rule import PaidTaxValidationRule
+from tests.conftest import KOMMER_FUND_TOML
 
 _AMAZON_SECURITY_ID = '3cfa101b-0558-4ec4-a9e5-baab4eeddb2a'  # US0231351067 in kommer.ids.xml
 _EUROPE_ETF_SECURITY_ID = 'c770a389-0a84-442c-ad85-2a58c3066924'  # IE00B1YZSC51 in kommer.ids.xml
@@ -121,7 +125,7 @@ def _write_paid_tax_config(tmp_path: Path, security_id: str, severity: str = 'er
 
     config_file = tmp_path / 'config.toml'
     config_file.write_text(
-        f'[tax]\nfiles = ["{csv_file}"]\n\n'
+        f'[tax]\nfiles = ["{csv_file}"]\n{KOMMER_FUND_TOML}'
         '[commands.validate.securities]\n'
         f'rules = [{{type = "paid-tax-validation", severity = "{severity}", tolerance = 0.001, applies-to = ["{security_id}"]}}]\n',
         encoding='utf-8'
@@ -134,7 +138,7 @@ def _invoke_paid_tax_validation(request: TopRequest, config_file: Path) -> Resul
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'
 
-    return runner.invoke(app, ['--file', str(xml_file), '--config', str(config_file), '--no-cache', 'validate', '--rule', 'paid-tax-validation'])
+    return runner.invoke(app, ['--file', str(xml_file), '--config', str(config_file), 'validate', '--rule', 'paid-tax-validation'])
 
 
 def test_no_validation_config(sample_portfolio_with_limits: Portfolio) -> None:
@@ -207,7 +211,7 @@ def test_cli_rejects_unknown_rule(request: TopRequest) -> None:
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'empty.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'validate', '--rule', 'no-such-rule'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'validate', '--rule', 'no-such-rule'])
 
     assert result.exit_code == 2
     assert 'no-such-rule' in result.output
@@ -218,19 +222,21 @@ def test_cli_rule_option_accepted(request: TopRequest) -> None:
     runner = CliRunner()
     xml_file = request.path.parent.parent / 'fixtures' / 'empty.ids.xml'
 
-    result = runner.invoke(app, ['--file', str(xml_file), '--no-cache', 'validate', '--rule', 'balance-limit'])
+    result = runner.invoke(app, ['--file', str(xml_file), 'validate', '--rule', 'balance-limit'])
 
     assert result.exit_code == 0
 
 
 def test_entity_specific_rule(sample_portfolio_with_limits: Portfolio) -> None:
-    """Test entity-specific rules with applies-to."""
-    ctx = _make_ctx(sample_portfolio_with_limits, {'commands': {'validate': {'accounts': {'rules': [
-        {'type': 'balance-limit', 'value': 900.0, 'applies-to': ['account-1']}
-    ]}}}})
+    """Only the balance of account-1 exceeds the limit."""
+    def validate(account_id: str) -> None:
+        run_validations(_make_ctx(sample_portfolio_with_limits, {'commands': {'validate': {'accounts': {'rules': [
+            {'type': 'balance-limit', 'value': 900.0, 'applies-to': [account_id]}
+        ]}}}}), rule=None)
 
+    validate('account-2')
     with pytest.raises(typer.Exit) as exc_info:
-        run_validations(ctx, rule=None)
+        validate('account-1')
 
     assert exc_info.value.exit_code == 1
 
@@ -269,6 +275,39 @@ def test_mixed_severities(sample_portfolio_with_limits: Portfolio) -> None:
         run_validations(ctx, rule=None)
 
     assert exc_info.value.exit_code == 1
+
+
+def test_error_limit_is_not_hidden_by_a_preceding_warning_limit(sample_portfolio_with_limits: Portfolio, caplog: Any) -> None:
+    """The balance of 1050 exceeds both limits, which is reported once."""
+    caplog.set_level(logging.WARNING)
+    ctx = _make_ctx(sample_portfolio_with_limits, {'commands': {'validate': {'accounts': {'rules': [
+        {'type': 'balance-limit', 'value': 900.0, 'severity': 'warning', 'applies-to': ['account-1']},
+        {'type': 'balance-limit', 'value': 1000.0, 'applies-to': ['account-1']}
+    ]}}}})
+
+    with pytest.raises(typer.Exit) as exc_info:
+        run_validations(ctx, rule=None)
+
+    assert exc_info.value.exit_code == 1
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]
+    assert 'exceeds limit 1000.00' in caplog.text
+
+
+def test_passed_dates_of_several_attributes_are_all_reported(sample_portfolio_with_limits: Portfolio, caplog: Any) -> None:
+    caplog.set_level(logging.ERROR)
+    first_attr_uuid, second_attr_uuid = '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333'
+    portfolio = _with_account_attribute(sample_portfolio_with_limits, first_attr_uuid, {'account-1': datetime(2020, 1, 1)})
+    portfolio = _with_account_attribute(portfolio, second_attr_uuid, {'account-1': datetime(2021, 1, 1)})
+    ctx = _make_ctx(portfolio, {'commands': {'validate': {'accounts': {'rules': [
+        {'type': 'date-passed-from-attribute', 'value': first_attr_uuid},
+        {'type': 'date-passed-from-attribute', 'value': second_attr_uuid}
+    ]}}}})
+
+    with pytest.raises(typer.Exit):
+        run_validations(ctx, rule=None)
+
+    assert 'has passed 2020-01-01' in caplog.text
+    assert 'has passed 2021-01-01' in caplog.text
 
 
 def test_multiple_errors_logged(sample_portfolio_with_limits: Portfolio, caplog: Any) -> None:
@@ -341,10 +380,13 @@ def test_cli_paid_tax_validation_mismatch_with_warning_severity(request: TopRequ
     assert 'unexpected/missing paid tax values' in caplog.text
 
 
-def _provide_portfolio_with_vap_liability(deposit_amount: float) -> tuple[Portfolio, int]:
+_FUND_TAX = {'fund-taxonomy': 'Fondsart', 'exemption-rates': {'Aktienfonds': 0.0}}
+
+
+def _provide_portfolio_with_vap_liability(deposit_amount: float, vap_year: int | None = None) -> tuple[Portfolio, int]:
     """Create a portfolio holding fund shares with a price gain in the relevant VAP year."""
     now = datetime.now()
-    vap_year = now.year if now.month == 12 else now.year - 1
+    vap_year = vap_year or (now.year if now.month == 12 else now.year - 1)
 
     accounts = pd.DataFrame([
         ['Depot', AccountType.SECURITIES.value, 'giro-1', False, 'EUR'],
@@ -370,7 +412,12 @@ def _provide_portfolio_with_vap_liability(deposit_amount: float) -> tuple[Portfo
         [datetime(vap_year, 12, 30), 'sec-1', 120.0],
     ], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
 
-    return Portfolio(accounts=accounts, transactions=transactions, securities=securities, prices=prices), vap_year
+    categories = pd.DataFrame([['Fondsart', 'Aktienfonds', None]], columns=['taxonomyName', 'name', 'parent'], index=['equity'])
+    assignments = pd.DataFrame([['Fondsart', 'sec-1', 'security', 'Aktienfonds', 'equity']],
+                               columns=['taxonomyName', 'itemId', 'itemType', 'categoryName', 'categoryId'])
+
+    return Portfolio(accounts=accounts, transactions=transactions, securities=securities, prices=prices,
+                     taxonomy_categories=categories, taxonomy_assignments=assignments), vap_year
 
 
 def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
@@ -378,7 +425,7 @@ def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
     caplog.set_level(logging.ERROR)
     portfolio, vap_year = _provide_portfolio_with_vap_liability(deposit_amount=1.0)
 
-    ctx = _make_ctx(portfolio, {'commands': {'validate': {'accounts': {'rules': [
+    ctx = _make_ctx(portfolio, {'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [
         {'type': 'vap-liquidity'}
     ]}}}})
 
@@ -390,12 +437,63 @@ def test_vap_liquidity_insufficient_balance(caplog: Any) -> None:
     assert f'for {vap_year}' in caplog.text
 
 
+def test_vap_liquidity_checks_the_vap_charged_around_the_reporting_date() -> None:
+    portfolio, _ = _provide_portfolio_with_vap_liability(deposit_amount=1.0, vap_year=2023)
+    config = load_config({'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [{'type': 'vap-liquidity', 'valid-months': [12, 1]}]}}}})
+
+    results = validate_accounts(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 1, 10)), config)
+
+    assert any('for 2023' in message for message in results['giro-1'].violation_messages)
+
+
 def test_vap_liquidity_sufficient_balance() -> None:
     """Test that a deposit account balance covering the VAP liability passes."""
     portfolio, _ = _provide_portfolio_with_vap_liability(deposit_amount=10000.0)
 
-    ctx = _make_ctx(portfolio, {'commands': {'validate': {'accounts': {'rules': [
+    ctx = _make_ctx(portfolio, {'tax': _FUND_TAX, 'commands': {'validate': {'accounts': {'rules': [
         {'type': 'vap-liquidity'}
     ]}}}})
 
     run_validations(ctx, rule=['vap-liquidity'])
+
+
+def _dollar_fund_portfolio() -> Portfolio:
+    """A fund in USD rising from 100 to 110 has a deemed income of 100 * 0.7 * 2.55% = 1.785 USD per share in 2023."""
+    accounts = pd.DataFrame([['Depot', AccountType.SECURITIES.value, 'EUR']], columns=['name', 'type', 'currency'], index=pd.Index(['depot'], name='accountId'))
+    securities = pd.DataFrame([['Dollar Fund', 'FUND01', 'IE0000000001', 'USD']], columns=['name', 'wkn', 'isin', 'currency'], index=pd.Index(['fund'], name='securityId'))
+    transactions = pd.DataFrame([
+        [datetime(2022, 6, 1), 'depot', 'fund', TransactionType.BUY.value, -1000.0, 10.0, AccountType.SECURITIES.value, 'USD', 0.0, 0.0],
+    ], columns=['date', 'accountId', 'securityId', 'type', 'amount', 'shares', 'accountType', 'currency', 'taxes', 'fees']).set_index(['date', 'accountId', 'securityId'])
+    prices = pd.DataFrame([[datetime(2023, 1, 2), 'fund', 100.0], [datetime(2023, 12, 29), 'fund', 110.0]], columns=['date', 'securityId', 'price']).set_index(['date', 'securityId'])
+    portfolio = Portfolio(accounts, transactions, securities, prices)
+    portfolio.base_currency = 'EUR'
+    return portfolio
+
+
+def _paid_tax_config(tmp_path: Path) -> Config:
+    csv_file = tmp_path / 'paid_taxes.csv'
+    csv_file.write_text('isin;year;deemed_income\nIE0000000001;2023;1.428\n', encoding='utf-8')
+    config = empty_config()
+    config.tax.files = [csv_file]
+    return config
+
+
+def test_paid_tax_validation_compares_in_the_base_currency(tmp_path: Path) -> None:
+    """The bank taxes the deemed income in EUR at the rate of the first working day of the following year."""
+    portfolio = _dollar_fund_portfolio()
+    portfolio.exchange_rates = pd.DataFrame([
+        [datetime(2023, 6, 1), 'USD', 2.0], [datetime(2024, 1, 2), 'USD', 1.25],
+    ], columns=['date', 'currency', 'rate']).set_index(['date', 'currency'])
+
+    context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), _paid_tax_config(tmp_path))
+
+    assert context['deemed_income_by_year'][2023]['fund'] == pytest.approx(1.785 / 1.25)
+
+
+def _paid_tax_message(portfolio: Portfolio, tmp_path: Path) -> str | None:
+    context = PaidTaxValidationRule.provide_context(portfolio, PortfolioSnapshot(portfolio, datetime(2024, 6, 1)), _paid_tax_config(tmp_path))
+    return PaidTaxValidationRule('paid-tax-validation', None, tolerance=0.001).validate(portfolio.securities.loc['fund'], 'fund', context)
+
+
+def test_paid_tax_mismatch_names_the_missing_exchange_rate(tmp_path: Path) -> None:
+    assert _paid_tax_message(_dollar_fund_portfolio(), tmp_path) == 'unexpected/missing paid tax values: 2023 (calc: 1.78, csv: 1.43, +25.0%, no exchange rate)'

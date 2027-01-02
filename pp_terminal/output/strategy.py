@@ -23,12 +23,15 @@ from datetime import datetime, time
 from enum import Enum
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import rich
 from rich.console import NewLine
+from rich.markup import escape
+from rich.text import Text
 from rich.theme import Theme
 
-from .table_decorator import TableDecorator, TableOptions, colorize
+from .table_decorator import TableDecorator, TableOptions, colorize, row_keys, sequence_columns, tree_labels
 
 
 class OutputFormat(str, Enum):
@@ -52,15 +55,14 @@ THEME = Theme({
     'tag.hint': 'bold black on cornflower_blue',
     'tag.warning': f'bold black on {YELLOW}',
     'tag.error': f'bold black on {RED}',
+    'tag.info': 'bold black on white',
+    'tag.debug': 'bold black on grey50',
     'message.warning': YELLOW,
     'message.error': RED,
     'price.current': 'green',
     'price.recent': YELLOW,
     'price.outdated': RED,
     'command': AMBER,
-    'logging.level.warning': YELLOW,
-    'logging.level.error': f'bold {RED}',
-    'logging.level.critical': f'bold reverse {RED}',
 })
 
 
@@ -94,6 +96,9 @@ class OutputStrategy(ABC):
     def render_messages(self, messages: list[str], is_error: bool) -> str:  # pylint: disable=unused-argument
         return '; '.join(messages)
 
+    def render_violations(self, messages: list[str], is_error: bool, columns: dict[str, bool]) -> Any:  # pylint: disable=unused-argument
+        return self.render_messages(messages, is_error)
+
     def empty_result(self) -> str:
         return ''
 
@@ -107,14 +112,17 @@ class OutputStrategy(ABC):
 class RichOutputStrategy(OutputStrategy):
     def result_table(self, df: pd.DataFrame | None, options: TableOptions) -> Any:
         if df is None or df.empty:
-            return self.empty_result(), NewLine()
+            return [self.empty_result(), NewLine()]
 
+        keys = row_keys(df, options)  # e.g. of a hidden column
+        if options.tree is not None:
+            df = df.assign(**{options.tree.column: tree_labels(df, options.tree)})
         df = df.drop(columns=list(options.table_hidden_columns), errors='ignore')
         options = replace(options, show_index=options.show_index and df.index.name not in options.table_hidden_columns)
         table = TableDecorator(options)
-        table.add_df(df)
+        table.add_df(df, keys)
 
-        return NewLine(), table, NewLine()
+        return [NewLine(), table, NewLine()]
 
     def hint(self, message: str) -> str:
         return _tag('HINT', 'tag.hint') + ' ' + self.text(message)
@@ -127,6 +135,9 @@ class RichOutputStrategy(OutputStrategy):
             return ''
         tag, color = (_tag('ERR', 'tag.error'), 'message.error') if is_error else (_tag('WARN', 'tag.warning'), 'message.warning')
         return f'{tag} {colorize("; ".join(messages), color)}'
+
+    def render_violations(self, messages: list[str], is_error: bool, columns: dict[str, bool]) -> Any:
+        return self.render_messages([escape(message) for message in messages], is_error)  # e.g. an attribute name with brackets
 
     def text(self, message: str) -> str:
         return message + "\n"
@@ -143,7 +154,9 @@ class CsvOutputStrategy(OutputStrategy):
         if df is None:
             return self.empty_result()
 
-        return (df.to_csv(index=options.show_index, float_format='%.2f'), )
+        df = df.drop(columns=sequence_columns(df))
+        # as precise as json; as text, not markup: brackets in the values stay
+        return (Text(df.to_csv(index=options.show_index, float_format=lambda value: np.format_float_positional(round(value, 10), trim='0'))), )
 
 
 class JsonOutputStrategy(OutputStrategy):
@@ -154,11 +167,14 @@ class JsonOutputStrategy(OutputStrategy):
 
     def result_table(self, df: pd.DataFrame | None, options: TableOptions) -> Any:
         if df is None:
-            return self.empty_result()
+            return (self.empty_result(), )
 
         if options.show_index:
             df = df.reset_index()
-        return (df.apply(iso_dates).to_json(orient='records'), )
+        return (Text(df.apply(iso_dates).to_json(orient='records', date_format='iso')), )
+
+    def empty_result(self) -> str:
+        return '[]'
 
 
 def iso_dates(column: pd.Series) -> pd.Series:

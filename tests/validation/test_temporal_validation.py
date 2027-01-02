@@ -42,34 +42,32 @@ def _context(per_date: datetime) -> dict[str, Any]:
 
 
 def test_rule_without_valid_months_always_runs(entity: pd.Series) -> None:
-    is_error, message = _rule(None).validate(entity, 'account-1', {'balance': 10000.0})
+    message = _rule(None).check(entity, 'account-1', {'balance': 10000.0})
 
-    assert is_error is True
     assert message is not None
     assert 'exceeds limit' in message
 
 
 @pytest.mark.parametrize('per_date', [datetime(2025, 12, 15), datetime(2026, 1, 15)])
 def test_rule_runs_in_configured_months_of_the_reporting_date(entity: pd.Series, per_date: datetime) -> None:
-    is_error, message = _rule([12, 1]).validate(entity, 'account-1', _context(per_date))
+    message = _rule([12, 1]).check(entity, 'account-1', _context(per_date))
 
-    assert is_error is True
     assert message is not None
     assert 'exceeds limit' in message
 
 
 @pytest.mark.parametrize('month', [2, 6, 11])
 def test_rule_skips_in_non_configured_months_of_the_reporting_date(entity: pd.Series, month: int) -> None:
-    assert _rule([12, 1]).validate(entity, 'account-1', _context(datetime(2026, month, 15))) == (False, None)
+    assert _rule([12, 1]).check(entity, 'account-1', _context(datetime(2026, month, 15))) is None
 
 
 def test_rule_with_single_month(entity: pd.Series) -> None:
     rule = _rule([3])
 
-    assert rule.validate(entity, 'account-1', _context(datetime(2026, 3, 1)))[0] is True
-    assert rule.validate(entity, 'account-1', _context(datetime(2026, 4, 1))) == (False, None)
+    assert rule.check(entity, 'account-1', _context(datetime(2026, 3, 1))) is not None
+    assert rule.check(entity, 'account-1', _context(datetime(2026, 4, 1))) is None
 
 
 @pytest.mark.parametrize('month', range(1, 13))
 def test_rule_with_empty_months_list_never_runs(entity: pd.Series, month: int) -> None:
-    assert _rule([]).validate(entity, 'account-1', _context(datetime(2026, month, 15))) == (False, None)
+    assert _rule([]).check(entity, 'account-1', _context(datetime(2026, month, 15))) is None

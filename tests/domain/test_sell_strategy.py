@@ -89,6 +89,10 @@ def _enrich_multi(portfolio: Portfolio, sell_price: float, sell_date: datetime |
     return pd.concat(all_enriched) if all_enriched else TaxLotSellSchema.empty()
 
 
+def _sold_shares(result: DataFrame[TaxLotSellSchema]) -> dict[tuple[str, int], float]:
+    return {(security_id, date.year): shares for (date, _account_id, security_id), shares in result['shares'].items()}
+
+
 # --- FixedSharesStrategy ---
 
 class TestFixedSharesStrategy:
@@ -305,20 +309,29 @@ class TestTargetGrossStrategy:
         """For a fixed gross, the least-taxed security is drawn first to minimize the tax bill."""
         portfolio = _make_portfolio(
             transactions_data=[
-                # sec-1: bought at 50, sell at 100 -> high gain -> high tax
-                [datetime(2020, 1, 1), 'acc-1', 'sec-1', TransactionType.BUY.value, 5000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
-                # sec-2: bought at 90, sell at 100 -> low gain -> low tax
+                # sec-1: small lot bought at 50, sell at 100 -> high tax ratio, but less tax than all of sec-2
+                [datetime(2020, 1, 1), 'acc-1', 'sec-1', TransactionType.BUY.value, 500.0, 10.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
+                # sec-2: bought at 90, sell at 100 -> low tax ratio
                 [datetime(2020, 1, 1), 'acc-1', 'sec-2', TransactionType.BUY.value, 9000.0, 100.0, AccountType.SECURITIES.value, 'EUR', 0.0, 0.0],
             ],
             securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']],
         )
-        enriched = _enrich_multi(portfolio, sell_price=100.0)  # each security holds 10000 gross
 
-        # 5000 gross fits inside sec-2 alone -> the cheaper one is taken first
-        result = TargetGrossStrategy(5000.0).select_lots(enriched)
-        result = finalize_sell_lots(result)
+        result = TargetGrossStrategy(500.0).select_lots(_enrich_multi(portfolio, sell_price=100.0))
 
-        assert result.reset_index()['securityId'].unique().tolist() == ['sec-2']
+        assert _sold_shares(result) == pytest.approx({('sec-2', 2020): 5.0})
+
+    def test_next_lot_of_a_holding_is_ranked_by_its_own_tax(self) -> None:
+        portfolio = _make_portfolio(
+            [_buy(datetime(2020, 1, 1), 1500.0, 10.0, 'sec-1'), _buy(datetime(2021, 1, 1), 500.0, 10.0, 'sec-1'),
+             _buy(datetime(2022, 1, 1), 1500.0, 10.0, 'sec-1'), _buy(datetime(2020, 1, 1), 800.0, 10.0, 'sec-2')],
+            securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']],
+        )
+
+        result = TargetGrossStrategy(2500.0).select_lots(_enrich_multi(portfolio, sell_price=100.0))
+
+        # the losing lot of 2020, then the small gain of sec-2 before the large gain of 2021, which blocks the loss of 2022
+        assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 10.0, ('sec-2', 2020): 10.0, ('sec-1', 2021): 5.0})
 
     def test_respects_fifo_within_group(self) -> None:
         """Within a security the oldest lot is consumed first, even when a later lot is cheaper to sell."""
@@ -710,6 +723,46 @@ class TestAllocationPreservingStrategyPerOrderFloor:
         assert set(gross.index) == {'sec-1', 'sec-2'}       # marginal kept as a valid order, not dropped
         assert (gross >= 500.0 - 0.01).all()                # both orders clear the floor
         assert result['netProceeds'].sum() == pytest.approx(2000.0, abs=1.0)  # target still met exactly
+
+
+    @staticmethod
+    def _select_of_one_class(purchases: list[list[Any]], target_gross: float, min_amount: float) -> DataFrame[TaxLotSellSchema]:
+        portfolio = _make_portfolio(purchases, securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR'], ['ETF C', 'WKN3', 'EUR']])
+        strategy = AllocationPreservingStrategy(category_by_security=dict.fromkeys(('sec-1', 'sec-2', 'sec-3'), 'Equity'),
+                                                min_amount=min_amount, target_gross=target_gross)
+
+        return strategy.select_lots(_enrich_multi(portfolio, sell_price=100.0))
+
+    def test_order_with_the_lower_tax_ratio_is_placed_first(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 150.0, 3.0, 'sec-1'), _buy(datetime(2020, 1, 1), 800.0, 10.0, 'sec-2')], 1000.0, 200.0)
+
+        # sec-2 is taxed on 200 of 1000, sec-1 on 150 of 300
+        assert _sold_shares(result) == pytest.approx({('sec-2', 2020): 10.0})
+
+    def test_order_spanning_several_lots_is_ranked_by_their_netted_tax(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 250.0, 5.0, 'sec-1'), _buy(datetime(2021, 1, 1), 750.0, 5.0, 'sec-1'),
+                                            _buy(datetime(2020, 1, 1), 900.0, 10.0, 'sec-2')], 1000.0, 100.0)
+
+        # the loss of 2021 offsets the gain of 2020, so selling sec-1 is tax-free
+        assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 5.0, ('sec-1', 2021): 5.0})
+
+    def test_larger_holding_is_preferred_among_orders_of_the_same_tax_ratio(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 300.0, 3.0, 'sec-1'), _buy(datetime(2020, 1, 1), 1000.0, 10.0, 'sec-2')], 300.0, 100.0)
+
+        assert _sold_shares(result) == pytest.approx({('sec-2', 2020): 3.0})
+
+    def test_order_is_filled_from_its_lots_oldest_first(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 300.0, 3.0, 'sec-1'), _buy(datetime(2021, 1, 1), 300.0, 3.0, 'sec-1'),
+                                            _buy(datetime(2022, 1, 1), 300.0, 3.0, 'sec-1')], 450.0, 100.0)
+
+        assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 3.0, ('sec-1', 2021): 1.5})
+
+    def test_sliver_order_is_raised_to_the_minimum_at_the_expense_of_the_largest_orders(self) -> None:
+        result = self._select_of_one_class([_buy(datetime(2020, 1, 1), 800.0, 8.0, 'sec-1'), _buy(datetime(2020, 1, 1), 700.0, 7.0, 'sec-2'),
+                                            _buy(datetime(2020, 1, 1), 600.0, 6.0, 'sec-3')], 1600.0, 500.0)
+
+        # 800 + 700 + 100: the sliver of 100 takes 300 from the largest order and 100 from the next
+        assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 5.0, ('sec-2', 2020): 6.0, ('sec-3', 2020): 5.0})
 
 
 class TestAllocationPreservingStrategyUnsellableClass:

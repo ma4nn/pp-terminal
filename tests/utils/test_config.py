@@ -134,7 +134,7 @@ def test_should_expose_typed_config_after_load(request: TopRequest) -> None:
     validated_toml_loader(str(request.path.parent.parent / 'fixtures' / 'kommer.toml'))
 
     assert get_config().tax.rate == pytest.approx(27.375)
-    assert get_config().tax.exemption_rate_attribute == '2baac2d0-459b-4b41-a0ef-d7dad0866892'
+    assert get_config().tax.fund_taxonomy == 'Wertpapierart'
 
 def test_should_parse_native_toml_date(tmp_path: Path) -> None:
     validated_toml_loader(_write_config(tmp_path, '[commands.simulate.pmt]\nend-date = 2055-12-31\n'))
@@ -196,6 +196,16 @@ def test_should_reject_malformed_uuid_in_rule_value() -> None:
         load_config({'commands': {'validate': {'accounts': {'rules': [
             {'type': 'balance-limit-from-attribute', 'value': 'not-a-uuid'},
         ]}}}})
+
+
+@pytest.mark.parametrize('rule, message', [
+    ({'type': 'balance-limit'}, 'balance-limit needs a number as value'),
+    ({'type': 'balance-limit', 'value': '00000000-0000-0000-0000-000000000001'}, 'balance-limit needs a number as value'),
+    ({'type': 'balance-limit-from-attribute', 'value': 100}, 'balance-limit-from-attribute needs the id of an attribute as value'),
+])
+def test_should_reject_rule_without_the_value_it_needs(rule: dict[str, object], message: str) -> None:
+    with pytest.raises(Exception, match=message):
+        load_config({'commands': {'validate': {'accounts': {'rules': [rule]}}}})
 
 
 # --- plugin (out-of-repo) extension via entry points ---

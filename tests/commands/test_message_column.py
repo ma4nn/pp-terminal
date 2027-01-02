@@ -28,18 +28,18 @@ from pp_terminal.validation.engine import ValidationResult
 
 
 class _StubRule(ValidationRule):
-    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> tuple[bool, str | None]:  # pylint: disable=unused-argument
-        return False, None
+    def validate(self, entity: pd.Series, entity_id: str, context: dict[str, Any]) -> str | None:  # pylint: disable=unused-argument
+        return None
 
 
-def _result(entity_id: str, message: str, severity: str) -> ValidationResult:
-    return ValidationResult(entity_id=entity_id, violations=[(_StubRule('stub', None, severity=severity), message)])
+def _result(message: str, severity: str) -> ValidationResult:
+    return ValidationResult(violations=[(_StubRule('stub', None, severity=severity), message)])
 
 
 def test_renders_error_and_warning_severity_via_output() -> None:
     results = {
-        'sec-err': _result('sec-err', 'too high', 'error'),
-        'sec-warn': _result('sec-warn', 'stale price', 'warning'),
+        'sec-err': _result('too high', 'error'),
+        'sec-warn': _result('stale price', 'warning'),
     }
     render = messages_renderer(results, RichOutputStrategy())
 
@@ -54,7 +54,7 @@ def test_missing_entity_renders_empty() -> None:
 
 
 def test_json_output_carries_structured_severity() -> None:
-    results = {'sec-err': _result('sec-err', 'too high', 'error')}
+    results = {'sec-err': _result('too high', 'error')}
     render = messages_renderer(results, JsonOutputStrategy())
 
     assert render('sec-err') == {'severity': 'error', 'text': 'too high'}

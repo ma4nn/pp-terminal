@@ -19,13 +19,16 @@
 
 # pylint: disable=c-extension-no-member
 import logging
+import re
 from pathlib import Path
+from typing import Any
 
 import lxml.etree as ET
 import pytest
 
 from pp_terminal.data.pp_portfolio_builder import PpPortfolioBuilder
 from pp_terminal.data.xml_anonymizer import XmlAnonymizer
+from pp_terminal.exceptions import InputError
 
 
 def test_date_shifting_preserves_order(tmp_path: Path) -> None:
@@ -201,6 +204,45 @@ def test_names_are_anonymized(tmp_path: Path) -> None:
     assert account_name != "My Personal Account", "Account name should be changed"
 
 
+def test_names_chosen_by_the_user_are_anonymized(tmp_path: Path) -> None:
+    input_file, output_file = tmp_path / "test_input.xml", tmp_path / "test_output.xml"
+    input_file.write_text("""<client id="1">
+  <watchlist><name>Depot Erika Mustermann</name></watchlist>
+  <investment-plan><name>Sparplan Max Mustermann</name></investment-plan>
+  <dashboard name="Finanzen Erika Mustermann"/>
+  <taxonomy><name>Asset Allocation</name><root><name>Asset Allocation</name><classification><name>Aktien</name></classification></root></taxonomy>
+  <attribute-type><name>Vendor</name></attribute-type>
+</client>""")
+
+    XmlAnonymizer(seed=42).anonymize_file(input_file, output_file)
+
+    assert 'Mustermann' not in output_file.read_text()
+    tree = ET.parse(str(output_file))
+    assert tree.find('.//watchlist/name').text != 'Depot Erika Mustermann'
+    assert tree.find('.//investment-plan/name').text != 'Sparplan Max Mustermann'
+    assert [name.text for name in tree.findall('.//taxonomy//name')] == ['Asset Allocation', 'Asset Allocation', 'Aktien']
+    assert tree.find('.//attribute-type/name').text == 'Vendor'
+
+
+def test_feed_urls_are_removed(tmp_path: Path) -> None:
+    """They may carry an API token."""
+    input_file, output_file = tmp_path / "test_input.xml", tmp_path / "test_output.xml"
+    input_file.write_text("""<client id="1">
+  <security id="2">
+    <name>Test Security</name>
+    <feed>GENERIC-JSON</feed>
+    <feedURL>https://api.example.com/eod/XYZ?api_token=SECRET</feedURL>
+    <latestFeed>GENERIC-JSON</latestFeed>
+    <latestFeedURL>https://api.example.com/latest/XYZ?api_token=SECRET</latestFeedURL>
+  </security>
+</client>""")
+
+    XmlAnonymizer(seed=42).anonymize_file(input_file, output_file)
+
+    assert 'example.com' not in output_file.read_text()
+    assert ET.parse(str(output_file)).find('.//feed').text == 'GENERIC-JSON'
+
+
 def test_notes_are_anonymized(tmp_path: Path) -> None:
     xml_content = """<client id="1">
   <account id="2">
@@ -244,27 +286,28 @@ def test_empty_notes_preserved(tmp_path: Path) -> None:
 
 
 def test_deterministic_anonymization(tmp_path: Path) -> None:
-    xml_content = """<client id="1">
-  <security id="2">
-    <name>Test Security</name>
-  </security>
-</client>"""
-
     input_file = tmp_path / "test_input.xml"
-    output_file1 = tmp_path / "output1.xml"
-    output_file2 = tmp_path / "output2.xml"
-    input_file.write_text(xml_content)
+    input_file.write_text("""<client id="1">
+  <account id="2">
+    <name>Test Account</name>
+    <transactions>
+      <account-transaction>
+        <date>2019-01-01</date>
+        <amount>100000</amount>
+      </account-transaction>
+    </transactions>
+  </account>
+</client>""")
 
-    anonymizer1 = XmlAnonymizer(seed=42)
-    anonymizer1.anonymize_file(input_file, output_file1)
+    def anonymize(seed: int) -> list[str | None]:
+        output_file = tmp_path / "test_output.xml"
+        XmlAnonymizer(seed=seed).anonymize_file(input_file, output_file)
+        return [ET.parse(str(output_file)).findtext(f'.//{tag}') for tag in ('name', 'date', 'amount')]
 
-    anonymizer2 = XmlAnonymizer(seed=42)
-    anonymizer2.anonymize_file(input_file, output_file2)
+    first, second, other = anonymize(42), anonymize(42), anonymize(43)
 
-    content1 = output_file1.read_text()
-    content2 = output_file2.read_text()
-
-    assert content1 == content2, "Same seed should produce same output"
+    assert first == second
+    assert all(value != other_value for value, other_value in zip(first, other))
 
 
 def test_price_attributes_anonymized(tmp_path: Path) -> None:
@@ -289,6 +332,32 @@ def test_price_attributes_anonymized(tmp_path: Path) -> None:
 
     assert price.get('t') != "2015-01-16", "Price date should be changed"
     assert price.get('v') != "1016776950000", "Price value should be changed"
+
+
+def test_latest_price_is_anonymized_like_the_historical_prices(tmp_path: Path) -> None:
+    input_file = tmp_path / "test_input.xml"
+    output_file = tmp_path / "test_output.xml"
+    input_file.write_text("""<client id="1">
+  <security id="2">
+    <name>Test</name>
+    <prices>
+      <price t="2015-01-16" v="1000000000000"/>
+    </prices>
+    <latest t="2015-01-16" v="1000000000000">
+      <high>1000000000000</high>
+      <low>-1</low>
+    </latest>
+  </security>
+</client>""")
+
+    XmlAnonymizer(seed=42).anonymize_file(input_file, output_file)
+
+    tree = ET.parse(str(output_file))
+    price, latest = tree.find('.//price'), tree.find('.//latest')
+
+    assert latest.get('t') != "2015-01-16"
+    assert (latest.get('t'), latest.get('v')) == (price.get('t'), price.get('v'))
+    assert (latest.findtext('high'), latest.findtext('low')) == (price.get('v'), '-1')
 
 
 def test_attribute_anonymization_with_config(tmp_path: Path) -> None:
@@ -329,6 +398,47 @@ def test_attribute_anonymization_with_config(tmp_path: Path) -> None:
     assert strings[0].text == "test-uuid-123", "UUID should remain unchanged"
     assert strings[1].text != "0.75", "Value should be changed"
     assert 0.0 <= float(strings[1].text) <= 1.0, "Value should be between 0 and 1"
+
+
+@pytest.mark.parametrize('value, provider, args, expected', [
+    ('<double>0.0325</double>', 'pyfloat', {'min_value': 1.0, 'max_value': 2.0, 'right_digits': 2}, r'<double>1\.\d{1,2}</double>'),
+    ('<long>5</long>', 'pyint', {'min_value': 1000, 'max_value': 2000}, r'<long>1\d{3}</long>'),
+    ('<local-date>2099-12-31</local-date>', 'date', {}, r'<local-date>(19|20)\d{2}-\d{2}-\d{2}</local-date>'),
+    ('<boolean>true</boolean>', 'pybool', {'truth_probability': 0}, r'<boolean>false</boolean>'),
+])
+def test_attributes_of_any_type_are_anonymized(value: str, provider: str, args: dict[str, Any], expected: str, tmp_path: Path) -> None:
+    input_file, output_file = tmp_path / "test_input.xml", tmp_path / "test_output.xml"
+    input_file.write_text(f'<client id="1"><account id="2"><attributes><map><entry><string>test-uuid-123</string>{value}</entry></map></attributes></account></client>')
+
+    XmlAnonymizer(seed=42, config={'test-uuid-123': {'provider': provider, 'args': args}}).anonymize_file(input_file, output_file)
+
+    content = output_file.read_text()
+    assert value not in content
+    assert re.search(expected, content)
+
+
+@pytest.mark.parametrize('value, provider', [
+    ('<double>0.0325</double>', 'word'), ('<long>5</long>', 'word'), ('<local-date>2099-12-31</local-date>', 'word'), ('<boolean>true</boolean>', 'word'),
+    ('<double>0.0325</double>', 'not_a_provider'),
+])
+def test_provider_not_returning_the_type_of_the_attribute_is_rejected(value: str, provider: str, tmp_path: Path) -> None:
+    input_file = tmp_path / "test_input.xml"
+    input_file.write_text(f'<client id="1"><account id="2"><attributes><map><entry><string>test-uuid-123</string>{value}</entry></map></attributes></account></client>')
+
+    with pytest.raises(InputError, match=f'provider "{provider}" of attribute test-uuid-123'):
+        XmlAnonymizer(seed=42, config={'test-uuid-123': {'provider': provider}}).anonymize_file(input_file, tmp_path / "test_output.xml")
+
+
+def test_attribute_of_an_unsupported_type_is_reported(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    value = '<limitPrice><operator>GREATER</operator><value>12300000000</value></limitPrice>'
+    input_file, output_file = tmp_path / "test_input.xml", tmp_path / "test_output.xml"
+    input_file.write_text(f'<client id="1"><security id="2"><attributes><map><entry><string>test-uuid-123</string>{value}</entry></map></attributes></security></client>')
+
+    with caplog.at_level(logging.WARNING):
+        XmlAnonymizer(seed=42, config={'test-uuid-123': {'provider': 'pyint'}}).anonymize_file(input_file, output_file)
+
+    assert value in output_file.read_text()
+    assert 'test-uuid-123 is not anonymized' in caplog.text
 
 
 def test_attribute_anonymization_without_config(tmp_path: Path) -> None:

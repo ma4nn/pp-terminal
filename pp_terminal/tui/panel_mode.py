@@ -28,7 +28,7 @@ from textual.widgets import Input
 from pp_terminal.tui.layout import MAX_PANELS
 
 
-class PanelMode(Widget, can_focus=True):
+class PanelMode(Widget):
     """Takes all keys while the panels are arranged, until it is left"""
 
     DEFAULT_CSS = 'PanelMode { width: 0; height: 0; }'
@@ -61,8 +61,11 @@ class PanelMode(Widget, can_focus=True):
         super().__init__()
         self.is_on = False
         self.is_arranging = False  # one of its actions runs
-        self._fallback = fallback  # focused when the widget focused before is gone
+        self._fallback = fallback  # focused when the widget focused before is gone or hidden
         self._focused_before: Widget | None = None
+
+    def allow_focus(self) -> bool:
+        return self.is_on  # the tab key would get stuck in it otherwise
 
     def enter(self) -> None:
         if self.is_on:
@@ -78,7 +81,9 @@ class PanelMode(Widget, can_focus=True):
 
         self.is_on = False
         self.post_message(self.Changed(False))
-        before = self._focused_before if self._focused_before is not None and self._focused_before.is_attached else self.app.query_one(self._fallback)
+        before = self._focused_before
+        if before is None or before not in self.app.screen.focus_chain:  # e.g. a parameter of a panel no longer active
+            before = self.app.query_one(self._fallback)
         selection = before.selection if isinstance(before, Input) else None
         before.focus()
         if selection is not None:  # after the focus, which selects the whole input

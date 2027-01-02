@@ -154,10 +154,12 @@ async def _choose_row(tui: PortfolioTerminalApp, pilot: Pilot[None], text: str, 
     await _settle(tui, pilot)
 
 
-def _inspect[T](tui: PortfolioTerminalApp, look: Callable[[PortfolioTerminalApp], T], line: str | None = None,
-                keys: tuple[str, ...] = (), overlapping_commands: tuple[str, ...] = ()) -> T:
+def _inspect[T](  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        tui: PortfolioTerminalApp, look: Callable[[PortfolioTerminalApp], T], line: str | None = None,
+        keys: tuple[str, ...] = (), overlapping_commands: tuple[str, ...] = (), size: tuple[int, int] = (150, 44)
+) -> T:
     async def drive() -> T:
-        async with tui.run_test(size=(150, 44)) as pilot:
+        async with tui.run_test(size=size) as pilot:
             await _settle(tui, pilot)  # the accounts shown on start
             await pilot.press(*keys)
             if line is not None:

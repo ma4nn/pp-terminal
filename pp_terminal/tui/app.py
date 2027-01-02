@@ -72,6 +72,7 @@ _MAX_HISTORY = 50
 _RESIZE_STEP = .05
 _PANEL_MIN_WIDTH = 40
 _PANEL_MIN_HEIGHT = 6
+_NOTES_MIN_HEIGHT = 30  # of the terminal, to start with the notes expanded
 _POLL_SECONDS = 1.0
 _BACKGROUND = 'background'  # its workers do not redirect the process-wide streams
 
@@ -210,6 +211,7 @@ class _Menu(Tabs):
         for tab, (_, command, _) in zip(tabs, entries):
             tab.tooltip = _title(command)
         super().__init__(*tabs, id='menu')
+        self.styles.min_width = sum(len(tab.label_text) + 2 for tab in tabs)  # with their padding, the command line shrinks first
 
     def _on_mount(self, event: Mount) -> None:
         with self.prevent(Tabs.TabActivated):  # the app runs the commands of its panels itself
@@ -266,7 +268,7 @@ class _Panel(Vertical):  # pylint: disable=too-many-instance-attributes
         self.path = ''
         self.shown_line = ''  # of the output shown, the line may be queued meanwhile
         self.heading = ''  # the title of its command
-        self.messages: list[str] = []
+        self.messages: list[Text] = []
         self.history: list[str] = []  # the lines left by a drill-down or by opening another command, for going back
         self.updates: list[Widget] = []  # collected while running, the output shown is updated in place if of the same structure
         self.is_updating = False  # the same line runs again, e.g. after loading the file again
@@ -319,7 +321,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     _Panel.-active Parameters.-collapsed, _Panel.-active Parameters.-empty { display: none; }
     #navigation { height: 2; }
     #menu { width: 1fr; }
-    #command { width: 50; color: $accent; }
+    #command { width: 50; margin-left: 2; color: $accent; }
+    .-narrow #command { width: 1fr; }
     Parameters Grid { grid-rows: 1; grid-columns: auto; height: auto; }
     Parameters Horizontal { height: 1; width: auto; }
     Parameters Fields { background: $panel; text-align: left; content-align: left middle; text-style: none; text-wrap: nowrap; text-overflow: ellipsis; }
@@ -335,10 +338,12 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     #results.-zoomed _Panel.-active { display: block; }
     #results ResultTable { height: auto; }
     #notes { max-height: 14; }
-    #notes TabPane { padding: 0; height: auto; max-height: 9; }
+    #notes TabPane, #notes VerticalScroll { padding: 0; height: auto; max-height: 9; }
     #disclaimer { height: 1; color: $text-muted; padding: 0 1; }
     DataTable > .datatable--header { background: $surface; color: $primary; text-style: bold; }
     """
+
+    HORIZONTAL_BREAKPOINTS = [(0, '-narrow'), (107, '-wide')]  # the menu and the full command line fit beside each other
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding('f1', 'keys', 'Keys'),
@@ -402,9 +407,9 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             yield Input(placeholder='GO: ACCT, VAP, … or a command line', suggester=_CommandSuggester(self._commands), id='command', compact=True)
         yield _Results(self._saved_panels())
         yield self._panel_mode
-        with Collapsible(id='notes', collapsed=False), TabbedContent():
+        with Collapsible(id='notes', collapsed=self.size.height < _NOTES_MIN_HEIGHT), TabbedContent():
             with TabPane('MESSAGES', id='messages'):
-                yield VerticalScroll()
+                yield VerticalScroll(Static())
             with TabPane('VALIDATION', id='validation'):
                 yield DataTable(cursor_type='none', zebra_stripes=True, show_header=False)
         yield Static(footer(), id='disclaimer')
@@ -478,10 +483,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
         panel.add_class('-active')
         self._layout()  # a zoomed one takes the whole place, the panel mode is shown on it
         self._show_parameters()
-        messages = self.query_one('#messages VerticalScroll')
-        messages.remove_children()
-        messages.mount_all(Static(Text.from_markup(message)) for message in panel.messages)
-        self._count_messages()
+        self._show_messages()
 
     @on(_Panel.Chosen)
     def choose_panel(self, event: _Panel.Chosen) -> None:
@@ -688,11 +690,9 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
     def _count_messages(self) -> None:
         self.query_one('#notes', Collapsible).title = f'NOTES │ MESSAGES {len(self._active.messages)} │ VALIDATION {self._validation_summary or 'waiting…'}'
 
-    def _show_message(self, panel: _Panel, message: str) -> None:
-        panel.messages.append(message.strip())
-        if panel is self._active:
-            self.query_one('#messages VerticalScroll').mount(Static(Text.from_markup(message.strip())))
-            self._count_messages()
+    def _show_messages(self) -> None:
+        self.query_one('#messages Static', Static).update(Text('\n').join(self._active.messages))
+        self._count_messages()
 
     def _cell_theme(self) -> RichTheme:
         # the styles of the command line output, in the colors of the theme
@@ -832,9 +832,8 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             panel.output.remove_children()
         panel.shown_line, panel.updates = panel.line, []
         panel.messages.clear()
-        if panel is self._active:
-            self.query_one('#messages VerticalScroll').remove_children()
-            self._count_messages()
+        if panel is self._active and not panel.is_updating:  # replaced in one go then, so that the panels keep their size
+            self._show_messages()
         rich_utils.MAX_WIDTH = panel.output.scrollable_content_region.width or self.size.width  # fits the help into the panel, a split one has no size yet
         self.run_command(panel.line, panel)
 
@@ -845,6 +844,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             command = self._resolve(panel.shown_line)[1]
             _update(panel.output, panel.updates, panel.is_updating, not isinstance(command, TyperCommand) or get_command_metadata(command).flashes_changes)
         panel.updates = []
+        self._show_messages()
         self._queue.pop(0)
         if self._queue:
             self._run_next()
@@ -902,7 +902,7 @@ class PortfolioTerminalApp(App[None]):  # pylint: disable=too-many-public-method
             self.call_from_thread(self._show_output, panel, text, *results)
 
         def show_message(message: str) -> None:
-            self.call_from_thread(self._show_message, panel, message)
+            panel.messages.append(Text.from_markup(message.strip()))  # here, as invalid markup must not take the app down
 
         questions: list[str] = []
 

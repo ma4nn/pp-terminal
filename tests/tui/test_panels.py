@@ -284,3 +284,28 @@ def test_panel_to_arrange_is_chosen_in_the_panel_mode(tui: PortfolioTerminalApp)
     assert by_number == ['1 │ ACCOUNTS │ ARRANGE', '2 │ ACCOUNTS', '3 │ ACCOUNTS']
     assert by_tab == ['1 │ ACCOUNTS', '2 │ ACCOUNTS │ ARRANGE', '3 │ ACCOUNTS']
     assert by_click == ['1 │ ACCOUNTS', '2 │ ACCOUNTS', '3 │ ACCOUNTS │ ARRANGE']
+
+
+@pytest.mark.parametrize('key', ['tab', 'shift+tab'])
+def test_tab_key_cycles_through_the_app_without_the_panel_mode(tui: PortfolioTerminalApp, key: str) -> None:
+    async def drive() -> list[object]:
+        async with tui.run_test(size=(120, 40)) as pilot:
+            await _press(tui, pilot, 'ctrl+w', 'escape')  # entered and left before
+            focused: list[object] = []
+            while tui.focused not in focused:
+                focused.append(tui.focused)
+                await pilot.press(key)
+            return [*focused, tui.focused]
+
+    focused = asyncio.run(drive())
+
+    assert focused[0] is focused[-1]  # back at the start instead of stuck on the way
+
+
+def test_panel_mode_does_not_return_to_a_parameter_of_a_panel_left_meanwhile(tui: PortfolioTerminalApp) -> None:
+    async def drive() -> bool:
+        async with tui.run_test(size=(200, 44)) as pilot:
+            await _press(tui, pilot, 'f6', 'f3', 'f3', 'ctrl+w', 'tab', 'escape')
+            return tui.focused in tui.screen.focus_chain
+
+    assert asyncio.run(drive())

@@ -18,7 +18,7 @@
 """
 
 import pytest
-from textual.widgets import Static, Tab
+from textual.widgets import Collapsible, Static, Tab
 
 from pp_terminal import __version__
 from pp_terminal.exceptions import InputError
@@ -72,3 +72,23 @@ def test_failing_field_list_does_not_close_the_tui(tui: PortfolioTerminalApp, mo
     monkeypatch.setattr('pp_terminal.commands.view_accounts.prepare_accounts_df', prepare_accounts_df)
 
     assert _inspect(tui, lambda app: app.is_running)
+
+
+@pytest.mark.parametrize('height, is_collapsed', [(24, True), (40, False)])
+def test_notes_leave_the_most_rows_to_the_results(tui: PortfolioTerminalApp, height: int, is_collapsed: bool) -> None:
+    def look(app: PortfolioTerminalApp) -> tuple[bool, int, int]:
+        notes = app.query_one('#notes', Collapsible)
+        return notes.collapsed, notes.outer_size.height, app.query_one('#results').size.height
+
+    collapsed, notes, results = _inspect(tui, look, size=(80, height))
+
+    assert collapsed == is_collapsed
+    assert results > notes * 2
+
+
+@pytest.mark.parametrize('width, command_width', [(80, 23), (106, 49), (107, 50), (160, 50)])
+def test_command_line_is_aligned_to_the_right_beside_the_menu(tui: PortfolioTerminalApp, width: int, command_width: int) -> None:
+    menu_end, command = _inspect(tui, lambda app: (max(tab.region.right for tab in app.query('#menu Tab')), app.query_one('#command').region), size=(width, 24))
+
+    assert menu_end < command.x
+    assert (command.right, command.width) == (width, command_width)

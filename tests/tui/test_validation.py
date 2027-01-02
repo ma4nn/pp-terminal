@@ -203,3 +203,47 @@ def test_vap_of_a_security_with_deviating_paid_tax_is_colored(tmp_path: Path) ->
     marked = [row for row in rows if row.startswith('▌')]
     assert len(marked) == len(rows) - 2  # not the total and the account balance
     assert colored == [row.split()[-1] for row in marked]  # the Vorabpauschale of the security
+
+
+def test_many_messages_are_scrolled_instead_of_taking_the_place_of_the_results(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    def validate(*_: object, **__: object) -> None:
+        for number in range(30):
+            logging.warning('message %s', number)
+
+    monkeypatch.setattr('pp_terminal.commands.view_accounts.prepare_accounts_df', validate)
+
+    def look(app: PortfolioTerminalApp) -> tuple[str, int, int]:
+        area = app.query_one('#messages VerticalScroll')
+        return _messages(app), area.size.height, area.max_scroll_y
+
+    messages, height, hidden = _inspect(tui, look)
+
+    assert 'message 29' in messages
+    assert 1 < height < 30
+    assert height + hidden == 30
+
+
+def test_messages_stay_while_the_same_command_runs_again(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def drive() -> tuple[str, str]:
+        async with tui.run_test(size=(150, 44)) as pilot:
+            await _settle(tui, pilot)
+            await _enter(tui, pilot, 'SEC --by 2024-12-31')
+            before = _messages(tui)
+            monkeypatch.setattr(tui, 'run_command', lambda *_: None)  # still running
+            await pilot.press('f5')
+            await pilot.pause()
+            return before, _messages(tui)
+
+    before, meanwhile = asyncio.run(drive())
+
+    assert 'HINT' in before
+    assert meanwhile == before  # otherwise the panels would change their size with each reload
+
+
+def test_message_with_invalid_markup_does_not_close_the_tui(tui: PortfolioTerminalApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('pp_terminal.commands.view_taxonomies.foreign_currency_items', lambda *_, **__: ['Fund [/EUR]'])
+
+    is_running, output = _inspect(tui, lambda app: (app.is_running, _output_text(app)), 'view taxonomies')
+
+    assert is_running
+    assert 'closing tag' in output

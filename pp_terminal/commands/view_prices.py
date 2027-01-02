@@ -24,7 +24,7 @@ import pandas as pd
 import typer
 
 from pp_terminal.commands.metadata import command_metadata
-from pp_terminal.domain.filters import filter_by_security
+from pp_terminal.domain.filters import filter_by_security, filter_earlier_than, filter_later_than
 from pp_terminal.domain.portfolio import Portfolio, resolve_security
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import Console, OutputStrategy
@@ -47,8 +47,12 @@ def prepare_prices_df(
     if limit is not None and limit < 1:
         raise InputError("The limit must be at least 1")
 
-    prices = (portfolio.prices.pipe(filter_by_security, security_id=security_id)
-              .reset_index('securityId', drop=True).sort_index().loc[from_date:to_date])
+    prices = portfolio.prices.pipe(filter_by_security, security_id=security_id)
+    if from_date is not None:
+        prices = prices.pipe(filter_later_than, target_date=from_date)
+    if to_date is not None:
+        prices = prices.pipe(filter_earlier_than, target_date=to_date)
+    prices = prices.reset_index('securityId', drop=True).sort_index()
     if limit is not None:
         prices = prices.tail(limit)
 

@@ -180,7 +180,7 @@ def test_security_is_found_by_id_isin_or_wkn(mcp: MCPServer, security: str) -> N
 
 def test_query_security_prices_returns_the_latest_ones_unless_a_start_is_given(mcp: MCPServer) -> None:
     prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51'})
-    all_prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51', 'from_date': '2018-01-01'})
+    all_prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51', 'from_date': '0001-01-01', 'to_date': '9999-12-31'})
 
     assert len(prices) == 250
     assert prices[-1] == {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'}

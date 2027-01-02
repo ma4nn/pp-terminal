@@ -7,7 +7,8 @@ Details on the [commands](../README.md#commands) of _pp-terminal_. All of them r
 
 The displayed columns of `view accounts` and `view securities` are configurable via `[commands.view.accounts]` /
 `[commands.view.securities]` in the [configuration file](../README.md#configuration) —
-call a command with `--fields=xx` to list all available fields (`F4` in the terminal app).
+call a command with `--fields=xx` to list all available fields (`F4` in the terminal app). `oldestPurchaseDate`
+is the day the oldest shares still held were bought or delivered (FIFO).
 
 A dot after the latest price (in `view securities` and as sale price in `simulate share-sell`) tells how up-to-date it is,
 counted in trading days (Monday to Friday, without public holidays) before the reporting date:
@@ -110,7 +111,7 @@ The [MCP server](../README.md#mcp-server) offers these tools:
 
 | Tool                         | Answers                                                                                               |
 |------------------------------|-------------------------------------------------------------------------------------------------------|
-| `query_securities`           | Securities with shares, latest price, cost basis, Vorabpauschale, validation messages and taxonomies  |
+| `query_securities`           | Securities with shares, latest price, cost basis, oldest purchase, Vorabpauschale, validation messages and taxonomies |
 | `query_accounts`             | Deposit and securities accounts with their balances                                                   |
 | `query_cash_flows`           | Cumulative deposits, withdrawals and net contributions per currency                                   |
 | `query_security_prices`      | Historical prices of a security, by default the latest 250 or all since a given date                  |

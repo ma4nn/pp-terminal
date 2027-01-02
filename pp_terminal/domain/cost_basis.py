@@ -334,8 +334,12 @@ def finalize_sell_lots(lots: pd.DataFrame) -> DataFrame[TaxLotSellSchema]:
     return _net_taxable_gain_per_order(_compute_sell_metrics(df))
 
 
-def calculate_cost_basis_by_security(transactions: DataFrame[TransactionSchema]) -> pd.Series:
-    """The cost basis of the currently held shares of each security, with a single FIFO matching for all of them."""
-    df = _calculate_cost_basis(get_remaining_lots_after_fifo_matching(transactions))
+def summarize_lots_by_security(transactions: DataFrame[TransactionSchema]) -> pd.DataFrame:
+    """The cost basis and the oldest purchase of the currently held shares of each security, with a single FIFO matching for all of them."""
+    lots = _calculate_cost_basis(get_remaining_lots_after_fifo_matching(transactions)).reset_index()
 
-    return df['costBasis'].abs().groupby(level='securityId').sum()
+    return lots.groupby('securityId').agg(costBasis=('costBasis', 'sum'), oldestPurchaseDate=('date', 'min'))
+
+
+def calculate_cost_basis_by_security(transactions: DataFrame[TransactionSchema]) -> pd.Series:
+    return summarize_lots_by_security(transactions)['costBasis']

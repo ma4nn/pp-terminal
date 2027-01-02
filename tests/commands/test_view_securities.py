@@ -324,6 +324,24 @@ def test_cost_basis_excludes_purchases_after_the_date(securities_portfolio: Port
     assert cost_basis == pytest.approx({'sec1': 5000.0, 'sec2': 0.0, 'sec3': 0.0})
 
 
+@pytest.mark.parametrize('sold_shares, by, expected', [
+    (10.0, datetime(2025, 1, 1), {'sec1': '2022-01-15', 'sec2': '2023-03-20', 'sec3': None}),
+    (50.0, datetime(2025, 1, 1), {'sec1': '2023-06-10', 'sec2': '2023-03-20', 'sec3': None}),
+    (80.0, datetime(2025, 1, 1), {'sec1': None, 'sec2': '2023-03-20', 'sec3': None}),
+    (80.0, datetime(2021, 1, 1), {'sec1': None, 'sec2': None, 'sec3': None}),
+])
+def test_oldest_purchase_is_the_one_of_the_shares_still_held(
+        securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str], sold_shares: float, by: datetime, expected: dict[str, str | None]) -> None:
+    transactions = securities_portfolio.securities_account_transactions.copy()
+    transactions.loc[transactions['type'] == TransactionType.SELL.value, 'shares'] = sold_shares
+    transactions.index = transactions.index.set_levels(transactions.index.levels[0] + pd.Timedelta(hours=15), level='date')
+    portfolio = Portfolio(securities_portfolio.securities_accounts, transactions, securities_portfolio.securities, securities_portfolio.prices)
+
+    _print_prices(portfolio, JsonOutputStrategy(), by, 'SecurityId,OldestPurchaseDate')
+
+    assert {record['securityId']: record['oldestPurchaseDate'] for record in json.loads(capsys.readouterr().out)} == expected
+
+
 def test_latest_price_is_marked_with_its_freshness_instead_of_its_date(securities_portfolio: Portfolio, capsys: pytest.CaptureFixture[str]) -> None:
     _print_prices(securities_portfolio, RichOutputStrategy(), datetime(2025, 1, 1))
 

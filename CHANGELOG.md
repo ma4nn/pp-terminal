@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `view prices` and the MCP tool `query_security_prices` for the historical prices of a security
+- `oldestPurchaseDate` of the shares still held (FIFO) in `view securities` and the MCP tool `query_securities`
 
 ### Fixed
 

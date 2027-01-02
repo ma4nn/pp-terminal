@@ -26,7 +26,7 @@ import typer
 import pandas as pd
 from pp_terminal.domain.filters import clean_for_display, pivot_taxonomy_columns, retired_row_labels
 from pp_terminal.data.tax import fund_exempt_rates
-from pp_terminal.domain.cost_basis import calculate_cost_basis_by_security
+from pp_terminal.domain.cost_basis import summarize_lots_by_security
 from pp_terminal.domain.vap import calculate_vap_by_security
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.utils.config import Config, ConfigModel, command_config
@@ -85,7 +85,9 @@ def prepare_securities_df(  # pylint: disable=too-many-arguments,too-many-positi
     df['messages'] = df['securityId'].map(partial(messages_renderer(validation_results, output),
                                                   column_names={uuid: attribute.column for uuid, attribute in portfolio.security_attributes.items()}))
 
-    df['costBasis'] = df['securityId'].map(calculate_cost_basis_by_security(snapshot.securities_account_transactions)).fillna(0.0)
+    df = df.merge(summarize_lots_by_security(snapshot.securities_account_transactions), left_on='securityId', right_index=True, how='left')
+    df['costBasis'] = df['costBasis'].fillna(0.0)
+    df['oldestPurchaseDate'] = df['oldestPurchaseDate'].dt.normalize()
 
     df['marketValue'] = df['latestPrice'] * df['shares']
     df['unrealizedGains'] = df['marketValue'] - df['costBasis']
@@ -158,7 +160,7 @@ def print_securities(  # pylint: disable=too-many-locals
             table_hidden_columns=() if requested_by_user else ('securityId',),
             row_key=('securityId',),
             value_formatter=price_freshness_formatter({'latestPrice': freshness}),
-            units={'shares': Unit.SHARES, 'latestPrice': Unit.PRICE, **attribute_units(portfolio.security_attributes)},
+            units={'shares': Unit.SHARES, 'latestPrice': Unit.PRICE, 'oldestPurchaseDate': Unit.DATE, **attribute_units(portfolio.security_attributes)},
             dimmed_rows=retired_ids
         )
     ))

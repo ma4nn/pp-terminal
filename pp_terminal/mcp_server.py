@@ -176,7 +176,9 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         """List all securities with current holdings and key metrics.
 
         Each row is one security showing: securityId, name, ISIN, WKN, currency, shares held,
-        latestPrice (per share), costBasis, vap (Vorabpauschale), Messages (validation warnings),
+        latestPrice (per share), costBasis, oldestPurchaseDate (purchase or
+        inbound delivery of the oldest shares still held, FIFO),
+        vap (Vorabpauschale), Messages (validation warnings),
         and taxonomy columns (e.g. Asset Allocation, Regions) when assigned.
         Use securityId or ISIN from results to identify securities in other tools.
 

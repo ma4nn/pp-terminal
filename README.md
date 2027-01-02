@@ -122,6 +122,7 @@ directory). `pp-terminal --help` lists all commands and options, `--install-comp
 | `ACCT` | `view accounts`        | Balances per deposit and securities account                                                         |
 | `SEC`  | `view securities`      | Detailed information about the securities                                                           |
 | `CASH` | `view cash-flows`      | Cumulative deposits, withdrawals and net contributions per currency                                 |
+|        | `view prices`          | Historical prices of a security, optionally of a date range                                         |
 | `TXO`  | `view taxonomies`      | Allocation per taxonomy category compared with its target allocation                                |
 | `VAP`  | `simulate vap`         | Expected German preliminary tax ("Vorabpauschale") per security and account                         |
 | `INT`  | `simulate interest`    | Interest you should have earned per account compared with the actual one                            |

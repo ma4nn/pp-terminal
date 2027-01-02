@@ -34,6 +34,7 @@ from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df, summarize_sell_plan
 from pp_terminal.commands.view_accounts import prepare_accounts_df
 from pp_terminal.commands.view_cash_flows import prepare_cash_flows_df, resolve_deposit_account
+from pp_terminal.commands.view_prices import prepare_prices_df
 from pp_terminal.commands.view_securities import prepare_securities_df
 from pp_terminal.commands.view_taxonomies import prepare_taxonomies_df
 from pp_terminal.domain.filters import clean_for_display
@@ -64,9 +65,10 @@ Tool selection guide:
 - "Sell X EUR worth" / "Liquidate X of market value" / "Realize X gross" / "Withdraw grossPerYear from a plan" → simulate_sell_target_gross
 - "What if I sell N shares of X?" → simulate_sell_shares
 - "Show FIFO lots for X" / "Purchase history for X" → query_fifo_lots
+- "Show historical prices for X" / "Price history of X" → query_security_prices
 - "Calculate Vorabpauschale" / "VAP for year X" → simulate_vap
 
-The sell/FIFO tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
+The sell/FIFO/price tools accept a 'security' parameter that can be either an ISIN (e.g. 'IE00B4L5Y983')
 or an internal securityId UUID. Prefer ISIN when available.
 
 All dates are ISO format strings (e.g. '2025-06-15'). All monetary amounts are in the security's
@@ -186,6 +188,33 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         portfolio = _ensure_fresh_portfolio()
         by_date = _parse_date(date) if date else datetime.now()
         df = prepare_securities_df(portfolio, config, output, by_date, include_inactive, in_stock_only)
+        return _clean_records(df)
+
+    @mcp.tool()
+    @_report_input_errors(ToolError)
+    def query_security_prices(
+        security: str,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """List the historical prices of a security from oldest to newest.
+
+        Each row shows: date, price (in the currency of the security) and currency (if set).
+
+        Args:
+            security: ISIN (e.g. 'IE00B4L5Y983'), WKN, or securityId UUID (required)
+            from_date: Inclusive start date as ISO string, e.g. '2024-01-01' (defaults to earliest available)
+            to_date: Inclusive end date as ISO string, e.g. '2025-12-31' (defaults to latest available)
+            limit: Number of the most recent prices to return (defaults to all since from_date, or to 250 without a from_date)
+        """
+        portfolio = _ensure_fresh_portfolio()
+        security_id = resolve_security(portfolio, security)
+        parsed_from = _parse_date(from_date) if from_date else None
+        parsed_to = _parse_date(to_date) if to_date else None
+        if limit is None and parsed_from is None:
+            limit = 250  # about one trading year
+        df = prepare_prices_df(portfolio, security_id, parsed_from, parsed_to, limit)
         return _clean_records(df)
 
     @mcp.tool()

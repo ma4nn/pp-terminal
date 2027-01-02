@@ -140,6 +140,7 @@ def test_accounts_resource_has_date_attributes_as_plain_dates() -> None:
 _MINIMAL_TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     'query_securities': {},
     'query_accounts': {},
+    'query_security_prices': {'security': 'IE00B1YZSC51'},
     'query_cash_flows': {},
     'query_fifo_lots': {'security': 'DE0007100000'},
     'simulate_vap': {'year': 2024},
@@ -175,3 +176,33 @@ def test_security_is_found_by_id_isin_or_wkn(mcp: MCPServer, security: str) -> N
     lots = _call(mcp, 'query_fifo_lots', {'security': security})
 
     assert {lot['securityId'] for lot in lots} == {'15b10f6f-15a9-4129-83cb-a99dc43d9fa7'}
+
+
+def test_query_security_prices_returns_the_latest_ones_unless_a_start_is_given(mcp: MCPServer) -> None:
+    prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51'})
+    all_prices = _call(mcp, 'query_security_prices', {'security': 'IE00B1YZSC51', 'from_date': '0001-01-01', 'to_date': '9999-12-31'})
+
+    assert len(prices) == 250
+    assert prices[-1] == {'date': '2025-01-20', 'price': 32.635, 'currency': 'EUR'}
+    assert all_prices[0] == {'date': '2018-12-28', 'price': 21.06, 'currency': 'EUR'}
+    assert all_prices[-250:] == prices
+
+
+def test_query_security_prices_includes_both_ends_of_the_date_range(mcp: MCPServer) -> None:
+    prices = _call(mcp, 'query_security_prices', {'security': 'DE0007100000', 'from_date': '2025-01-14', 'to_date': '2025-01-16'})
+
+    assert [price['date'] for price in prices] == ['2025-01-14', '2025-01-15', '2025-01-16']
+
+
+def test_query_security_prices_leaves_out_a_missing_currency(mcp: MCPServer) -> None:
+    dax = 'f52d3250-9a9f-4fd5-b4e4-5bcf705e0a15'
+    assert _call(mcp, 'query_security_prices', {'security': dax, 'limit': 1}) == [{'date': '2025-01-21', 'price': 20999.61}]
+
+
+@pytest.mark.parametrize('arguments, message', [
+    ({'from_date': '2025-02-01', 'to_date': '2025-01-01'}, 'start date must not be after'),
+    ({'limit': 0}, 'at least 1'),
+])
+def test_query_security_prices_rejects_invalid_arguments(mcp: MCPServer, arguments: dict[str, Any], message: str) -> None:
+    with pytest.raises(ToolError, match=message):
+        _call(mcp, 'query_security_prices', {'security': 'DE0007100000', **arguments})

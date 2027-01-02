@@ -113,6 +113,7 @@ The [MCP server](../README.md#mcp-server) offers these tools:
 | `query_securities`           | Securities with shares, latest price, cost basis, Vorabpauschale, validation messages and taxonomies  |
 | `query_accounts`             | Deposit and securities accounts with their balances                                                   |
 | `query_cash_flows`           | Cumulative deposits, withdrawals and net contributions per currency                                   |
+| `query_security_prices`      | Historical prices of a security, by default the latest 250 or all since a given date                  |
 | `query_fifo_lots`            | FIFO purchase lots with the tax due on their sale                                                     |
 | `simulate_vap`               | Vorabpauschale per security for a year and whether the deposit account covers it                      |
 | `simulate_sell_all`          | Taxes and net proceeds if everything were sold                                                        |

@@ -110,7 +110,7 @@ def horizontal_bar(value: float, maximum: float, width: int = _BAR_WIDTH) -> str
 
 def sequence_columns(df: pd.DataFrame) -> list[str]:
     """Columns holding a series of values per row, e.g. for a sparkline, which flat formats like csv cannot take."""
-    return [column for column in df.columns if df[column].map(lambda value: isinstance(value, tuple)).any()]
+    return [column for column in df.columns if any(isinstance(value, tuple) for value in df[column])]
 
 
 def format_value(value: Any, column_name: str, row: pd.Series, unit: Unit | None = None) -> str:
@@ -292,7 +292,7 @@ class TableDecorator(Table):
             title_bar = Table.grid(expand=True)
             title_bar.add_column(ratio=1)
             title_bar.add_column(justify='right')
-            title_bar.add_row(f' {title}', f'{caption} ' if caption_fits else ' ', style='table.title')
+            title_bar.add_row(f' {escape(title)}', f'{caption} ' if caption_fits else ' ', style='table.title')
             yield from console.render(title_bar, options.update_width(width))
 
         yield from super().__rich_console__(console, options)

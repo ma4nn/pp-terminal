@@ -171,7 +171,7 @@ class JsonOutputStrategy(OutputStrategy):
 
         if options.show_index:
             df = df.reset_index()
-        return (Text(df.apply(iso_dates).to_json(orient='records')), )
+        return (Text(df.apply(iso_dates).to_json(orient='records', date_format='iso')), )
 
     def empty_result(self) -> str:
         return '[]'

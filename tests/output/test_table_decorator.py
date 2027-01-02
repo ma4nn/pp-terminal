@@ -535,3 +535,10 @@ def test_date_attributes_are_shown_without_time() -> None:
 
     assert '2025-12-31' in _line_with(out, 'Tagesgeld')
     assert '00:00' not in out
+
+
+def test_title_with_brackets_is_shown_as_it_is() -> None:
+    table = TableDecorator(TableOptions(title='Prices: ETF [acc]', show_index=False, show_total=False))
+    table.add_df(pd.DataFrame({'name': ['Alpha']}))
+
+    assert 'ETF [acc]' in _render(table)

@@ -196,7 +196,7 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         security: str,
         from_date: str | None = None,
         to_date: str | None = None,
-        limit: int | None = 250,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         """List the historical prices of a security from oldest to newest.
 
@@ -206,12 +206,14 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
             security: ISIN (e.g. 'IE00B4L5Y983'), WKN, or securityId UUID (required)
             from_date: Inclusive start date as ISO string, e.g. '2024-01-01' (defaults to earliest available)
             to_date: Inclusive end date as ISO string, e.g. '2025-12-31' (defaults to latest available)
-            limit: Number of the most recent prices to return (defaults to 250, about one trading year; pass null for all)
+            limit: Number of the most recent prices to return (defaults to all since from_date, or to 250 without a from_date)
         """
         portfolio = _ensure_fresh_portfolio()
         security_id = resolve_security(portfolio, security)
         parsed_from = _parse_date(from_date) if from_date else None
         parsed_to = _parse_date(to_date) if to_date else None
+        if limit is None and parsed_from is None:
+            limit = 250  # about one trading year
         df = prepare_prices_df(portfolio, security_id, parsed_from, parsed_to, limit)
         return _clean_records(df)
 

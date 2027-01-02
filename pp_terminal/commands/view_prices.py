@@ -56,7 +56,7 @@ def prepare_prices_df(
 
 
 @app.command(name="prices")
-@command_metadata(title='Prices', is_in_menu=False)  # needs a security
+@command_metadata(is_in_tui=False)  # Portfolio Performance shows them itself
 def print_prices(
     ctx: typer.Context,
     security: Annotated[str, typer.Argument(help="Security ID, ISIN or WKN")],

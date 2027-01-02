@@ -25,7 +25,7 @@ from rich.console import Console
 
 from pp_terminal.output.strategy import THEME, RichOutputStrategy
 from pp_terminal.domain.schemas import Attribute, PriceFreshness
-from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, total_row, attribute_value_formatter, format_value, non_summable_attribute_columns, price_freshness_formatter, sort_tree, tree_labels
+from pp_terminal.output.table_decorator import TableDecorator, TableOptions, Tree, Unit, total_row, attribute_units, price_freshness_formatter, sort_tree, tree_labels
 
 DIM = '\x1b[2m'
 ESCAPE = '\x1b['
@@ -87,7 +87,7 @@ def test_footer_skips_price_column_total() -> None:
         'purchasePrice': [400.0, 500.0],
         'currency': ['EUR', 'EUR'],
     }, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table = TableDecorator(TableOptions(show_index=False, units={'purchasePrice': Unit.PRICE}, show_total=True))
     table.add_df(df)
 
     total_line = _line_with(_render(table), 'TOTAL')
@@ -98,7 +98,7 @@ def test_footer_skips_price_column_total() -> None:
 
 def test_footer_skips_price_column_total_without_a_text_column() -> None:
     df = pd.DataFrame({'purchasePrice': [400.0, 500.0], 'balance': [111.0, 222.0], 'currency': ['EUR', 'EUR']}, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table = TableDecorator(TableOptions(show_index=False, units={'purchasePrice': Unit.PRICE}, show_total=True))
     table.add_df(df)
 
     total_line = _render(table).splitlines()[-1]
@@ -114,7 +114,7 @@ def test_footer_skips_non_summable_columns() -> None:
         'ter': [0.1, 0.2],
         'currency': ['EUR', 'EUR'],
     }, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True, non_summable_columns=('ter',)))
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, units={'ter': Unit.PERCENT}))
     table.add_df(df)
 
     out = _render(table)
@@ -144,12 +144,12 @@ def test_ratio_column_total_stays_empty_without_denominator() -> None:
 def test_non_summable_columns_stay_right_justified() -> None:
     """Dropping a column from the total must not turn it into a left-justified text column."""
     df = pd.DataFrame({'name': ['Alpha'], 'ter': [0.1]}, index=['a'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True, non_summable_columns=('ter',)))
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, units={'ter': Unit.PERCENT}))
     table.add_df(df)
 
-    value_line = _line_with(re.sub(r'\x1b\[[0-9;]*m', '', _render(table)), '0.10')
+    value_line = _line_with(re.sub(r'\x1b\[[0-9;]*m', '', _render(table)), '0.10%')
 
-    assert value_line.endswith('0.10 ')
+    assert value_line.endswith('0.10% ')
 
 
 def test_total_excludes_footer_lines_and_precedes_them() -> None:
@@ -260,10 +260,21 @@ def test_missing_date_renders_blank() -> None:
 
 def test_shares_column_renders_with_share_precision() -> None:
     df = pd.DataFrame({'name': ['Alpha'], 'shares': [70.0]}, index=['a'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=False))
+    table = TableDecorator(TableOptions(show_index=False, units={'shares': Unit.SHARES}, show_total=False))
     table.add_df(df)
 
     assert '70.0000' in _render(table)
+
+
+def test_every_column_is_shown_in_its_unit() -> None:
+    df = pd.DataFrame({'name': ['Alpha', 'Beta'], 'price': [0.25, -0.5], 'share': [0.25, -0.5], 'rate': [0.25, -0.5], 'count': [3.0, None], 'currency': ['EUR', 'EUR']})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, units={'share': Unit.FRACTION, 'rate': Unit.PERCENT, 'count': Unit.COUNT}))
+    table.add_df(df)
+
+    out = _render(table)
+
+    assert re.sub(r'\x1b\[[0-9;]*m', '', _line_with(out, 'Alpha')).split() == ['Alpha', '€', '0.25', '25.00%', '0.25%', '3']
+    assert '\x1b[31m-50.00%' in out and '\x1b[31m-0.50%' in out  # red
 
 
 def test_all_zero_column_is_dropped() -> None:
@@ -288,7 +299,7 @@ def test_dataframe_with_only_empty_values_renders_nothing() -> None:
 
 def test_all_empty_kept_currency_column_still_renders_total() -> None:
     df = pd.DataFrame({'name': ['Index A', 'Index B'], 'currency': [None, None], 'shares': [1.0, 2.0]}, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, keep_columns=tuple(df.columns)))
+    table = TableDecorator(TableOptions(show_index=False, units={'shares': Unit.SHARES}, keep_columns=tuple(df.columns)))
     table.add_df(df)
 
     assert 'TOTAL' in _line_with(_render(table), '3.0000')
@@ -337,7 +348,7 @@ def test_title_wider_than_the_columns_stays_on_one_line() -> None:
 
 def test_total_label_skips_a_leading_numeric_column() -> None:
     df = pd.DataFrame({'latestPrice': [5.0], 'balance': [1.0], 'name': ['Alpha'], 'currency': ['EUR']}, index=['a'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True))
+    table = TableDecorator(TableOptions(show_index=False, units={'latestPrice': Unit.PRICE}, show_total=True))
     table.add_df(df)
 
     total_line = _line_with(_render(table), 'TOTAL')
@@ -359,7 +370,7 @@ def test_total_is_separated_by_a_rule() -> None:
 def test_prices_are_marked_with_their_freshness() -> None:
     df = pd.DataFrame({'name': ['Fresh', 'Stale', 'Unpriced'], 'latestPrice': [10.0, 20.0, None], 'shares': [1.0, 2.0, 3.0]}, index=['a', 'b', 'c'])
     freshness = pd.Series([PriceFreshness.CURRENT, PriceFreshness.OUTDATED, PriceFreshness.OUTDATED], index=['a', 'b', 'c'])
-    formatter = price_freshness_formatter(format_value, {'latestPrice': freshness})
+    formatter = price_freshness_formatter({'latestPrice': freshness})
     table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
     table.add_df(df)
 
@@ -504,8 +515,7 @@ def test_share_attributes_are_shown_as_shares_and_quote_attributes_stay_out_of_t
     attributes = {'s': Attribute(uuid='s', name='Target Shares', converter=converter + 'ShareConverter'),
                   'q': Attribute(uuid='q', name='Price Limit', converter=converter + 'QuoteConverter')}
     df = pd.DataFrame({'name': ['ETF A', 'ETF B'], 'Target Shares': [1.5, 2.25], 'Price Limit': [12.5, 20.0]}, index=['a', 'b'])
-    table = TableDecorator(TableOptions(show_index=False, show_total=True, value_formatter=attribute_value_formatter(attributes),
-                                        non_summable_columns=non_summable_attribute_columns(attributes)))
+    table = TableDecorator(TableOptions(show_index=False, show_total=True, units=attribute_units(attributes)))
     table.add_df(df)
 
     out = _render(table)
@@ -517,8 +527,8 @@ def test_share_attributes_are_shown_as_shares_and_quote_attributes_stay_out_of_t
 
 def test_date_attributes_are_shown_without_time() -> None:
     df = pd.DataFrame({'name': ['Tagesgeld', 'Depot'], 'Gültig Bis': [pd.Timestamp('2025-12-31'), pd.NaT]}, index=['a', 'b'])
-    formatter = attribute_value_formatter({'u': Attribute(uuid='u', name='Gültig Bis', converter='name.abuchen.portfolio.model.AttributeType$DateConverter')})
-    table = TableDecorator(TableOptions(show_index=False, show_total=False, value_formatter=formatter))
+    units = attribute_units({'u': Attribute(uuid='u', name='Gültig Bis', converter='name.abuchen.portfolio.model.AttributeType$DateConverter')})
+    table = TableDecorator(TableOptions(show_index=False, show_total=False, units=units))
     table.add_df(df)
 
     out = _render(table)

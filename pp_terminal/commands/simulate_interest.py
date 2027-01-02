@@ -32,7 +32,7 @@ from pp_terminal.output.strategy import Console, OutputStrategy
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.schemas import Percent, TransactionType, Money, InterestResultSchema
-from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
+from pp_terminal.output.table_decorator import TableOptions, Unit, format_value, colorize
 from pp_terminal.commands.metadata import command_metadata
 
 app = typer.Typer()
@@ -90,12 +90,12 @@ def calculate_interest(snapshot_begin: PortfolioSnapshot, snapshot_end: Portfoli
     return InterestResultSchema.validate(result)
 
 
-def _format_value_wrapper(value: Any, index: str, row: pd.Series) -> str:
+def _format_value_wrapper(value: Any, index: str, row: pd.Series, unit: Unit | None) -> str:
     if index == 'actualInterest' and isinstance(value, Money):
         color = 'negative' if value < row['simulatedInterest'] else 'positive'
-        return colorize(format_value(value, index, row), color)
+        return colorize(format_value(value, index, row, unit), color)
 
-    return format_value(value, index, row)
+    return format_value(value, index, row, unit)
 
 
 @app.command(name="interest")

@@ -36,7 +36,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.domain.price_trend import price_trend
-from pp_terminal.output.table_decorator import TableOptions, attribute_value_formatter, non_summable_attribute_columns, price_freshness_formatter
+from pp_terminal.output.table_decorator import TableOptions, Unit, attribute_units, price_freshness_formatter
 from pp_terminal.commands.message_column import messages_renderer
 from pp_terminal.validation.engine import validate_securities
 from pp_terminal.commands.metadata import command_metadata
@@ -157,8 +157,8 @@ def print_securities(  # pylint: disable=too-many-locals
             show_total=is_summable,
             table_hidden_columns=() if requested_by_user else ('securityId',),
             row_key=('securityId',),
-            value_formatter=price_freshness_formatter(attribute_value_formatter(portfolio.security_attributes), {'latestPrice': freshness}),
-            non_summable_columns=non_summable_attribute_columns(portfolio.security_attributes),
+            value_formatter=price_freshness_formatter({'latestPrice': freshness}),
+            units={'shares': Unit.SHARES, 'latestPrice': Unit.PRICE, **attribute_units(portfolio.security_attributes)},
             dimmed_rows=retired_ids
         )
     ))

@@ -28,6 +28,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from openpyxl import load_workbook
 from typer.testing import CliRunner
 from _pytest.fixtures import TopRequest
 
@@ -494,7 +495,7 @@ def test_pmt_outlook_labels_a_plan_without_return(request: TopRequest) -> None:
     result = CliRunner().invoke(app, _pmt_outlook_arguments(request, '0', '4') + ['--expected-return', '4', '--volatility', '17'])
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert re.search(r'^\s+0\.00\s', result.output, re.MULTILINE)
+    assert re.search(r'^\s+0\.00%\s', result.output, re.MULTILINE)
 
 
 def test_pmt_outlook_per_year_shows_plain_years_and_rates_including_a_zero_shortfall_rate(request: TopRequest) -> None:
@@ -503,7 +504,7 @@ def test_pmt_outlook_per_year_shows_plain_years_and_rates_including_a_zero_short
     result = CliRunner().invoke(app, arguments)
 
     assert result.exit_code == 0, f"Command failed with: {result.output}"
-    assert re.search(r'^\s*2026\s+11\.85\s.*\s0\.00\s*$', result.output, re.MULTILINE)
+    assert re.search(r'^\s*2026\s+11\.85%\s.*\s0\.00%\s*$', result.output, re.MULTILINE)
 
 
 def test_pmt_outlook_limits_the_number_of_paths(request: TopRequest) -> None:
@@ -885,6 +886,37 @@ def test_excel_total_leaves_out_the_footer_lines(request: TopRequest, monkeypatc
     assert total['WKN'] == 'TOTAL'
     assert account_balance['Name'] == 'Related Account Balance'
     assert total['Depot'] == pytest.approx(sheet['Depot'].iloc[:-2].sum())
+
+
+def test_excel_shows_every_column_in_its_unit(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+    monkeypatch.chdir(tmp_path)  # the excel file is written to the working directory
+
+    result = CliRunner().invoke(app, [
+        '--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), '--output', 'excel',
+        'simulate', 'share-sell', '--target-net', '1000', '--tax-rate', '26.375'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    header, first_row, *_ = load_workbook(next(tmp_path.glob('*.xlsx'))).active.iter_rows()
+    formats = {title.value: cell.number_format for title, cell in zip(header, first_row)}
+    assert formats['Shares'] == '0.0000####'
+    assert formats['Tax Ratio'] == '0.00%'
+    assert 'EUR' in formats['Net Proceeds']
+
+
+@pytest.mark.parametrize('command, expected', [
+    (('simulate', 'pmt', '--date', '2025-01-21', '--end-date', '2060-01-01', '--return', '4', '--tax-rate', '26.375'), ' 5.16% '),
+    (('simulate', 'share-sell', '--date', '2025-01-21', '--tax-rate', '26.375', '--lots', '--fields', 'securityName,exemptRate'), ' 30.00% '),
+])
+def test_rates_are_shown_in_percent(request: TopRequest, command: tuple[str, ...], expected: str) -> None:
+    fixtures_dir = request.path.parent.parent / 'fixtures'
+
+    result = CliRunner().invoke(app, ['--file', str(fixtures_dir / 'kommer.ids.xml'), '--config', str(fixtures_dir / 'kommer.toml'), *command], env={'COLUMNS': '200'})
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert expected in result.output
+    assert '€ 120.00' not in result.output  # the exempt rates added up as money
 
 
 def test_excel_total_does_not_sum_the_class_share(request: TopRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

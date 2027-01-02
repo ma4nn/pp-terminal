@@ -24,7 +24,7 @@ from typing import List, Any
 import babel.numbers
 import pandas as pd
 from babel import Locale
-from babel.numbers import format_currency
+from babel.numbers import format_currency, format_decimal
 
 from pp_terminal.domain.schemas import Money
 
@@ -65,11 +65,14 @@ def format_shares(value: float) -> str:
     return f"{float(value):.{_PRECISION}f}"
 
 
-def format_percent(value: float) -> str:
+def format_percent(value: float, locale: str | None = babel.numbers.LC_NUMERIC) -> str:
     if pd.isna(value) or not isinstance(value, float):
         return ''
 
-    return f"{float(value) * 100:.2f}%"
+    try:
+        return f"{format_decimal(value * 100, '0.00', locale=locale)}%"
+    except Exception:  # pylint: disable=broad-exception-caught
+        return f"{value * 100:.2f}%"  # e.g. if the system locale is not set
 
 
 def format_exempt_rate(value: float, is_fund: bool) -> str:  # tables blank out zeros, but a fund without exemption is worth showing

@@ -23,12 +23,12 @@ import logging
 import pandas as pd
 import pytest
 
-from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, withdrawal_base, split_return_scenario, _format_value, _next_step_hint, resolve_return_scenarios
+from pp_terminal.commands.simulate_pmt import blended_return_from_allocation, prepare_pmt_result, withdrawal_base, split_return_scenario, _next_step_hint, resolve_return_scenarios
 from pp_terminal.commands.simulate_share_sell import prepare_share_sell_df
 from pp_terminal.domain.amortization import amortization_factor
 from pp_terminal.utils.config import empty_config, load_config
 from pp_terminal.domain.portfolio import Portfolio
-from pp_terminal.domain.schemas import AccountType, Money, Percent, TransactionType
+from pp_terminal.domain.schemas import AccountType, TransactionType
 from pp_terminal.exceptions import InputError
 
 
@@ -261,14 +261,6 @@ def test_withdrawal_base_does_not_warn_in_the_base_currency_only(caplog: pytest.
         withdrawal_base(portfolio, empty_config(), _DATE, _TAX_RATE)
 
     assert 'without conversion' not in caplog.text
-
-
-def test_percent_columns_are_not_formatted_as_money() -> None:
-    """Money and Percent are both plain floats, so only the column name keeps the currency off the rates."""
-    row = pd.Series({'currency': 'EUR', 'grossRate': Percent(5.73), 'grossPerYear': Money(1338.44)})
-
-    assert '€' not in _format_value(row['grossRate'], 'grossRate', row)
-    assert '€' in _format_value(row['grossPerYear'], 'grossPerYear', row)
 
 
 def test_prepare_pmt_result_zero_return_spreads_capital_evenly(cash_only_portfolio: Portfolio) -> None:

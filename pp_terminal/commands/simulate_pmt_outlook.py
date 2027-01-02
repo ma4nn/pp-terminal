@@ -26,7 +26,7 @@ import pandas as pd
 import typer
 
 from pp_terminal.commands.simulate_pmt import (
-    MarketReturn, PmtConfig, Volatility, WithdrawalBase, end_date_callback, format_rate, horizon_years, resolve_plan, withdrawal_base,
+    MarketReturn, PmtConfig, Volatility, WithdrawalBase, end_date_callback, format_with_zero_rates, horizon_years, resolve_plan, withdrawal_base,
 )
 from pp_terminal.data.tax import load_prepaid_tax_data
 from pp_terminal.domain.amortization import (
@@ -36,7 +36,7 @@ from pp_terminal.domain.amortization import (
 from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.schemas import Money, Percent
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import Chart, TableOptions, format_value
+from pp_terminal.output.table_decorator import Chart, TableOptions, Unit
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_money
 from pp_terminal.utils.options import tax_rate_callback, allowance_callback
@@ -45,8 +45,7 @@ from pp_terminal.commands.metadata import DrillDown, command_metadata
 app = typer.Typer()
 console = Console()
 
-_PERCENT_COLUMNS = frozenset({'assumedReturn', 'grossRate', 'shortfallRate', 'worstNetChangeP10'})
-_PLAIN_COLUMNS = frozenset({'year'})
+_UNITS = {**dict.fromkeys(('assumedReturn', 'grossRate', 'shortfallRate', 'worstNetChangeP10'), Unit.PERCENT), 'year': Unit.COUNT}
 _ZERO_IS_A_RESULT = ('assumedReturn', 'shortfallRate', 'worstNetChangeP10')
 _MAX_PATHS = 1_000_000
 _COURSE_CHARTS = (
@@ -110,18 +109,14 @@ def prepare_pmt_outlook_per_year(  # pylint: disable=too-many-arguments,too-many
     return result
 
 
-def _format_value(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name in _PLAIN_COLUMNS:
-        return str(int(value))
-    if column_name in _PERCENT_COLUMNS:
-        return format_rate(value, column_name, row)
-    if isinstance(value, Money):
+def _format_value(value: Any, column_name: str, row: pd.Series, unit: Unit | None) -> str:
+    if unit is None and isinstance(value, Money):
         return format_money(float(value), row.get('currency'), whole=True)
-    return format_value(value, column_name, row)
+    return format_with_zero_rates(value, column_name, row, unit)
 
 
 def _table_options(title: str, charts: tuple[Chart, ...] = ()) -> TableOptions:
-    return TableOptions(title=title, show_index=False, show_total=False, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT, charts=charts)
+    return TableOptions(title=title, show_index=False, show_total=False, units=_UNITS, value_formatter=_format_value, keep_columns=_ZERO_IS_A_RESULT, charts=charts)
 
 
 def _pmt_config_callback(ctx: typer.Context, param: typer.CallbackParam, value: Any) -> Any:

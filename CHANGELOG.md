@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `simulate pmt-outlook` shows the course over the years for a single return; `--per-year` is removed
 - The paid tax CSV files are expected in the base currency
 - `view securities` shows a total only if all listed securities have the same currency
+- `simulate pmt` and `simulate pmt-outlook` show their rates with a percent sign
+- Plugins declare columns that are not money in the `units` of their `TableOptions` (instead of `non_summable_columns`), a
+  `value_formatter` gets the unit as fourth argument
 
 ### Fixed
 
@@ -33,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Amount, quote and share attributes read in the wrong unit
 - `--anonymize` keeping feed URLs, names of investment plans, watchlists and dashboards, and attributes other than text
 - `--output csv` rounding to two decimals
+- `--output excel` showing shares and percentages in €, and `simulate share-sell` the exempt rate
+- Percentages ignoring the decimal comma of the locale
 - Crash on start with a locale that is not installed
 
 ## [0.14.0] - 2026-12-29

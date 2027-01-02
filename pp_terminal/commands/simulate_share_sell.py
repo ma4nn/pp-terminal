@@ -20,7 +20,7 @@
 from datetime import datetime
 import logging
 from pathlib import Path
-from typing import cast, Any, Annotated
+from typing import cast, Annotated
 
 import pandas as pd
 import typer
@@ -36,7 +36,7 @@ from pp_terminal.domain.sell_strategy import (
 from pp_terminal.domain.allocation import build_category_map
 from pp_terminal.exceptions import InputError
 from pp_terminal.utils.config import Config, ConfigModel, command_config
-from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_percent, format_money
+from pp_terminal.utils.helper import FUND_TAXONOMY_HINT, footer, format_money
 from pp_terminal.utils.options import tax_rate_callback
 from pp_terminal.output.column_utils import normalize_columns
 from pp_terminal.output.strategy import OutputStrategy, Console
@@ -44,7 +44,7 @@ from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.domain.portfolio import Portfolio, get_security_by_id, resolve_security
 from pp_terminal.domain.schemas import Percent, Money, TaxPaidSchema
 from pp_terminal.domain.price_freshness import price_freshness
-from pp_terminal.output.table_decorator import TableOptions, format_value, price_freshness_formatter
+from pp_terminal.output.table_decorator import TableOptions, Unit, price_freshness_formatter
 from pp_terminal.commands.metadata import DrillDown, command_metadata
 
 app = typer.Typer()
@@ -71,6 +71,8 @@ _PLAN_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'purch
 _PLAN_DISPLAY_COLUMNS = ['securityName', 'isin', 'account', 'shares', 'currency', 'salePrice', 'salePriceDate',
                          'grossProceeds', 'capitalGain', 'totalTax', 'taxRatio', 'netProceeds', 'accountId', 'securityId']
 
+_UNITS = {'shares': Unit.SHARES, 'purchasePrice': Unit.PRICE, 'salePrice': Unit.PRICE, 'exemptRate': Unit.PERCENT,
+          'taxRatio': Unit.FRACTION, 'classShare': Unit.FRACTION}
 _TAX_RATIO = ('totalTax', 'grossProceeds')
 _TABLE_HIDDEN_COLUMNS = ('salePriceDate', 'exemptRate', 'accountId', 'securityId')
 
@@ -128,12 +130,6 @@ def select_fields(result: pd.DataFrame, fields: str) -> list[str]:
 
 def get_today() -> datetime:
     return datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-
-
-def _format_share_sell_value(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name in ('classShare', 'taxRatio'):
-        return format_percent(value) if isinstance(value, float) else ''
-    return format_value(value, column_name, row)
 
 
 def _validate_sell_arguments(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -436,8 +432,7 @@ def simulate_share_sell(  # pylint: disable=too-many-arguments,too-many-position
         TableOptions(title=f"{title} on {date.strftime('%Y-%m-%d')}", show_index=False, show_total=True,
                      keep_columns=tuple(result.columns) if fields is not None else (),
                      table_hidden_columns=tuple(column for column in _TABLE_HIDDEN_COLUMNS if column.lower() not in requested),
-                     value_formatter=price_freshness_formatter(_format_share_sell_value, freshness),
-                     non_summable_columns=('classShare', 'taxRatio'),
+                     units=_UNITS, value_formatter=price_freshness_formatter(freshness),
                      ratio_columns={'taxRatio': _TAX_RATIO} if set(_TAX_RATIO) <= set(result.columns) else {})
     ))
 

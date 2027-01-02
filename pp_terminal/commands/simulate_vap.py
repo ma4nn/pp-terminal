@@ -35,7 +35,7 @@ from pp_terminal.domain.schemas import Percent, Money, PriceFreshness
 from pp_terminal.domain.price_freshness import price_freshness
 from pp_terminal.data.tax import fund_exempt_rates
 from pp_terminal.domain.vap import calculate_vap, vap_period_snapshots, get_base_rate_for_year, add_account_balances, add_exempt_rates
-from pp_terminal.output.table_decorator import TableOptions, format_value, colorize
+from pp_terminal.output.table_decorator import TableOptions, Unit, format_value, colorize
 from pp_terminal.commands.metadata import command_metadata
 from pp_terminal.validation.engine import ValidationResult, configured_rule_types, validate_securities
 
@@ -93,13 +93,13 @@ def print_tax_table(
                 portfolio, PortfolioSnapshot(portfolio), config, rule_types={'paid-tax-validation'}, context={'years': [year.year]}), output)
         result = add_account_balances(add_exempt_rates(result, exempt_rates), portfolio, snapshot_end)
 
-    def format_value_with_balance_check(value: Any, index: str, row: pd.Series) -> str:
+    def format_value_with_balance_check(value: Any, index: str, row: pd.Series, unit: Unit | None) -> str:
         if index == 'exemptRate':
             return format_exempt_rate(value, row.name in exempt_rates.index)
         if 'name' in row.index and row['name'] == 'Related Account Balance' and isinstance(value, Money) and index in vap_totals:
             color = 'negative' if value < vap_totals[index] else 'positive'
-            return colorize(format_value(value, index, row), color)
-        return format_value(value, index, row)
+            return colorize(format_value(value, index, row, unit), color)
+        return format_value(value, index, row, unit)
 
     console.print(*output.result_table(
         result,
@@ -107,7 +107,7 @@ def print_tax_table(
             title=f"Estimated Taxes on Vorabpauschale {year.year} (§18 InvStG)",
             show_index=False,
             footer_lines=1,
-            non_summable_columns=('exemptRate',),
+            units={'exemptRate': Unit.PERCENT},
             keep_columns=('exemptRate',),
             value_formatter=format_value_with_balance_check
         )

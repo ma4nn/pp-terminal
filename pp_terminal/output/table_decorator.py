@@ -18,8 +18,9 @@
 """
 
 import re
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field, replace
+from enum import Enum, auto
 from typing import Literal, Callable, Any
 
 import pandas as pd
@@ -32,7 +33,7 @@ from rich.text import Text
 
 from pp_terminal.domain.filters import drop_empty_values
 from pp_terminal.utils.helper import format_money, format_shares, format_percent
-from pp_terminal.domain.schemas import Attribute, Money, PriceFreshness
+from pp_terminal.domain.schemas import Attribute, PriceFreshness
 
 TOTAL_LABEL = 'TOTAL'
 _SPARKLINE_BARS = '▁▂▃▄▅▆▇█'
@@ -41,6 +42,20 @@ _BAR_WIDTH = 10
 _UNLIMITED_WIDTH = 10_000
 _MIN_TREE_LABEL_WIDTH = 8  # the labels of a tree are cut to it at most, beside their branches
 _BAR_BLANK = '\u2800'  # unlike a space neither stripped nor wrapped at, keeps the values aligned
+
+
+class Unit(Enum):
+    """What the numbers of a column are, those without a unit are money."""
+    SHARES = auto()
+    PRICE = auto()
+    FRACTION = auto()  # 0.25 is 25%
+    PERCENT = auto()  # 25.0 is 25%
+    COUNT = auto()
+    DATE = auto()
+
+
+_NON_SUMMABLE_UNITS = (Unit.PRICE, Unit.FRACTION, Unit.PERCENT)
+_ATTRIBUTE_UNITS = {'ShareConverter': Unit.SHARES, 'QuoteConverter': Unit.PRICE, 'Percent': Unit.FRACTION, 'DateConverter': Unit.DATE}
 
 
 def camel_case_to_title(column_name: str) -> str:
@@ -98,46 +113,39 @@ def sequence_columns(df: pd.DataFrame) -> list[str]:
     return [column for column in df.columns if df[column].map(lambda value: isinstance(value, tuple)).any()]
 
 
-def format_value(value: Any, column_name: str, row: pd.Series, attribute_types: dict[str, str] | None = None) -> str:
+def format_value(value: Any, column_name: str, row: pd.Series, unit: Unit | None = None) -> str:
     if isinstance(value, tuple):
         return sparkline(value) if value else ''
 
-    converter = (attribute_types or {}).get(column_name, '')
-    if (column_name.lower() == 'shares' or 'ShareConverter' in converter) and isinstance(value, float):
-        return format_shares(value)
-
-    if 'Percent' in converter and isinstance(value, float):
-        return format_percent(value)
-    if 'DateConverter' in converter and isinstance(value, pd.Timestamp):
+    if unit is Unit.DATE and isinstance(value, pd.Timestamp):
         return str(value.strftime('%Y-%m-%d'))
 
-    if isinstance(value, Money):
-        formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
-        return colorize(formatted, 'negative') if round(value, 2) < 0 else formatted
+    if isinstance(value, float):
+        if unit is Unit.SHARES:
+            return format_shares(value)
+        if unit is Unit.COUNT:
+            return '' if pd.isna(value) else str(int(value))
+        if unit in (Unit.FRACTION, Unit.PERCENT):
+            formatted = format_percent(value if unit is Unit.FRACTION else value / 100)
+        else:
+            formatted = format_money(float(value), row['currency'] if 'currency' in row else column_name)
+        return colorize(formatted, 'negative') if round(value, 4 if unit is Unit.FRACTION else 2) < 0 else formatted
 
     text = '' if value is pd.NaT else str(value)
     return text if column_name == 'messages' else escape(text)  # only the messages of the output strategy are markup, not e.g. a security name with brackets
 
 
-def non_summable_attribute_columns(attributes: dict[str, Attribute]) -> tuple[str, ...]:
-    """Percentages and quotes of different entities cannot be added up, so their columns must stay out of the total."""
-    return tuple(attr.column for attr in attributes.values() if 'Percent' in attr.converter or 'QuoteConverter' in attr.converter)
+ValueFormatter = Callable[[Any, str, pd.Series, Unit | None], str]
 
 
-def attribute_value_formatter(attributes: dict[str, Attribute]) -> Callable[[Any, str, pd.Series], str]:
-    """Formatter that knows the converter type behind each attribute column (percent, …)."""
-    converters = {attr.column: attr.converter for attr in attributes.values()}
-
-    def formatter(value: Any, column_name: str, row: pd.Series) -> str:
-        return format_value(value, column_name, row, converters)
-
-    return formatter
+def attribute_units(attributes: dict[str, Attribute]) -> dict[str, Unit]:
+    return {attr.column: unit for attr in attributes.values() for converter, unit in _ATTRIBUTE_UNITS.items() if converter in attr.converter}
 
 
-def price_freshness_formatter(formatter: Callable[[Any, str, pd.Series], str], freshness: dict[str, pd.Series]) -> Callable[[Any, str, pd.Series], str]:
+def price_freshness_formatter(freshness: dict[str, pd.Series]) -> ValueFormatter:
     """Marks the prices of the columns given, by the freshness per row label."""
-    def format_with_freshness(value: Any, column_name: str, row: pd.Series) -> str:
-        formatted = formatter(value, column_name, row)
+    def format_with_freshness(value: Any, column_name: str, row: pd.Series, unit: Unit | None = None) -> str:
+        formatted = format_value(value, column_name, row, unit)
         state = freshness[column_name].get(row.name) if column_name in freshness and pd.notna(value) else None
         return f'{formatted} {colorize("●", f"price.{state.value}")}' if isinstance(state, PriceFreshness) else formatted
 
@@ -202,10 +210,10 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
     show_index: bool = True
     table_hidden_columns: tuple[str, ...] = ()  # a listed index name hides the index as well
     show_total: bool = True
-    non_summable_columns: tuple[str, ...] = ()  # numeric columns whose sum is meaningless, e.g. percentages
+    units: Mapping[str, Unit] = field(default_factory=dict)  # of the numeric columns that are not money
     ratio_columns: dict[str, tuple[str, str]] = field(default_factory=dict)  # totalled as sum(numerator) / sum(denominator)
     footer_lines: int = 0
-    value_formatter: Callable[[Any, str, pd.Series], str] = format_value
+    value_formatter: ValueFormatter = format_value
     dimmed_rows: set[Any] = field(default_factory=set)
     charts: tuple[Chart, ...] = ()  # drawn by front ends that can, e.g. the tui
     bars: tuple[str, ...] = ()  # numeric columns drawn with a bar after their value, scaled to the largest one
@@ -216,9 +224,9 @@ class TableOptions:  # pylint: disable=too-few-public-methods,too-many-instance-
 def total_row(df: pd.DataFrame, options: TableOptions) -> pd.Series:
     summed_rows = df.iloc[:-options.footer_lines] if options.footer_lines > 0 else df
     numeric = summed_rows.select_dtypes(include='number')
-    prices = [col for col in numeric.columns if str(col).lower().endswith('price')]  # summing prices is meaningless
+    non_summable = [column for column, unit in options.units.items() if unit in _NON_SUMMABLE_UNITS]
     sums = numeric.sum()
-    row = sums.drop([*options.non_summable_columns, *prices, *options.ratio_columns], errors='ignore').astype(object)
+    row = sums.drop([*non_summable, *options.ratio_columns], errors='ignore').astype(object)
     for column, (numerator, denominator) in options.ratio_columns.items():
         if column in df.columns and sums.get(denominator):
             row[column] = float(sums[numerator] / sums[denominator])
@@ -329,7 +337,7 @@ class TableDecorator(Table):
             if str(column) == 'currency':
                 continue
 
-            footer_value = self._options.value_formatter(summable_row[column], str(column), summable_row) if self._options.show_total and column in summable_row.index else ''
+            footer_value = self._options.value_formatter(summable_row[column], str(column), summable_row, self._options.units.get(str(column))) if self._options.show_total and column in summable_row.index else ''
             justify = 'right' if column in right_justified else 'left'  # type: Literal["right", "left"]
 
             column_title = camel_case_to_title(str(column)).upper()
@@ -369,7 +377,7 @@ class TableDecorator(Table):
         return rows
 
     def _format_cell(self, value: Any, column: str, row: pd.Series, maxima: dict[str, Any]) -> str:
-        formatted = self._options.value_formatter(value, column, row)
+        formatted = self._options.value_formatter(value, column, row, self._options.units.get(column))
         if column not in maxima or not isinstance(value, (int, float)) or pd.isna(value):
             return formatted
         return f'{formatted}{_BAR_BLANK}{horizontal_bar(float(value), float(maxima[column]))}'  # not wrapped apart

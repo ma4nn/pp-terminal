@@ -26,7 +26,7 @@ from pydantic import StringConstraints
 from pp_terminal.commands.metadata import DrillDown, Link, command_metadata
 from pp_terminal.data.news_feed import load_news
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, format_value
+from pp_terminal.output.table_decorator import TableOptions, Unit, format_value
 from pp_terminal.utils.config import ConfigModel, command_config
 
 app = typer.Typer()
@@ -45,10 +45,10 @@ def _configured_feeds(ctx: typer.Context, param: typer.CallbackParam, value: lis
     return value or command_config(ctx.obj.config, NewsConfig).feeds or DEFAULT_FEEDS
 
 
-def _format_news(value: Any, column_name: str, row: pd.Series) -> str:
+def _format_news(value: Any, column_name: str, row: pd.Series, unit: Unit | None) -> str:
     if column_name == 'date':
         return '' if pd.isna(value) else f'{value:%d.%m. %H:%M}'
-    return format_value(value, column_name, row)
+    return format_value(value, column_name, row, unit)
 
 
 def _drill_down(drill_down: DrillDown) -> Link | None:

@@ -32,7 +32,7 @@ from pp_terminal.domain.portfolio import Portfolio
 from pp_terminal.domain.portfolio_snapshot import PortfolioSnapshot
 from pp_terminal.exceptions import InputError
 from pp_terminal.output.strategy import OutputStrategy, Console
-from pp_terminal.output.table_decorator import TableOptions, Tree, colorize, format_value
+from pp_terminal.output.table_decorator import TableOptions, Tree, Unit, colorize, format_value
 from pp_terminal.utils.config import Config, command_config
 from pp_terminal.utils.helper import footer, format_exempt_rate, format_percent, now_if_unset
 from pp_terminal.commands.metadata import command_metadata
@@ -42,7 +42,7 @@ console = Console()
 log = logging.getLogger(__name__)
 
 
-_PERCENT_COLUMNS = ('allocation', 'targetAllocation', 'deviation')
+_UNITS = {**dict.fromkeys(('allocation', 'targetAllocation', 'deviation'), Unit.FRACTION), 'securities': Unit.COUNT, 'accounts': Unit.COUNT, 'exemptRate': Unit.PERCENT}
 
 
 def prepare_taxonomies_df(
@@ -107,24 +107,6 @@ def _add_return_columns(df: pd.DataFrame, taxonomy: str | None, scenarios: list[
     return df
 
 
-def _format_counts(value: Any, column_name: str, row: pd.Series) -> str:
-    if column_name in ('securities', 'accounts'):
-        return '' if pd.isna(value) else str(int(value))
-
-    if column_name in _PERCENT_COLUMNS:
-        formatted = format_percent(value)
-        if column_name != 'deviation' or not formatted:
-            return formatted
-        return colorize(f'{value * 100:+.2f}%', 'negative' if value < 0 else 'positive')
-
-    if column_name.startswith('expectedReturn'):
-        if pd.isna(value):
-            return ''
-        return f"{float(value):.2f}%"
-
-    return format_value(value, column_name, row)
-
-
 @app.command(name="taxonomies")
 @command_metadata(mnemonic='TXO', title='Taxonomies', menu_position=3)
 def print_taxonomies(ctx: typer.Context, by: Annotated[datetime | None, typer.Option(callback=now_if_unset, help="Date of the market values (defaults to today)", show_default=False)] = None) -> None:
@@ -143,20 +125,24 @@ def print_taxonomies(ctx: typer.Context, by: Annotated[datetime | None, typer.Op
             log.warning("No exempt rates shown, %s", error)
     df = prepare_taxonomies_df(portfolio, config.taxonomy, scenarios, by, exempt_rates)
 
-    def format_cell(value: Any, column_name: str, row: pd.Series) -> str:
+    expected_returns = [column for column in df.columns if column.startswith('expectedReturn')]
+
+    def format_cell(value: Any, column_name: str, row: pd.Series, unit: Unit | None) -> str:
         if column_name == 'exemptRate':
             return format_exempt_rate(value, exempt_rates is not None and row.name in exempt_rates.index)
-        return _format_counts(value, column_name, row)
+        if column_name == 'deviation' and pd.notna(value):
+            return colorize(format_percent(value), 'negative') if value < 0 else colorize(f'+{format_percent(value)}', 'positive')
+        return format_value(value, column_name, row, unit)
 
     console.print(*output.result_table(
         df, TableOptions(title="Taxonomies", caption=f"{len(df)} categories per {by.strftime('%Y-%m-%d')}", show_index=False, show_total=False,
-                         value_formatter=format_cell, keep_columns=('exemptRate',), table_hidden_columns=('taxonomy', 'depth'), bars=('allocation',), tree=Tree('category', 'depth'))
+                         units={**_UNITS, **dict.fromkeys(expected_returns, Unit.PERCENT)}, value_formatter=format_cell, keep_columns=('exemptRate',), table_hidden_columns=('taxonomy', 'depth'), bars=('allocation',), tree=Tree('category', 'depth'))
     ))
 
     if foreign := foreign_currency_items(PortfolioSnapshot(portfolio, by)):
         console.print(output.warning(f"Values in other currencies than {portfolio.base_currency} are added up without conversion: {', '.join(foreign)}"))
 
-    if any(col.startswith('expectedReturn') and df[col].notna().any() for col in df.columns):
+    if df[expected_returns].notna().any(axis=None):
         console.print(output.hint(
             f"Expected Return values are the per-category [command]returns[/command] configured for "
             f"[command]simulate pmt[/command] on the '{config.taxonomy}' taxonomy; blank cells have no rate configured."

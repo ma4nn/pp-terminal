@@ -275,7 +275,7 @@ class ResultChart(PlotextPlot):
         if not values.empty:
             ticks = [values.min() + (values.max() - values.min()) * index / (_CHART_TICKS - 1) for index in range(_CHART_TICKS)]
             # labeled like the cells of the table
-            plt.yticks(ticks, [Text.from_markup(self._options.value_formatter(float(tick), self._chart.y[0], self._df.iloc[0])).plain for tick in ticks])
+            plt.yticks(ticks, [Text.from_markup(self._options.value_formatter(float(tick), self._chart.y[0], self._df.iloc[0], self._options.units.get(self._chart.y[0]))).plain for tick in ticks])
         self.refresh()
 
 

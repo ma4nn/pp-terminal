@@ -41,6 +41,7 @@ into the GO field), and `available_fields` lists the choices of a `--fields` opt
 when a result row is chosen: it gets a `DrillDown` (the row, its `security_id`/`account_id`, the source command line and its parsed parameters) and
 returns the arguments to run with, a `Link` to open in the browser instead (e.g. of a news article), or `None` if the row is
 none of its business.
+The decimal numbers of a result are shown as money, unless `units={'shares': Unit.SHARES, 'rate': Unit.PERCENT}` of its `TableOptions` says otherwise.
 To have the terminal app draw a result as a line chart above its table, pass `charts=(Chart('Capital', 'year', ('capitalP10', 'capitalMedian')),)`
 in its `TableOptions` (title, x column, y columns of the same unit); the other outputs ignore it.
 A column holding a tuple of numbers per row is drawn as a sparkline in the tables and sorted by its change in the terminal app;

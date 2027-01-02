@@ -23,6 +23,7 @@ screenshots:
 	uv run python scripts/screenshots.py
 
 test-mutations:
+	rm -rf mutants/tests  # mutmut keeps the copies of deleted tests, which then fail
 	$(if $(MUTATION_TIME_LIMIT),timeout --signal=INT $(MUTATION_TIME_LIMIT)) uv run mutmut run; status=$$?; uv run mutmut results; [ $$status -eq 124 ] || exit $$status
 
 build: install

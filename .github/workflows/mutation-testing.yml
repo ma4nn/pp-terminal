@@ -48,18 +48,26 @@ jobs:
       if: always()
       run: |
         .venv/bin/mutmut results --all true > mutation-results.txt  # uv run would resolve the dependencies again
+        summary=$(awk -F': ' '{ count[$2]++ } END {
+          tested = count["killed"] + count["survived"]
+          if (tested) printf "%.1f%% of the tested mutants survived (%d of %d), %d not checked yet", 100 * count["survived"] / tested, count["survived"], tested, count["not checked"]
+          else print "no mutants tested"
+        }' mutation-results.txt)
+        echo "::notice title=Mutation Testing::$summary"
         {
-          echo '## Mutation Testing'
+          echo "## Mutation Testing: $summary"
           echo
-          echo '| module | killed | survived | no tests | other |'
-          echo '|---|--:|--:|--:|--:|'
+          echo '| module | killed | survived | survived % | no tests | other |'
+          echo '|---|--:|--:|--:|--:|--:|'
           awk -F': ' '{
             module = $1; sub(/^ +/, "", module); sub(/\.x[ǁ_].*/, "", module)
             status = ($2 == "killed" || $2 == "survived" || $2 == "no tests") ? $2 : "other"
-            count[module, status]++; count["**total**", status]++; modules[module]
+            count[module, status]++; modules[module]
           } END {
-            modules["**total**"]
-            for (m in modules) printf "| %s | %d | %d | %d | %d |\n", m, count[m, "killed"], count[m, "survived"], count[m, "no tests"], count[m, "other"]
+            for (m in modules) {
+              tested = count[m, "killed"] + count[m, "survived"]
+              printf "| %s | %d | %d | %s | %d | %d |\n", m, count[m, "killed"], count[m, "survived"], tested ? sprintf("%.1f", 100 * count[m, "survived"] / tested) : "-", count[m, "no tests"], count[m, "other"]
+            }
           }' mutation-results.txt | sort -t'|' -k4,4nr
         } >> "$GITHUB_STEP_SUMMARY"
 

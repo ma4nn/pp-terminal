@@ -405,6 +405,21 @@ def test_pmt_json_output(request: TopRequest) -> None:
     assert 0 < row['netRate'] <= row['grossRate']
 
 
+@pytest.mark.parametrize('command', [
+    ('pmt', '--end-date', '2060-01-01', '--return', '4'),
+    ('pmt-outlook', '--end-date', '2060-01-01', '--return', '4', '--expected-return', '4', '--volatility', '17'),
+    ('share-sell',),
+])
+def test_json_without_a_result_is_an_empty_list(request: TopRequest, command: tuple[str, ...]) -> None:
+    result = CliRunner().invoke(app, [
+        '--file', str(request.path.parent.parent / 'fixtures' / 'kommer.ids.xml'), '--output', 'json',
+        'simulate', *command, '--date', '1990-01-01', '--tax-rate', '26.375'
+    ])
+
+    assert result.exit_code == 0, f"Command failed with: {result.output}"
+    assert json.loads(result.stdout) == []
+
+
 def test_pmt_outlook_json_output(request: TopRequest) -> None:
     runner = CliRunner()
     fixtures_dir = request.path.parent.parent / 'fixtures'

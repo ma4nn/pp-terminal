@@ -167,11 +167,14 @@ class JsonOutputStrategy(OutputStrategy):
 
     def result_table(self, df: pd.DataFrame | None, options: TableOptions) -> Any:
         if df is None:
-            return self.empty_result()
+            return (self.empty_result(), )
 
         if options.show_index:
             df = df.reset_index()
         return (Text(df.apply(iso_dates).to_json(orient='records')), )
+
+    def empty_result(self) -> str:
+        return '[]'
 
 
 def iso_dates(column: pd.Series) -> pd.Series:

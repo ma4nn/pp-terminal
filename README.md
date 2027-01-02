@@ -1,8 +1,8 @@
-# pp-terminal - Your Analytics for Portfolio Performance
+# Analytics terminal for Portfolio Performance
 
 ![build status](https://github.com/ma4nn/pp-terminal/actions/workflows/ci.yml/badge.svg) [![Join My Discord](https://dev-investor.de/wp-content/uploads/join-discord.svg)](https://dev-investor.de/chat)
 
-![pp-terminal — Your Analytics for Portfolio Performance](docs/social_preview.png)
+![pp-terminal — Analytics terminal for Portfolio Performance](docs/social_preview.png)
 
 _pp-terminal_ reads your [Portfolio Performance](https://www.portfolio-performance.info/) file and answers questions beyond the app:
 which shares to sell to minimize taxes, how much Vorabpauschale is due or how much you can withdraw each year.

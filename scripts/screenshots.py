@@ -333,7 +333,7 @@ def render_social_preview() -> bytes:
   <text x="80" y="30" font-size="22" font-weight="bold" fill="#000000">PP-TERMINAL \u2502 ATH</text>
   <g transform="translate(49, 0)">{_share_sale()}
   <text x="506" y="300" font-size="88" font-weight="bold" font-family="{TITLE_FONT_FAMILY}" fill="#ffffff">pp-terminal</text>
-  <text x="509" y="368" font-size="32" fill="#e5e5e5">Your Analytics for</text>
+  <text x="509" y="368" font-size="32" fill="#e5e5e5">Analytics terminal for</text>
   <text x="509" y="412" font-size="32" fill="#e5e5e5">Portfolio Performance<tspan fill="{AMBER}">\u2588</tspan></text></g>
   <rect y="596" width="1280" height="44" fill="{PANEL}"/>
   <text x="80" y="625" font-size="20" fill="#ffffff" xml:space="preserve">{keys}</text>

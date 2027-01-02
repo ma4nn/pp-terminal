@@ -93,7 +93,8 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
         self._text_headers: set[str] = set()  # of the columns that may be shortened, e.g. not of numbers
         self._widths: dict[str, int] = {}  # of the shortened columns, so that the others fit beside them
         self.messages: list[Any] = []  # of the rows shown
-        self._show_titles()
+        self.border_title = Content(options.title.upper())  # plain content, a str would be parsed as markup
+        self.border_subtitle = Content(options.caption)
 
     def on_mount(self) -> None:
         self._fill()
@@ -109,7 +110,7 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
 
     def update(self, other: 'ResultTable', flash: bool = True) -> None:  # keeps the cursor, the scroll position and the sorting
         self._df, self._options = other.result
-        self._show_titles()
+        self.border_title, self.border_subtitle = other.border_title, other.border_subtitle
         self._sort()
         self._before = self._cells if flash else None
         self._fill()
@@ -119,10 +120,6 @@ class ResultTable(DataTable[Text]):  # pylint: disable=too-many-instance-attribu
             self._flash_timer = None
         if flash:
             self._flash_timer = self.set_timer(_FLASH_SECONDS, self._end_flash)
-
-    def _show_titles(self) -> None:  # as plain content, a str is parsed as markup, also the one a border title is read as
-        self.border_title = Content(self._options.title.upper())
-        self.border_subtitle = Content(self._options.caption)
 
     def _end_flash(self) -> None:
         self._before = None

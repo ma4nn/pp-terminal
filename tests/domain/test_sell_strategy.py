@@ -778,6 +778,57 @@ class TestAllocationPreservingStrategyPerOrderFloor:
         with pytest.raises(InputError, match='requires selling amounts below'):
             self._select_of_one_class([_buy(datetime(2020, 1, 1), 299.5, 2.995, 'sec-1'), _buy(datetime(2020, 1, 1), 299.5, 2.995, 'sec-2')], 500.0, 300.0)
 
+    @pytest.mark.parametrize('target_gross, excluded, expected', [
+        (301.0, ['sec-1'], {('sec-2', 2020): 3.01}),
+        (599.0, ['sec-1'], {('sec-2', 2020): 5.99}),
+        (600.0, [], {('sec-1', 2020): 3.0, ('sec-2', 2020): 3.0}),
+    ])
+    def test_class_whose_quota_is_below_the_minimum_is_covered_by_the_other(self, target_gross: float, excluded: list[str], expected: dict[tuple[str, int], float]) -> None:
+        result, strategy = self._select_of_two_classes(target_gross, min_amount=300.0)
+
+        assert strategy.excluded_groups == excluded
+        assert _sold_shares(result) == pytest.approx(expected, abs=0.001)
+
+    def test_class_needed_for_the_target_is_raised_to_the_minimum(self) -> None:
+        result, strategy = self._select_of_two_classes(1100.0, min_amount=600.0)
+
+        assert not strategy.excluded_groups
+        assert _sold_shares(result) == pytest.approx({('sec-1', 2020): 6.0, ('sec-2', 2020): 6.0}, abs=0.001)
+
+    @pytest.mark.parametrize('holdings, classes, target_gross, min_amount, expected', [
+        ((800.0, 400.0, 400.0, 800.0), 'AAAB', 1300.0, 500.0, {'sec-1': 800.0, 'sec-4': 500.0}),  # the others only reach 800 in valid orders
+        ((2000.0, 1000.0, 1000.0, 1000.0), 'ABBB', 2050.0, 1000.0, {'sec-1': 1050.0, 'sec-2': 1000.0}),  # the others only reach 2000 or 3000
+    ])
+    def test_class_is_kept_if_the_others_miss_the_target_without_it(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+            self, holdings: tuple[float, ...], classes: str, target_gross: float, min_amount: float, expected: dict[str, float]) -> None:
+        security_ids = [f'sec-{number + 1}' for number in range(len(holdings))]
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), value, value / 100, security_id) for value, security_id in zip(holdings, security_ids)],
+                                    securities_data=[[security_id, security_id, 'EUR'] for security_id in security_ids])
+        strategy = AllocationPreservingStrategy(category_by_security=dict(zip(security_ids, classes)), min_amount=min_amount, target_gross=target_gross)
+
+        result = strategy.select_lots(_enrich_multi(portfolio, sell_price=100.0))
+
+        assert not strategy.excluded_groups
+        assert self._gross_per_order(result).droplevel('accountId').to_dict() == pytest.approx(expected, abs=0.1)
+
+    def test_class_is_left_out_for_a_net_target_too(self) -> None:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 500.0, 10.0, 'sec-1'), _buy(datetime(2020, 1, 1), 500.0, 10.0, 'sec-2')],
+                                    securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']])
+        strategy = AllocationPreservingStrategy(301.0, min_amount=300.0)
+
+        result = finalize_sell_lots(strategy.select_lots(_enrich_multi(portfolio, sell_price=100.0)))
+
+        assert strategy.excluded_groups == ['sec-1']
+        assert result['netProceeds'].sum() == pytest.approx(301.0, abs=0.01)
+
+    @staticmethod
+    def _select_of_two_classes(target_gross: float, min_amount: float) -> tuple[DataFrame[TaxLotSellSchema], AllocationPreservingStrategy]:
+        portfolio = _make_portfolio([_buy(datetime(2020, 1, 1), 1000.0, 10.0, 'sec-1'), _buy(datetime(2020, 1, 1), 1000.0, 10.0, 'sec-2')],
+                                    securities_data=[['ETF A', 'WKN1', 'EUR'], ['ETF B', 'WKN2', 'EUR']])
+        strategy = AllocationPreservingStrategy(min_amount=min_amount, target_gross=target_gross)
+
+        return strategy.select_lots(_enrich_multi(portfolio, sell_price=100.0)), strategy
+
 
 class TestAllocationPreservingStrategyUnsellableClass:
     # Equity = sec-1 (big). Bonds = sec-2..4, each 300 gross: class total 900 but no holding clears a 500 floor.

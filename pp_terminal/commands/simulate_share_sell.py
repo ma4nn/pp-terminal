@@ -216,7 +216,7 @@ def prepare_share_sell_df(  # pylint: disable=too-many-arguments,too-many-positi
     result = finalize_sell_lots(strategy.select_lots(result) if strategy is not None else result)
     if isinstance(strategy, AllocationPreservingStrategy) and strategy.excluded_groups:
         log.warning(
-            "Asset classes whose entire sale would fall below the %.2f minimum order were left unsold: %s",
+            "Asset classes whose share of the sale or each of whose holdings is below the %.2f minimum order were left unsold: %s",
             min_amount, ', '.join(strategy.excluded_groups)
         )
     target, proceeds = (target_net, 'netProceeds') if target_net is not None else (target_gross, 'grossProceeds')

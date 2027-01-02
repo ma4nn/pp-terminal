@@ -175,28 +175,13 @@ class TargetGrossStrategy(SellStrategy):  # pylint: disable=too-few-public-metho
 
 
 class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-public-methods
-    """Reach the target (net or gross proceeds) while preserving the current allocation.
+    """Reach a target net or gross amount by selling the same fraction of every group, so the allocation is preserved.
 
-    Every allocation group loses the same fraction of its value, so weights stay
-    intact. A group is a taxonomy category when ``category_by_security`` maps the
-    security, otherwise the security itself (security-level preservation). Within a
-    group the required value is drawn from the most tax-efficient securities first
-    (FIFO within each), consolidating redundant holdings of the same asset class
-    instead of selling every one pro-rata.
+    A group is the category of a security in ``category_by_security`` or else the security itself; within it the most
+    tax-efficient holdings are sold first (FIFO within each).
 
-    Pass exactly one of ``target_net`` or ``target_gross``. A gross target liquidates
-    that market value (each class shedding the same fraction of its gross value); a net
-    target hits that spendable amount after tax.
-
-    When ``min_amount`` is set it acts as a per-order (per account/security) floor:
-    within a group the quota is consolidated onto whole orders that each clear the
-    floor, and a holding too small to ever form a valid order is left unsold (its
-    class quota is covered by larger siblings, so weights hold). A group is dropped
-    altogether when its whole quota is below the floor, or when none of its holdings
-    is large enough to fill even one order (so it could never contribute); the
-    remaining groups still absorb the full target, so those small classes drift
-    slightly, and their names are exposed via ``excluded_groups`` after ``select_lots``
-    so the caller can warn about them.
+    ``min_amount`` is the minimum per order: smaller holdings stay unsold, and so do groups that cannot fill an order or
+    whose share of the sale is below it, if that brings the plan closer to the target (see ``excluded_groups``).
     """
 
     def __init__(self, target_net: Money | None = None, category_by_security: dict[str, str] | None = None,
@@ -232,76 +217,55 @@ class AllocationPreservingStrategy(SellStrategy):  # pylint: disable=too-few-pub
                 f"Target {self._target_label} {self._target:.2f} exceeds maximum achievable {max_achievable:.2f}"
             )
 
-        sellable, fraction = self._resolve_included_groups(df)
-        selected = self._select_at_fraction(sellable, fraction)
+        selected = self._select_with_floor(df, self.min_amount) if self.min_amount else self._select_at_fraction(df, self._solve_fraction(df, None), None)
         return TaxLotSellSchema.validate(
             selected.drop(columns='_group').set_index(['date', 'accountId', 'securityId'])
         )
 
-    def _resolve_included_groups(self, df: pd.DataFrame) -> tuple[pd.DataFrame, float]:
-        """Drop groups too small to sell, redistributing to hit the target.
+    def _select_with_floor(self, df: pd.DataFrame, floor: Money) -> pd.DataFrame:
+        """Leave out the smallest groups whose quota is below the floor as long as that brings the plan closer to the target."""
+        # a group whose biggest holding cannot fill one order can never contribute under the floor
+        order_gross = df.groupby(['_group', 'accountId', 'securityId'])['grossProceeds'].transform('sum')
+        current = df[df['_group'].isin(df.loc[order_gross >= floor - 0.005, '_group'])]
+        if current.empty or self._achieved(current) < self._target - 0.005:
+            raise InputError(
+                f"Reaching a {self._target_label} of {self._target:.2f} requires selling amounts below the "
+                f"{floor:.2f} minimum; lower --target-{self._target_label} or the minimum"
+            )
 
-        A group is dropped when its whole quota falls below one order, or when no single holding in it is large
-        enough to form a valid order (so it could never contribute under the per-order floor). Dropped groups are
-        reported via ``excluded_groups`` rather than silently left unsold.
-        """
-        self.excluded_groups = []
-        if not self.min_amount:
-            return df, self._solve_fraction(df)
+        groups = df.groupby('_group')['grossProceeds'].sum().sort_values(kind='stable')
+        best, best_excess = current, float('inf')
+        for smallest in groups.index[groups.index.isin(current['_group'])]:
+            selected = self._select_at_fraction(current, self._solve_fraction(current, floor), floor)
+            excess = self._achieved(selected) - self._target
+            if abs(excess) < abs(best_excess):
+                best, best_excess = selected, excess
+            if excess < 0.05 or self._solve_fraction(current, None) * groups[smallest] >= floor - 0.005:
+                break
+            current = current[current['_group'] != smallest]
 
-        group_gross = df.groupby('_group', sort=False)['grossProceeds'].sum()
-        order_gross = df.groupby(['_group', 'accountId', 'securityId'], sort=False)['grossProceeds'].sum()
-        largest_order = order_gross.groupby(level='_group', sort=False).max()
-        included, self.excluded_groups = self._partition_sellable_groups(group_gross.index, largest_order)
-        while True:
-            current = df[df['_group'].isin(included)]
-            if current.empty or self._achieved(current) < self._target - 0.005:
-                raise InputError(
-                    f"Reaching a {self._target_label} of {self._target:.2f} requires selling amounts below the "
-                    f"{self.min_amount:.2f} minimum; lower --target-{self._target_label} or the minimum"
-                )
-            fraction = self._solve_fraction(current)
-            below = [group for group in included if fraction * group_gross[group] < self.min_amount - 0.005]
-            if not below:
-                return current, fraction
-            smallest = min(below, key=lambda group: group_gross[group])
-            included.remove(smallest)
-            self.excluded_groups.append(str(smallest))
+        self.excluded_groups = [str(group) for group in groups.index if group not in set(best['_group'])]
+        return best
 
-    def _partition_sellable_groups(self, groups: pd.Index, largest_order: pd.Series) -> tuple[list[str], list[str]]:
-        included, excluded = [], []
-        for group in groups:
-            # a group whose biggest holding cannot fill one order can never contribute under the floor
-            if largest_order[group] < (self.min_amount or 0.0) - 0.005:
-                excluded.append(str(group))
-            else:
-                included.append(group)
-        return included, excluded
-
-    def _solve_fraction(self, df: pd.DataFrame) -> float:
+    def _solve_fraction(self, df: pd.DataFrame, floor: Money | None) -> float:
         low, high = 0.0, 1.0
         for _ in range(60):
             mid = (low + high) / 2
-            selected = self._select_at_fraction(df, mid)
+            selected = self._select_at_fraction(df, mid, floor)
             if self._achieved(selected) < self._target:
                 low = mid
             else:
                 high = mid
         return high
 
-    def _select_at_fraction(self, df: pd.DataFrame, fraction: float) -> pd.DataFrame:
+    def _select_at_fraction(self, df: pd.DataFrame, fraction: float, floor: Money | None) -> pd.DataFrame:
         parts = []
         for _group, group in df.groupby('_group', sort=False):
             target_gross = fraction * group['grossProceeds'].sum()
-            selected = self._consume_group_to_gross(group, target_gross)
+            selected = self._consume_group_with_floor(group, target_gross, floor) if floor else _consume_lots_to_gross(group, target_gross)
             if not selected.empty:
                 parts.append(selected)
         return pd.concat(parts) if parts else df.iloc[0:0].copy()
-
-    def _consume_group_to_gross(self, group: pd.DataFrame, target_gross: float) -> pd.DataFrame:
-        if self.min_amount:
-            return self._consume_group_with_floor(group, target_gross, self.min_amount)
-        return _consume_lots_to_gross(group, target_gross)
 
     @staticmethod
     def _consume_group_with_floor(group: pd.DataFrame, target_gross: float, floor: float) -> pd.DataFrame:

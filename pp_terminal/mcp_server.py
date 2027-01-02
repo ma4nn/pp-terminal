@@ -293,9 +293,10 @@ def create_mcp_server(file_path: Path, config: Config, load: Callable[[], Portfo
         """Calculate German preliminary lump-sum tax (Vorabpauschale/VAP) per security for a given year (section 18 InvStG).
 
         Each row is one security showing: securityId, name, WKN, currency, exemptRate (Teilfreistellung in
-        percent) and one column per securities account with the VAP amount. A 'Related Account Balance' row shows whether
-        the linked deposit account has sufficient funds to cover the tax. The Sparerpauschbetrag is not applied,
-        so the amounts are an upper bound.
+        percent) and one column per securities account with the VAP amount in the currency of the security. The 'Related
+        Account Balance' row shows the year-end balance of the linked deposit account (repeated if several securities
+        accounts share it) in the currency of that account, even if the row says the base currency. Do not add up or compare
+        amounts in different currencies. The Sparerpauschbetrag is not applied, so the amounts are an upper bound.
 
         Args:
             year: Tax year (defaults to last year)

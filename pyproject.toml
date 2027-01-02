@@ -68,6 +68,9 @@ dev = [
     "fonttools>=4.60",
 ]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.mutmut]
 source_paths = ["pp_terminal/"]
 do_not_mutate = ["pp_terminal/tui/*"]  # only reached by the slow tui tests
